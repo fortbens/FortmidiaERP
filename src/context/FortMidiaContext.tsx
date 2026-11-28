@@ -410,11 +410,25 @@ function persistStateSafely(nextState: FortMidiaState): boolean {
 
 function migrateMarketingPresets(presets?: MarketingArtPreset[]): MarketingArtPreset[] {
   if (!presets || presets.length === 0) return INITIAL_MARKETING_PRESETS;
-  return presets.map((p) =>
-    p.editorialLogoUrl === LEGACY_FORTNEWS_GRAY_LOGO
-      ? { ...p, editorialLogoUrl: OFFICIAL_FORTNEWS_NEW_LOGO }
-      : p
-  );
+  return presets.map((p) => {
+    const updatedLogo =
+      p.editorialLogoUrl === LEGACY_FORTNEWS_GRAY_LOGO
+        ? OFFICIAL_FORTNEWS_NEW_LOGO
+        : p.editorialLogoUrl;
+    if (p.id === 'preset-fortnews' && !p.artFrameTemplate) {
+      return {
+        ...p,
+        artFrameTemplate: 'fortnews_editorial',
+        showEditorialLogo: p.showEditorialLogo ?? true,
+        editorialLogoUrl: updatedLogo || OFFICIAL_FORTNEWS_NEW_LOGO,
+        editorialLogoScale: p.editorialLogoScale ?? 100,
+        editorialLogoAlign: p.editorialLogoAlign ?? 'center',
+      };
+    }
+    return updatedLogo !== p.editorialLogoUrl
+      ? { ...p, editorialLogoUrl: updatedLogo }
+      : p;
+  });
 }
 
 const DEFAULT_STATE: FortMidiaState = {

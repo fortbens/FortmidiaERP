@@ -329,7 +329,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     'fortnews'
   );
   const [formatId, setFormatId] = useState<FormatId>('feed_4_5');
-  const [artFrameTemplate, setArtFrameTemplate] = useState<ArtFrameTemplate>('classic');
+  const [artFrameTemplate, setArtFrameTemplate] = useState<ArtFrameTemplate>('fortnews_editorial');
   const [showEditorialLogo, setShowEditorialLogo] = useState<boolean>(true);
   const [editorialLogoUrl, setEditorialLogoUrl] = useState<string>(OFFICIAL_FORTNEWS_VECTOR_LOGO);
   const [editorialLogoScale, setEditorialLogoScale] = useState<number>(100);
@@ -820,13 +820,13 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
         if (cancelled) return;
 
         const accent = topBarColor || '#fa6607';
-        const topAccentH = showTopBar ? Math.max(14, Math.round(H * 0.015)) : 0;
+        const topAccentH = showTopBar ? Math.max(14, Math.round(H * 0.017)) : 0;
         const footerBarH = showFooterBar ? Math.round(H * (isCompactH ? 0.092 : 0.062)) : 0;
-        const photoH = Math.round(H * (isCompactH ? 0.42 : H >= 1600 ? 0.45 : 0.49));
+        const photoH = Math.round(H * (isCompactH ? 0.45 : H >= 1600 ? 0.49 : 0.525));
         const photoY = topAccentH;
         const photoBottomY = photoY + photoH;
 
-        // 1. Pure Clean White Card Background (so the real uploaded/official logo stays 100% faithful)
+        // 1. Pure Clean White Card Background
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, W, H);
 
@@ -836,7 +836,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           ctx.fillRect(0, 0, W, topAccentH);
         }
 
-        // 3. Top Full-Bleed Photo Viewport with Zoom + Clean Accent Divider Line (no distortive mask)
+        // 3. Top Full-Bleed Photo Viewport with Zoom + Bottom Orange Gradient into White Seam
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, photoY, W, photoH);
@@ -853,36 +853,51 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           const dy = photoY + (photoH - dh) / 2;
           ctx.drawImage(bgImg, dx, dy, dw, dh);
         }
+
+        // Smooth orange gradient along the bottom edge of the photo (matching official FortNews layout)
+        const orangeGradH = Math.round(photoH * 0.25);
+        const orangeGrad = ctx.createLinearGradient(0, photoBottomY - orangeGradH, 0, photoBottomY);
+        orangeGrad.addColorStop(0, hexToRgba(accent, 0));
+        orangeGrad.addColorStop(0.55, hexToRgba(accent, 0.52));
+        orangeGrad.addColorStop(0.85, hexToRgba(accent, 0.88));
+        orangeGrad.addColorStop(1, hexToRgba(accent, 0.96));
+        ctx.fillStyle = orangeGrad;
+        ctx.fillRect(0, photoBottomY - orangeGradH, W, orangeGradH);
         ctx.restore();
 
-        // Crisp accent line dividing top photo and clean white editorial area
-        const seamLineH = Math.max(6, Math.round(H * 0.0055));
-        ctx.fillStyle = accent;
-        ctx.fillRect(0, photoBottomY, W, seamLineH);
-
-        // 4. Real Uploaded/Official Logo Placed Cleanly ON TOP OF THE WHITE AREA (never distorted)
+        // 4. Official Logo Straddling BETWEEN the Photo and the White Card (never buried inside the white card)
         const edPadX = Math.round(W * 0.056);
         const maxTextW = W - edPadX * 2;
-        let cursorY = photoBottomY + seamLineH + Math.round(H * (isCompactH ? 0.026 : 0.022));
+        let cursorY = photoBottomY + Math.round(H * (isCompactH ? 0.032 : 0.03));
         const contentMaxY = H - footerBarH - Math.round(H * 0.022);
 
         if (showEditorialLogo && rawEditorialLogo) {
           const logoSource = trimTransparentLogo(rawEditorialLogo) || rawEditorialLogo;
           const aspect = logoSource.width / Math.max(1, logoSource.height);
-          const baseW = Math.round((isCompactH ? W * 0.28 : W * 0.44) * (editorialLogoScale / 100));
+          const baseW = Math.round((isCompactH ? W * 0.34 : W * 0.52) * (editorialLogoScale / 100));
           const maxLogoW = maxTextW;
-          const maxLogoH = Math.round(H * (isCompactH ? 0.17 : 0.16));
-          let drawW = Math.min(maxLogoW, Math.max(120, baseW));
+          const maxLogoH = Math.round(H * (isCompactH ? 0.21 : 0.18));
+          let drawW = Math.min(maxLogoW, Math.max(150, baseW));
           let drawH = Math.round(drawW / Math.max(0.25, aspect));
           if (drawH > maxLogoH) {
             drawH = maxLogoH;
             drawW = Math.round(drawH * aspect);
           }
 
+          // ~76% of the logo sits over the bottom orange gradient of the photo, ~24% dips cleanly into the white area
+          const overlapIntoWhite = Math.round(drawH * 0.24);
           const logoX =
             editorialLogoAlign === 'left' ? edPadX : Math.round((W - drawW) / 2);
-          ctx.drawImage(logoSource, logoX, cursorY, drawW, drawH);
-          cursorY += drawH + Math.round(H * (isCompactH ? 0.024 : 0.022));
+          const logoY = Math.max(photoY + 8, photoBottomY - (drawH - overlapIntoWhite));
+
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 3;
+          ctx.drawImage(logoSource, logoX, logoY, drawW, drawH);
+          ctx.restore();
+
+          cursorY = photoBottomY + overlapIntoWhite + Math.round(H * (isCompactH ? 0.024 : 0.028));
         }
 
         // 5. White Card Editorial Content (City + Category Pill + Bold Uppercase Headline + Lead)
@@ -2387,6 +2402,21 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <button
                             type="button"
+                            onClick={() => setArtFrameTemplate('fortnews_editorial')}
+                            className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                              artFrameTemplate === 'fortnews_editorial'
+                                ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                            }`}
+                          >
+                            <div className="text-[11px] font-bold">Moldura Notícia FortNews</div>
+                            <p className="mt-0.5 text-[10px] text-zinc-400">
+                              Foto superior com degradê laranja, logo oficial entre a foto e a parte branca, card editorial e rodapé diagonal.
+                            </p>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => setArtFrameTemplate('classic')}
                             className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
                               artFrameTemplate === 'classic'
@@ -2399,26 +2429,11 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                               Foto em tela cheia com máscara de contraste e texto sobreposto.
                             </p>
                           </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setArtFrameTemplate('fortnews_editorial')}
-                            className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
-                              artFrameTemplate === 'fortnews_editorial'
-                                ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
-                                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-[11px] font-bold">Moldura Notícia FortNews</div>
-                            <p className="mt-0.5 text-[10px] text-zinc-400">
-                              Foto superior limpa, card branco editorial com seu logo em cima da parte branca e rodapé diagonal.
-                            </p>
-                          </button>
                         </div>
 
                         {artFrameTemplate === 'fortnews_editorial' && (
                           <div className="space-y-3 pt-2 border-t border-white/10">
-                            {/* Logo Controls on White Area */}
+                            {/* Logo Controls between Photo and White Area */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-zinc-200 cursor-pointer">
                                 <input
@@ -2427,7 +2442,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                   onChange={(e) => setShowEditorialLogo(e.target.checked)}
                                   className="h-3.5 w-3.5 accent-[#fa6607] cursor-pointer"
                                 />
-                                Incluir Logo em cima da parte branca
+                                Exibir Logo entre a foto e a parte branca
                               </label>
 
                               {showEditorialLogo && (
@@ -2519,7 +2534,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                     </div>
                                     <input
                                       type="range"
-                                      aria-label="Tamanho do logo sobre a parte branca"
+                                      aria-label="Tamanho do logo entre a foto e a parte branca"
                                       min={40}
                                       max={180}
                                       step={5}
@@ -3338,17 +3353,6 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => setArtFrameTemplate('classic')}
-                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
-                      artFrameTemplate === 'classic'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Clássico
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setArtFrameTemplate('fortnews_editorial')}
                     className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
                       artFrameTemplate === 'fortnews_editorial'
@@ -3357,6 +3361,17 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                     }`}
                   >
                     Moldura Notícia FortNews
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setArtFrameTemplate('classic')}
+                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                      artFrameTemplate === 'classic'
+                        ? 'bg-[#fa6607] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Clássico
                   </button>
                 </div>
               )}
