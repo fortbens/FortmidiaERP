@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -6,21 +6,17 @@ import {
   Edit3,
   ExternalLink,
   Eye,
-  FileAudio,
   Film,
   Globe,
   Image as ImageIcon,
   Loader2,
-  Mic,
   Newspaper,
   Palette,
   Plus,
   Send,
   Sparkles,
-  Square,
   Trash2,
   Upload,
-  Wand2,
   X,
 } from 'lucide-react';
 import { NEWS_SEALS, NEWS_TERRITORIES } from '../../data/initialData';
@@ -44,6 +40,7 @@ import {
 } from '../../utils/videoEmbed';
 import { processUploadedPhoto } from '../../utils/imageUpload';
 import { isLocalVideoUri, uploadVideoFile } from '../../utils/videoUpload';
+import { AudioArticleTranscriber } from './AudioArticleTranscriber';
 
 interface PortalNewsEditorModuleProps {
   onOpenFortNewsPortal: () => void;
@@ -137,27 +134,11 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
-  const audioInputRef = useRef<HTMLInputElement | null>(null);
   const editorSectionRef = useRef<HTMLElement | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const recordingTimerRef = useRef<number | null>(null);
   const [pendingSources, setPendingSources] = useState<{ title: string; uri: string }[]>([]);
   const [pendingSocial, setPendingSocial] = useState<SocialCreativeDraft | undefined>(undefined);
   const [isAiOrigin, setIsAiOrigin] = useState(false);
-
-  // Audio Transcription state (microphone recording + uploaded audio file)
-  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [audioBase64, setAudioBase64] = useState<string | null>(null);
-  const [audioMimeType, setAudioMimeType] = useState<string>('audio/webm');
-  const [audioFileName, setAudioFileName] = useState<string>('');
-  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
-  const [transcribingAudio, setTranscribingAudio] = useState(false);
-  const [audioTranscribeMode, setAudioTranscribeMode] = useState<'article' | 'text' | null>(null);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const [lastTranscript, setLastTranscript] = useState<string>('');
+  const [audioResetSignal, setAudioResetSignal] = useState(0);
 
   // List filters
   const [statusFilter, setStatusFilter] = useState<'Todas' | ChiefApprovalStatus>('Todas');
@@ -205,260 +186,6 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     [pautas, statusFilter, cityFilter]
   );
 
-  const clearAudioState = () => {
-    if (recordingTimerRef.current) {
-      window.clearInterval(recordingTimerRef.current);
-      recordingTimerRef.current = null;
-    }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {
-        // Ignore stop errors
-      }
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-    if (audioPreviewUrl) {
-      URL.revokeObjectURL(audioPreviewUrl);
-    }
-    setIsRecordingAudio(false);
-    setRecordingSeconds(0);
-    setAudioBase64(null);
-    setAudioFileName('');
-    setAudioPreviewUrl(null);
-    setAudioError(null);
-    setLastTranscript('');
-  };
-
-  useEffect(() => {
-    return () => {
-      if (recordingTimerRef.current) {
-        window.clearInterval(recordingTimerRef.current);
-      }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      }
-      if (audioPreviewUrl) {
-        URL.revokeObjectURL(audioPreviewUrl);
-      }
-    };
-  }, [audioPreviewUrl]);
-
-  const blobToBase64 = (blob: Blob): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result !== 'string') {
-          reject(new Error('Falha ao converter o áudio selecionado.'));
-          return;
-        }
-        const commaIdx = reader.result.indexOf(',');
-        resolve(commaIdx >= 0 ? reader.result.slice(commaIdx + 1) : reader.result);
-      };
-      reader.onerror = () => reject(new Error('Não foi possível ler o arquivo de áudio.'));
-      reader.readAsDataURL(blob);
-    });
-
-  const formatTimer = (sec: number) => {
-    const mins = Math.floor(sec / 60);
-    const rem = sec % 60;
-    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-  };
-
-  const handleStartRecording = async () => {
-    setAudioError(null);
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia ||
-      typeof MediaRecorder === 'undefined'
-    ) {
-      setAudioError(
-        'Seu navegador não liberou gravação direta pelo microfone. Você ainda pode clicar em "Subir Áudio" (MP3, OGG, M4A ou WAV).'
-      );
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-
-      const candidateTypes = [
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/ogg;codecs=opus',
-        'audio/mp4',
-      ];
-      const chosenType =
-        candidateTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-
-      const recorder = chosenType
-        ? new MediaRecorder(stream, { mimeType: chosenType })
-        : new MediaRecorder(stream);
-
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          audioChunksRef.current.push(ev.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        if (recordingTimerRef.current) {
-          window.clearInterval(recordingTimerRef.current);
-          recordingTimerRef.current = null;
-        }
-        if (mediaStreamRef.current) {
-          mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-          mediaStreamRef.current = null;
-        }
-        setIsRecordingAudio(false);
-
-        const rawMime = recorder.mimeType || chosenType || 'audio/webm';
-        const cleanMime = rawMime.split(';')[0].trim() || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: cleanMime });
-        if (blob.size === 0) {
-          setAudioError('Nenhum som foi captado. Verifique o microfone e tente novamente.');
-          return;
-        }
-        if (blob.size > 16 * 1024 * 1024) {
-          setAudioError('O áudio gravado excedeu 16 MB. Faça gravações mais curtas.');
-          return;
-        }
-        try {
-          const b64 = await blobToBase64(blob);
-          if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
-          const preview = URL.createObjectURL(blob);
-          setAudioBase64(b64);
-          setAudioMimeType(cleanMime);
-          setAudioFileName(`Gravacao-microfone-${new Date().toLocaleTimeString('pt-BR').replace(/:/g, '-')}.webm`);
-          setAudioPreviewUrl(preview);
-          setLastTranscript('');
-          flash('Áudio gravado! Clique em "Transcrever & Montar Matéria" ou "Transcrever só p/ Texto".');
-        } catch (err) {
-          setAudioError(
-            err instanceof Error ? err.message : 'Erro ao preparar o áudio gravado.'
-          );
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      setRecordingSeconds(0);
-      setIsRecordingAudio(true);
-      recorder.start(250);
-
-      recordingTimerRef.current = window.setInterval(() => {
-        setRecordingSeconds((prev) => prev + 1);
-      }, 1000);
-    } catch {
-      setAudioError(
-        'Permissão do microfone negada ou dispositivo indisponível. Libere o microfone no navegador ou use "Subir Áudio".'
-      );
-    }
-  };
-
-  const handleStopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-  };
-
-  const handleUploadAudioFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setAudioError(null);
-    if (file.size > 16 * 1024 * 1024) {
-      setAudioError('O arquivo de áudio ultrapassa o limite de 16 MB.');
-      return;
-    }
-
-    const ext = file.name.split('.').pop()?.toLowerCase() || '';
-    const inferredMime =
-      file.type && file.type.startsWith('audio/')
-        ? file.type.split(';')[0]
-        : ext === 'ogg' || ext === 'opus'
-          ? 'audio/ogg'
-          : ext === 'm4a' || ext === 'mp4'
-            ? 'audio/mp4'
-            : ext === 'wav'
-              ? 'audio/wav'
-              : ext === 'aac'
-                ? 'audio/aac'
-                : ext === 'webm'
-                  ? 'audio/webm'
-                  : 'audio/mpeg';
-
-    try {
-      const b64 = await blobToBase64(file);
-      if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
-      const preview = URL.createObjectURL(file);
-      setAudioBase64(b64);
-      setAudioMimeType(inferredMime);
-      setAudioFileName(file.name);
-      setAudioPreviewUrl(preview);
-      setLastTranscript('');
-      flash(`Áudio "${file.name}" carregado! Escolha como deseja transcrever.`);
-    } catch (err) {
-      setAudioError(err instanceof Error ? err.message : 'Não foi possível ler o áudio.');
-    }
-  };
-
-  const handleTranscribeAudio = async (formatAsArticle: boolean) => {
-    if (!audioBase64) {
-      setAudioError('Grave pelo microfone ou envie um arquivo de áudio primeiro.');
-      return;
-    }
-
-    setTranscribingAudio(true);
-    setAudioTranscribeMode(formatAsArticle ? 'article' : 'text');
-    setAudioError(null);
-    try {
-      const res = await aiApi.transcribeAudio({
-        audioBase64,
-        mimeType: audioMimeType,
-        city,
-        formatAsArticle,
-      });
-
-      if (!res.ok || !res.data) {
-        setAudioError(res.error || 'Não foi possível transcrever o áudio.');
-        return;
-      }
-
-      const transcriptText = (res.data.transcript || '').trim();
-      setLastTranscript(transcriptText);
-
-      if (formatAsArticle && res.data.article) {
-        if (res.data.article.title) setTitle(res.data.article.title);
-        if (res.data.article.summary) setSummary(res.data.article.summary);
-        if (res.data.article.body) setBody(res.data.article.body);
-        if (
-          res.data.article.suggestedSeal &&
-          NEWS_SEALS.includes(res.data.article.suggestedSeal as NewsSeal)
-        ) {
-          setSeal(res.data.article.suggestedSeal as NewsSeal);
-        }
-        setIsAiOrigin(true);
-        flash('Áudio transcrito e estruturado em matéria completa! Revise os campos e publique.');
-      } else if (transcriptText) {
-        setBody((prev) => (prev.trim() ? `${prev.trim()}\n\n${transcriptText}` : transcriptText));
-        flash('Áudio transcrito com sucesso e inserido no texto da reportagem!');
-      } else {
-        setAudioError('A transcrição retornou vazia. Tente um áudio mais nítido.');
-      }
-    } catch {
-      setAudioError('Não foi possível conectar ao serviço de transcrição de áudio.');
-    } finally {
-      setTranscribingAudio(false);
-      setAudioTranscribeMode(null);
-    }
-  };
-
   const resetEditor = () => {
     setEditingPautaId(null);
     setTitle('');
@@ -478,7 +205,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setPendingSources([]);
     setPendingSocial(undefined);
     setIsAiOrigin(false);
-    clearAudioState();
+    setAudioResetSignal((prev) => prev + 1);
   };
 
   const loadExistingIntoEditor = (art: EditorialPauta) => {
@@ -891,132 +618,23 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
             </div>
           </div>
 
-          {/* Transcrição de Matéria por Áudio (Microfone ou Arquivo WhatsApp/MP3/OGG) */}
-          <div className="rounded-xl border border-[#fa6607]/35 bg-gradient-to-br from-[#fa6607]/10 via-[#0E0E12] to-[#0A0A0C] p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Mic className="h-4 w-4 text-[#fa6607] shrink-0" aria-hidden="true" />
-                <div>
-                  <div className="text-xs font-bold text-white">
-                    Transcrever Matéria por Áudio (IA)
-                  </div>
-                  <p className="text-[11px] text-zinc-400">
-                    Grave pelo microfone ou suba um áudio (WhatsApp OGG, MP3, M4A, WAV) para virar matéria automaticamente.
-                  </p>
-                </div>
-              </div>
-              {audioPreviewUrl && (
-                <button
-                  type="button"
-                  onClick={clearAudioState}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[10px] text-zinc-300 hover:bg-white/5 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                  Limpar áudio
-                </button>
-              )}
-            </div>
-
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm,.aac"
-              className="hidden"
-              onChange={handleUploadAudioFile}
-            />
-
-            <div className="flex flex-wrap gap-2">
-              {isRecordingAudio ? (
-                <button
-                  type="button"
-                  onClick={handleStopRecording}
-                  className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  Parar Gravação · <span className="font-mono tabular-nums">{formatTimer(recordingSeconds)}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={transcribingAudio}
-                  onClick={handleStartRecording}
-                  className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-3 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer"
-                >
-                  <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                  Gravar pelo Microfone
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={isRecordingAudio || transcribingAudio}
-                onClick={() => audioInputRef.current?.click()}
-                className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs font-semibold text-zinc-100 hover:bg-white/5 disabled:opacity-60 cursor-pointer"
-              >
-                <FileAudio className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
-                Subir Áudio (WhatsApp / MP3)
-              </button>
-            </div>
-
-            {audioPreviewUrl && (
-              <div className="space-y-2.5 rounded-lg border border-white/10 bg-[#0A0A0A] p-2.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-300">
-                  <span className="truncate font-medium">{audioFileName || 'Áudio pronto para transcrição'}</span>
-                  <span className="shrink-0 font-mono text-[10px] text-zinc-500">{audioMimeType}</span>
-                </div>
-                <audio controls src={audioPreviewUrl} className="h-9 w-full" />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={transcribingAudio}
-                    onClick={() => handleTranscribeAudio(true)}
-                    className="flex-1 min-w-[190px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer"
-                  >
-                    {transcribingAudio && audioTranscribeMode === 'article' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Wand2 className="h-3.5 w-3.5" />
-                    )}
-                    {transcribingAudio && audioTranscribeMode === 'article'
-                      ? 'Transcrevendo e montando...'
-                      : 'Transcrever & Montar Matéria'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={transcribingAudio}
-                    onClick={() => handleTranscribeAudio(false)}
-                    className="flex-1 min-w-[165px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/5 disabled:opacity-60 cursor-pointer"
-                  >
-                    {transcribingAudio && audioTranscribeMode === 'text' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fa6607]" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5 text-[#fa6607]" />
-                    )}
-                    {transcribingAudio && audioTranscribeMode === 'text'
-                      ? 'Transcrevendo...'
-                      : 'Transcrever só p/ Texto'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {audioError && (
-              <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
-                {audioError}
-              </div>
-            )}
-
-            {lastTranscript && (
-              <details className="rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-2 text-[11px] text-zinc-300">
-                <summary className="cursor-pointer font-semibold text-zinc-200">
-                  Ver transcrição fiel do áudio ({lastTranscript.length} caracteres)
-                </summary>
-                <p className="mt-2 whitespace-pre-wrap text-zinc-400 leading-relaxed max-h-36 overflow-y-auto">
-                  {lastTranscript}
-                </p>
-              </details>
-            )}
-          </div>
+          <AudioArticleTranscriber
+            city={city}
+            resetSignal={audioResetSignal}
+            onAppendText={(chunk) =>
+              setBody((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk))
+            }
+            onApplyStructuredArticle={(art) => {
+              if (art.title) setTitle(art.title);
+              if (art.summary) setSummary(art.summary);
+              if (art.body) setBody(art.body);
+              if (art.suggestedSeal && NEWS_SEALS.includes(art.suggestedSeal as NewsSeal)) {
+                setSeal(art.suggestedSeal as NewsSeal);
+              }
+              setIsAiOrigin(true);
+            }}
+            onFeedback={(msg) => flash(msg)}
+          />
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

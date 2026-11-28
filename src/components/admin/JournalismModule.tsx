@@ -48,6 +48,7 @@ import {
 import { processUploadedPhoto } from '../../utils/imageUpload';
 import { uploadVideoFile } from '../../utils/videoUpload';
 import { ResolvedVideo } from '../ResolvedVideo';
+import { AudioArticleTranscriber } from './AudioArticleTranscriber';
 
 const PAUTA_STATUSES: PautaStatus[] = [
   'Apuração de Rua',
@@ -699,6 +700,22 @@ export const JournalismModule: React.FC = () => {
             onChange={(e) => setNewSummary(e.target.value)}
             placeholder="Subtítulo / Linha-fina da matéria"
             className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#FF6600] focus:outline-none"
+          />
+
+          <AudioArticleTranscriber
+            city={newCity}
+            onAppendText={(chunk) =>
+              setNewBody((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk))
+            }
+            onApplyStructuredArticle={(art) => {
+              if (art.title) setNewTitle(art.title);
+              if (art.summary) setNewSummary(art.summary);
+              if (art.body) setNewBody(art.body);
+              if (art.suggestedSeal && NEWS_SEALS.includes(art.suggestedSeal as NewsSeal)) {
+                setNewSeal(art.suggestedSeal as NewsSeal);
+              }
+            }}
+            onFeedback={(msg) => setTriageFeedback(msg)}
           />
 
           <textarea
