@@ -821,6 +821,27 @@ export interface AiSocialCaptionResponse {
   billingUrl?: string;
 }
 
+export interface AiTranscribeAudioPayload {
+  audioBase64: string;
+  mimeType: string;
+  formatAsArticle?: boolean;
+  city?: string;
+}
+
+export interface AiTranscribeAudioResponse {
+  transcript?: string;
+  article?: {
+    title: string;
+    summary: string;
+    body: string;
+    suggestedSeal: string;
+  };
+  transcribedAt?: string;
+  error?: string;
+  code?: string;
+  billingUrl?: string;
+}
+
 export const aiApi = {
   scanNews: <T = Record<string, unknown>>(payload: AiScanPayload) =>
     apiRequest<T>('/ai', {
@@ -845,6 +866,12 @@ export const aiApi = {
       method: 'POST',
       body: { action: 'generate-social-caption', ...payload },
       timeoutMs: 30000,
+    }),
+  transcribeAudio: (payload: AiTranscribeAudioPayload) =>
+    apiRequest<AiTranscribeAudioResponse>('/ai', {
+      method: 'POST',
+      body: { action: 'transcribe-audio', ...payload },
+      timeoutMs: 60000,
     }),
 };
 

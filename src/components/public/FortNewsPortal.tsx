@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CloudSun,
@@ -16,15 +15,13 @@ import {
   Play,
   Radio,
   Search,
-  Send,
   Share2,
   Tv,
-  X,
   Youtube,
 } from 'lucide-react';
 import { NEWS_SEALS, NEWS_TERRITORIES, OFFICIAL_PODCASTS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
-import { CitizenCategory, CimbajuCity, EditorialPauta, NewsSeal } from '../../types/fortmidia';
+import { CimbajuCity, EditorialPauta, NewsSeal } from '../../types/fortmidia';
 import {
   getArticlePosterUrl,
   getVideoEmbedUrl,
@@ -36,6 +33,7 @@ import { MediaFrame } from '../MediaFrame';
 import { ResolvedVideo } from '../ResolvedVideo';
 import { FortNewsLogo, isOfficialFortNewsLogo } from '../FortMidiaLogo';
 import { SiteAdSlot } from './SiteAdSlot';
+import { FalaCidadaoModal } from './FalaCidadaoModal';
 
 interface FortNewsPortalProps {
   onBackToHolding: () => void;
@@ -54,7 +52,6 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
     siteAdsConfig,
     siteSettings,
     newsPortalSettings,
-    submitCitizenReport,
   } = useFortMidia();
   const [selectedSeal, setSelectedSeal] = useState<'Todas' | NewsSeal>('Todas');
   const [selectedCity, setSelectedCity] = useState<'Todas' | CimbajuCity>('Todas');
@@ -66,41 +63,6 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
 
   // Modal "Fala com a Fort Cidadão" direto no portal fortnews.com.br
   const [cidadaoModalOpen, setCidadaoModalOpen] = useState(false);
-  const [fcName, setFcName] = useState('');
-  const [fcContact, setFcContact] = useState('');
-  const [fcCity, setFcCity] = useState<CimbajuCity>('Franco da Rocha');
-  const [fcNeighborhood, setFcNeighborhood] = useState('');
-  const [fcCategory, setFcCategory] = useState<CitizenCategory>('Infraestrutura e Vias');
-  const [fcUrgency, setFcUrgency] = useState<'Normal' | 'Alta' | 'Crítica'>('Alta');
-  const [fcTitle, setFcTitle] = useState('');
-  const [fcDescription, setFcDescription] = useState('');
-  const [fcError, setFcError] = useState('');
-  const [fcLastProtocol, setFcLastProtocol] = useState<string | null>(null);
-
-  const handleSubmitFortCidadao = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fcName.trim() || !fcContact.trim() || !fcTitle.trim() || !fcDescription.trim()) {
-      setFcError('Preencha nome, WhatsApp/telefone, título e relato para enviar sua demanda.');
-      return;
-    }
-    const created = submitCitizenReport({
-      citizenName: fcName.trim(),
-      contact: fcContact.trim(),
-      city: fcCity,
-      neighborhood: fcNeighborhood.trim() || 'Centro',
-      category: fcCategory,
-      urgency: fcUrgency,
-      title: fcTitle.trim(),
-      description: fcDescription.trim(),
-    });
-    setFcLastProtocol(created.protocol);
-    setFcError('');
-    setFcName('');
-    setFcContact('');
-    setFcNeighborhood('');
-    setFcTitle('');
-    setFcDescription('');
-  };
 
   // Only articles explicitly approved & published by the Chief Editor appear on FortNews
   const publishedNews = useMemo(
@@ -326,10 +288,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => {
-                setFcLastProtocol(null);
-                setCidadaoModalOpen(true);
-              }}
+              onClick={() => setCidadaoModalOpen(true)}
               className="font-semibold text-[#fa6607] hover:underline cursor-pointer whitespace-nowrap"
             >
               Fala com a Fort Cidadão
@@ -1368,10 +1327,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
       <div className="fixed bottom-4 right-4 z-40 sm:bottom-6 sm:right-6">
         <button
           type="button"
-          onClick={() => {
-            setFcLastProtocol(null);
-            setCidadaoModalOpen(true);
-          }}
+          onClick={() => setCidadaoModalOpen(true)}
           aria-label="Abrir canal Fala com a Fort Cidadão para enviar sua demanda"
           className="group relative flex items-center gap-3 rounded-2xl rounded-br-sm border-2 border-white bg-[#fa6607] px-4 py-3 text-left text-white shadow-2xl shadow-[#fa6607]/40 transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#e55a00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 cursor-pointer"
         >
@@ -1383,245 +1339,18 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
               Fala com a Fort Cidadão
             </span>
             <span className="hidden sm:block text-[11px] font-medium text-white/90 whitespace-nowrap">
-              Envie sua demanda ou denúncia
+              Formulário, foto ou áudio no WhatsApp
             </span>
           </span>
         </button>
       </div>
 
-      {/* Modal Integrado — Fala com a Fort Cidadão */}
-      {cidadaoModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="fortnews-fala-cidadao-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-        >
-          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 text-zinc-900 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-zinc-200 pb-3.5">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#fa6607] text-white">
-                  <Megaphone className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2
-                    id="fortnews-fala-cidadao-title"
-                    className="font-display text-lg font-extrabold text-zinc-950"
-                  >
-                    Fala com a Fort Cidadão
-                  </h2>
-                  <p className="text-xs text-zinc-500">
-                    Envie sua demanda, reclamação ou sugestão de pauta direto para a Redação FortNews.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCidadaoModalOpen(false)}
-                aria-label="Fechar janela Fala com a Fort Cidadão"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-100 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {fcLastProtocol ? (
-              <div className="py-6 text-center space-y-4">
-                <CheckCircle2 className="mx-auto h-11 w-11 text-emerald-600" aria-hidden="true" />
-                <div>
-                  <div className="font-mono text-xs font-bold text-[#fa6607] tabular-nums">
-                    Protocolo {fcLastProtocol}
-                  </div>
-                  <h3 className="mt-1 font-display text-xl font-bold text-zinc-950">
-                    Demanda recebida com sucesso
-                  </h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 max-w-md mx-auto">
-                    Seu relato entrou na fila do canal Fala com a Fort Cidadão. Nossa equipe fará a triagem, encaminhamento e retornará a nota devolutiva pelo contato informado.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                  <a
-                    href={`https://wa.me/${(siteSettings.whatsappNumber || '5511957792424').replace(/\D/g, '')}?text=${encodeURIComponent(
-                      `Olá Redação FortNews! Acabei de registrar a demanda ${fcLastProtocol} no Fala com a Fort Cidadão e quero enviar fotos/vídeos complementares.`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                  >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    Enviar fotos no WhatsApp
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setFcLastProtocol(null)}
-                    className="rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
-                  >
-                    Nova Demanda
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCidadaoModalOpen(false)}
-                    className="rounded-lg border border-zinc-300 px-4 py-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
-                  >
-                    Fechar
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmitFortCidadao} className="mt-4 space-y-3.5">
-                {fcError && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-                    {fcError}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      Seu Nome *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={fcName}
-                      onChange={(e) => setFcName(e.target.value)}
-                      placeholder="Nome completo"
-                      className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      WhatsApp para Retorno *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={fcContact}
-                      onChange={(e) => setFcContact(e.target.value)}
-                      placeholder="(11) 99999-0000"
-                      className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs font-mono text-zinc-900 placeholder:text-zinc-400 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      Cidade
-                    </label>
-                    <select
-                      value={fcCity}
-                      onChange={(e) => setFcCity(e.target.value as CimbajuCity)}
-                      className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                    >
-                      {NEWS_TERRITORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      Bairro / Local
-                    </label>
-                    <input
-                      type="text"
-                      value={fcNeighborhood}
-                      onChange={(e) => setFcNeighborhood(e.target.value)}
-                      placeholder="Ex: Centro"
-                      className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      Urgência
-                    </label>
-                    <select
-                      value={fcUrgency}
-                      onChange={(e) =>
-                        setFcUrgency(e.target.value as 'Normal' | 'Alta' | 'Crítica')
-                      }
-                      className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                    >
-                      <option value="Normal">Normal</option>
-                      <option value="Alta">Alta</option>
-                      <option value="Crítica">Crítica</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Tema da Demanda
-                  </label>
-                  <select
-                    value={fcCategory}
-                    onChange={(e) => setFcCategory(e.target.value as CitizenCategory)}
-                    className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                  >
-                    <option value="Infraestrutura e Vias">Infraestrutura e Vias</option>
-                    <option value="Segurança Pública">Segurança Pública</option>
-                    <option value="Saúde e Educação">Saúde e Educação</option>
-                    <option value="Transporte e Mobilidade">Transporte e Mobilidade</option>
-                    <option value="Pauta Comunitária">Pauta Comunitária</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Título / Assunto *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={fcTitle}
-                    onChange={(e) => setFcTitle(e.target.value)}
-                    placeholder="Resumo direto da demanda ou problema"
-                    className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Descrição Detalhada *
-                  </label>
-                  <textarea
-                    rows={4}
-                    required
-                    value={fcDescription}
-                    onChange={(e) => setFcDescription(e.target.value)}
-                    placeholder="Conte o endereço aproximado, desde quando ocorre e o impacto para os moradores..."
-                    className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#fa6607] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-3.5">
-                  <span className="text-[11px] text-zinc-500">
-                    Sigilo garantido · Retorno via WhatsApp
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setCidadaoModalOpen(false)}
-                      className="rounded-lg border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer whitespace-nowrap"
-                    >
-                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      Enviar Demanda
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Modal Integrado — Fala com a Fort Cidadão (Formulário + Foto e Áudio no WhatsApp) */}
+      <FalaCidadaoModal
+        isOpen={cidadaoModalOpen}
+        onClose={() => setCidadaoModalOpen(false)}
+        brand="fortnews"
+      />
     </div>
   );
 };

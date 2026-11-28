@@ -11,6 +11,7 @@ import { GallerySection } from './components/public/GallerySection';
 import { PodcastSection } from './components/public/PodcastSection';
 import { CimbajuExpansionSection } from './components/public/CimbajuExpansionSection';
 import { FalaCidadaoSection } from './components/public/FalaCidadaoSection';
+import { FalaCidadaoModal } from './components/public/FalaCidadaoModal';
 import { FortNewsPortal } from './components/public/FortNewsPortal';
 import { ClientPortalBoard } from './components/public/ClientPortalBoard';
 import { InstitutionalPresentation } from './components/public/InstitutionalPresentation';
@@ -157,6 +158,7 @@ export default function App() {
   const [domainContext] = useState<DomainContext>(detectDomainContext);
   const [view, setView] = useState<AppRouteView>(detectInitialRoute);
   const [proposalOpen, setProposalOpen] = useState(false);
+  const [falaCidadaoOpen, setFalaCidadaoOpen] = useState(false);
   const [selectedQuota, setSelectedQuota] = useState('Cota Master FortNews Podcast');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [publicTheme, setPublicTheme] = useState<PublicTheme>(readStoredPublicTheme);
@@ -264,15 +266,7 @@ export default function App() {
   };
 
   const navigateToFalaCidadao = () => {
-    if (domainContext === 'fortnews') {
-      window.location.href = 'https://fortmidia.com.br/#fala-cidadao';
-      return;
-    }
-    window.location.hash = '#fala-cidadao';
-    setView('public');
-    window.setTimeout(() => {
-      document.getElementById('fala-cidadao')?.scrollIntoView({ behavior: 'smooth' });
-    }, 80);
+    setFalaCidadaoOpen(true);
   };
 
   const handleOpenProposal = (quotaName?: string) => {
@@ -339,6 +333,7 @@ export default function App() {
           <Navbar
             onOpenProposal={handleOpenProposal}
             onOpenFortNews={navigateToFortNews}
+            onOpenFalaCidadao={() => setFalaCidadaoOpen(true)}
             theme={publicTheme}
             onToggleTheme={togglePublicTheme}
           />
@@ -353,16 +348,22 @@ export default function App() {
             <GallerySection onOpenProposal={handleOpenProposal} />
             <PodcastSection />
             <CimbajuExpansionSection onOpenProposal={handleOpenProposal} />
-            <FalaCidadaoSection />
+            <FalaCidadaoSection onOpenModal={() => setFalaCidadaoOpen(true)} />
           </main>
           <Footer
             onOpenAdmin={navigateToAdmin}
             onOpenFortNews={navigateToFortNews}
             onOpenClientPortal={navigateToClientPortal}
             onOpenPresentation={navigateToPresentation}
+            onOpenFalaCidadao={() => setFalaCidadaoOpen(true)}
           />
           <WhatsAppBubble />
           <CmsPopupModal onOpenProposal={handleOpenProposal} />
+          <FalaCidadaoModal
+            isOpen={falaCidadaoOpen}
+            onClose={() => setFalaCidadaoOpen(false)}
+            brand="fortmidia"
+          />
           <ProposalModal
             isOpen={proposalOpen}
             initialQuota={selectedQuota}

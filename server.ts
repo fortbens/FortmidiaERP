@@ -85,6 +85,13 @@ interface SocialCaptionRequestBody {
   hashtagCount?: number;
 }
 
+interface TranscribeAudioRequestBody {
+  audioBase64?: string;
+  mimeType?: string;
+  formatAsArticle?: boolean;
+  city?: string;
+}
+
 function stripEmojisClean(input: string): string {
   return input
     .replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0E\uFE0F\u200D\u20E3\u{1F1E6}-\u{1F1FF}\u{2600}-\u{27BF}]/gu, '')
@@ -365,7 +372,7 @@ function buildArticlesFromRss(
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -490,9 +497,14 @@ async function startServer() {
       next();
       return;
     }
+    if (action === 'transcribe-audio') {
+      req.url = '/api/ai/transcribe-audio';
+      next();
+      return;
+    }
     res.status(400).json({
       error:
-        'Ação IA inválida. Utilize action: "scan-news", "generate-ticker", "generate-thumbnail" ou "generate-social-caption".',
+        'Ação IA inválida. Utilize action: "scan-news", "generate-ticker", "generate-thumbnail", "generate-social-caption" ou "transcribe-audio".',
     });
   });
 
@@ -1019,6 +1031,187 @@ Lembrete crítico: ZERO emojis em todo o texto. Separe parágrafos com quebra de
       });
     } catch (err) {
       const formatted = formatGeminiError(err, 'Falha ao gerar legenda com IA');
+      res.status(formatted.status).json(formatted);
+    }
+  });
+
+  app.post('/api/ai/transcribe-audio', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        code: 'MISSING_API_KEY',
+        error:
+          'GEMINI_API_KEY não configurada no servidor. Verifique a chave da API em Settings > Secrets para transcrever áudios.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as TranscribeAudioRequestBody;
+    const rawBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+    const cleanedBase64 = rawBase64.includes(',') ? rawBase64.split(',').pop() || '' : rawBase64;
+
+    if (!cleanedBase64 || cleanedBase64.length < 32) {
+      res.status(400).json({
+        error: 'Áudio vazio ou inválido. Grave pelo microfone ou selecione um arquivo de áudio.',
+      });
+      return;
+    }
+
+    // ~18 MB decoded ceiling
+    if (cleanedBase64.length > 24 * 1024 * 1024) {
+      res.status(413).json({
+        error: 'O arquivo de áudio é muito grande (máximo recomendado: 15 MB).',
+      });
+      return;
+    }
+
+    const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+    const baseMime = rawMime.split(';')[0].trim();
+    const ALLOWED_AUDIO_MIMES = new Set([
+      'audio/webm',
+      'audio/ogg',
+      'audio/mp3',
+      'audio/mpeg',
+      'audio/wav',
+      'audio/wave',
+      'audio/x-wav',
+      'audio/mp4',
+      'audio/m4a',
+      'audio/x-m4a',
+      'audio/aac',
+      'audio/flac',
+    ]);
+    const normalizedMime =
+      baseMime === 'audio/m4a' || baseMime === 'audio/x-m4a'
+        ? 'audio/mp4'
+        : baseMime === 'audio/mpeg'
+          ? 'audio/mp3'
+          : baseMime === 'audio/wave' || baseMime === 'audio/x-wav'
+            ? 'audio/wav'
+            : ALLOWED_AUDIO_MIMES.has(baseMime)
+              ? baseMime
+              : 'audio/webm';
+
+    const formatAsArticle = Boolean(body.formatAsArticle);
+    const cityHint = typeof body.city === 'string' ? body.city.trim() : 'Regional CIMBAJU';
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const audioPart = {
+        inlineData: {
+          mimeType: normalizedMime,
+          data: cleanedBase64,
+        },
+      };
+
+      const transcriptionResponse = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            audioPart,
+            {
+              text: 'Transcreva integralmente este áudio em Português do Brasil (PT-BR), com pontuação clara, ortografia correta e fidelidade total às informações, nomes, locais e números falados. Retorne apenas a transcrição limpa, sem comentários extras.',
+            },
+          ],
+        },
+      });
+
+      const transcript = (transcriptionResponse.text || '').trim();
+      if (!transcript) {
+        res.status(502).json({
+          error:
+            'Não foi possível identificar fala clara no áudio enviado. Tente gravar mais próximo do microfone ou envie outro arquivo.',
+        });
+        return;
+      }
+
+      let article:
+        | {
+            title: string;
+            summary: string;
+            body: string;
+            suggestedSeal: string;
+          }
+        | undefined;
+
+      if (formatAsArticle) {
+        const structureResponse = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Transforme a transcrição de áudio abaixo em uma matéria jornalística pronta para o Portal Jornal FortNews (região de referência: ${cityHint}).
+Regras:
+- Mantenha 100% de fidelidade aos fatos ditos no áudio, sem inventar nomes, datas ou números.
+- Escreva em Português do Brasil claro, objetivo e sem emojis.
+- Divida o corpo da reportagem em parágrafos separados por linha em branco (\\n\\n).
+
+TRANSCRIÇÃO DO ÁUDIO:
+"""
+${transcript}
+"""`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: {
+                  type: Type.STRING,
+                  description: 'Manchete jornalística forte e direta (até 110 caracteres).',
+                },
+                summary: {
+                  type: Type.STRING,
+                  description: 'Resumo / linha-fina objetiva em 1 ou 2 frases (até 190 caracteres).',
+                },
+                body: {
+                  type: Type.STRING,
+                  description:
+                    'Corpo completo da reportagem estruturado em parágrafos separados por \\n\\n.',
+                },
+                suggestedSeal: {
+                  type: Type.STRING,
+                  description: `Escolha exatamente um selo entre: ${VALID_SEALS.join(', ')}`,
+                },
+              },
+              required: ['title', 'summary', 'body', 'suggestedSeal'],
+            },
+          },
+        });
+
+        const rawJson = (structureResponse.text || '').trim();
+        const fenceMatch = rawJson.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const jsonStr = fenceMatch ? fenceMatch[1].trim() : rawJson;
+        try {
+          const parsed = JSON.parse(jsonStr) as {
+            title?: string;
+            summary?: string;
+            body?: string;
+            suggestedSeal?: string;
+          };
+          const seal = VALID_SEALS.includes(parsed.suggestedSeal || '')
+            ? (parsed.suggestedSeal as string)
+            : inferEditorialSeal(`${parsed.title || ''} ${transcript}`);
+          article = {
+            title: stripEmojisClean(String(parsed.title || '')).slice(0, 140),
+            summary: stripEmojisClean(String(parsed.summary || '')).slice(0, 260),
+            body: stripEmojisClean(String(parsed.body || transcript)),
+            suggestedSeal: seal,
+          };
+        } catch {
+          // If structuring parse fails, still return the faithful transcript cleanly
+          article = undefined;
+        }
+      }
+
+      res.json({
+        transcript,
+        article,
+        transcribedAt: new Date().toLocaleString('pt-BR'),
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err, 'Falha na transcrição de áudio com IA');
       res.status(formatted.status).json(formatted);
     }
   });

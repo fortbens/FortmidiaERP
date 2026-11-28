@@ -24,6 +24,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
   const [cityFilter, setCityFilter] = useState<'Todas' | CimbajuCity>('Todas');
   const [readingArticle, setReadingArticle] = useState<EditorialPauta | null>(null);
   const [activeShowcaseVideoId, setActiveShowcaseVideoId] = useState<string | null>(null);
+  const [showAllFeed, setShowAllFeed] = useState(false);
 
   const fortMidiaSiteBanners = siteAdBanners
     .filter((b) => b.active && (b.siteTarget === 'ambos' || b.siteTarget === 'fortmidia'))
@@ -57,7 +58,11 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
   });
 
   const leadArticle = filtered[0];
-  const secondaryArticles = filtered.slice(1);
+  const allSecondaryArticles = filtered.slice(1);
+  const secondaryArticles = showAllFeed
+    ? allSecondaryArticles
+    : allSecondaryArticles.slice(0, 4);
+  const hiddenExtraCount = Math.max(0, allSecondaryArticles.length - secondaryArticles.length);
 
   const siteVideoShowcase = useMemo(() => {
     const items: Array<{
@@ -113,10 +118,10 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
   };
 
   return (
-    <section id="noticias" className="border-b border-white/10 bg-[#0A0A0A] py-14 sm:py-16 lg:py-24">
+    <section id="noticias" className="border-b border-white/10 bg-[#0A0A0A] py-10 sm:py-12 lg:py-14">
       {/* Legenda Circulante de Últimas Notícias */}
       {newsPortalSettings.marqueeTickerEnabled && tickerItems.length > 0 && (
-        <div className="mb-10 border-y border-white/10 bg-[#121215]">
+        <div className="mb-6 border-y border-white/10 bg-[#121215]">
           <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-8 overflow-hidden">
             <span
               className="shrink-0 rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white"
@@ -261,14 +266,14 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
 
         {/* Published News Feed */}
         {filtered.length === 0 ? (
-          <div className="mt-10 rounded-xl border border-white/10 bg-[#121215] p-10 text-center text-sm text-zinc-400">
+          <div className="mt-6 rounded-xl border border-white/10 bg-[#121215] p-8 text-center text-sm text-zinc-400">
             Nenhuma matéria publicada com os filtros selecionados.
           </div>
         ) : (
-          <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
             {/* Lead Story */}
             {leadArticle && (
-              <article className="glass-surface lg:col-span-7 overflow-hidden rounded-xl border border-white/10 flex flex-col justify-between min-w-0">
+              <article className="glass-surface lg:col-span-7 overflow-hidden rounded-xl border border-white/10 flex flex-col min-w-0">
                 <div className="min-w-0">
                   {(() => {
                     const leadIsVideo = isVideoArticle(leadArticle);
@@ -277,7 +282,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                     return (
                       <div
                         onClick={() => setReadingArticle(leadArticle)}
-                        className="relative aspect-video w-full overflow-hidden border-b border-white/10 bg-[#141416] cursor-pointer"
+                        className="relative aspect-[16/9] max-h-[340px] w-full overflow-hidden border-b border-white/10 bg-[#141416] cursor-pointer"
                       >
                         {leadPoster ? (
                           <MediaFrame
@@ -330,7 +335,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                   </div>
                 </div>
 
-                <div className="px-5 sm:px-6 pb-6 pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 mt-2">
+                <div className="px-5 sm:px-6 pb-5 pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10">
                   <span className="text-xs text-zinc-400 truncate max-w-full">
                     Por {leadArticle.reporter}
                   </span>
@@ -357,7 +362,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
             )}
 
             {/* Secondary Stories + Intervalo entre Matérias */}
-            <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
+            <div className="lg:col-span-5 flex flex-col gap-3 min-w-0">
               {secondaryArticles.map((art, idx) => {
                 const shouldShowAd =
                   inFeedBanners.length > 0 &&
@@ -434,13 +439,35 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                   </React.Fragment>
                 );
               })}
+
+              {allSecondaryArticles.length > 4 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#121215] px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFeed((prev) => !prev)}
+                    className="text-xs font-semibold text-zinc-200 hover:text-[#fa6607] cursor-pointer"
+                  >
+                    {showAllFeed
+                      ? 'Recolher lista de matérias'
+                      : `Ver mais ${hiddenExtraCount} matéria(s) aqui`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenFortNews}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#fa6607] hover:underline cursor-pointer"
+                  >
+                    <span>Portal FortNews ({publishedNews.length})</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {/* Vídeos em Destaque · FortMídia & Matérias em Vídeo */}
         {activeShowcaseVideo && (
-          <div className="mt-12 rounded-2xl border border-white/10 bg-[#121215] p-5 sm:p-6 space-y-5">
+          <div className="mt-8 rounded-2xl border border-white/10 bg-[#121215] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
               <div className="flex items-center gap-2.5">
                 <span
@@ -521,7 +548,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                 </div>
               </div>
 
-              <div className="lg:col-span-4 space-y-2 max-h-[380px] overflow-y-auto pr-1">
+              <div className="lg:col-span-4 space-y-2 max-h-[300px] overflow-y-auto pr-1">
                 {siteVideoShowcase.map((vid) => {
                   const isCurrent = vid.id === activeShowcaseVideo.id;
                   return (

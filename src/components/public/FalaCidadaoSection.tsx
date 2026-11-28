@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Send } from 'lucide-react';
+import { Camera, CheckCircle2, Megaphone, MessageCircle, Mic, Send } from 'lucide-react';
 import { NEWS_TERRITORIES } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { CitizenCategory, CimbajuCity } from '../../types/fortmidia';
+
+interface FalaCidadaoSectionProps {
+  onOpenModal?: () => void;
+}
 
 const CATEGORIES: CitizenCategory[] = [
   'Infraestrutura e Vias',
@@ -12,8 +16,27 @@ const CATEGORIES: CitizenCategory[] = [
   'Pauta Comunitária',
 ];
 
-export const FalaCidadaoSection: React.FC = () => {
-  const { submitCitizenReport } = useFortMidia();
+export const FalaCidadaoSection: React.FC<FalaCidadaoSectionProps> = ({ onOpenModal }) => {
+  const { siteSettings, submitCitizenReport } = useFortMidia();
+  const whatsappDigits = (siteSettings.whatsappNumber || '5511957792424').replace(/\D/g, '');
+
+  const buildWhatsAppMediaUrl = (mediaKind: 'foto' | 'audio', protocol?: string | null) => {
+    const intro =
+      mediaKind === 'audio'
+        ? 'Olá Redação (Fala Cidadão · Grupo FortMídia)! Quero enviar um ÁUDIO pelo Canal Fala Cidadão.'
+        : 'Olá Redação (Fala Cidadão · Grupo FortMídia)! Quero enviar FOTOS / VÍDEOS pelo Canal Fala Cidadão.';
+    const details = [
+      protocol ? `Protocolo: ${protocol}` : '',
+      citizenName.trim() ? `Nome: ${citizenName.trim()}` : '',
+      `Cidade: ${city}${neighborhood.trim() ? ` (${neighborhood.trim()})` : ''}`,
+      title.trim() ? `Assunto: ${title.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+      details ? `${intro}\n\n${details}` : intro
+    )}`;
+  };
 
   const [citizenName, setCitizenName] = useState('');
   const [contact, setContact] = useState('');
@@ -67,6 +90,37 @@ export const FalaCidadaoSection: React.FC = () => {
               Viu um problema no seu bairro, uma demanda urgente de saúde, transporte ou segurança, ou quer sugerir uma pauta local? Envie diretamente para nossa mesa de apuração 24/7.
             </p>
 
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              {onOpenModal && (
+                <button
+                  type="button"
+                  onClick={onOpenModal}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+                >
+                  <Megaphone className="h-4 w-4" aria-hidden="true" />
+                  Abrir Janela Fala Cidadão
+                </button>
+              )}
+              <a
+                href={buildWhatsAppMediaUrl('foto', lastProtocol)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                <Camera className="h-4 w-4" aria-hidden="true" />
+                Foto / Vídeo no WhatsApp
+              </a>
+              <a
+                href={buildWhatsAppMediaUrl('audio', lastProtocol)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+              >
+                <Mic className="h-4 w-4" aria-hidden="true" />
+                Áudio no WhatsApp
+              </a>
+            </div>
+
             <div className="mt-8 space-y-5 border-t border-white/10 pt-6 text-sm text-zinc-300">
               <div>
                 <div className="font-display font-semibold text-white">
@@ -110,23 +164,65 @@ export const FalaCidadaoSection: React.FC = () => {
                   <p className="mt-2 max-w-md mx-auto text-sm text-zinc-300">
                     Sua sugestão de pauta já está disponível no Painel Administrativo (Módulo de Pautas & Jornalismo) para triagem do editor-chefe.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setLastProtocol(null)}
-                    className="mt-6 rounded-lg bg-[#FF6600] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#FF5500] cursor-pointer"
-                  >
-                    Enviar Novo Relato
-                  </button>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <a
+                      href={buildWhatsAppMediaUrl('foto', lastProtocol)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                    >
+                      <Camera className="h-4 w-4" aria-hidden="true" />
+                      Enviar Foto no WhatsApp
+                    </a>
+                    <a
+                      href={buildWhatsAppMediaUrl('audio', lastProtocol)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      <Mic className="h-4 w-4" aria-hidden="true" />
+                      Enviar Áudio no WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setLastProtocol(null)}
+                      className="rounded-lg bg-[#FF6600] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#FF5500] cursor-pointer"
+                    >
+                      Enviar Novo Relato
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="border-b border-white/10 pb-3">
-                    <h3 className="font-display text-lg font-bold text-white">
-                      Enviar denúncia ou sugestão de pauta
-                    </h3>
-                    <p className="text-xs text-zinc-400">
-                      Atendimento editorial integrado para as 5 cidades da região.
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-white">
+                        Enviar denúncia ou sugestão de pauta
+                      </h3>
+                      <p className="text-xs text-zinc-400">
+                        Atendimento editorial integrado para as 5 cidades da região.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={buildWhatsAppMediaUrl('foto', null)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/90 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        Foto via WhatsApp
+                      </a>
+                      <a
+                        href={buildWhatsAppMediaUrl('audio', null)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                      >
+                        <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                        Áudio via WhatsApp
+                      </a>
+                    </div>
                   </div>
 
                   {error && (

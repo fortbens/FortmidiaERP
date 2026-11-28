@@ -6,6 +6,7 @@ import { FortMidiaLogo } from '../FortMidiaLogo';
 interface NavbarProps {
   onOpenProposal: (defaultQuota?: string) => void;
   onOpenFortNews: () => void;
+  onOpenFalaCidadao?: () => void;
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
 }
@@ -13,6 +14,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   onOpenProposal,
   onOpenFortNews,
+  onOpenFalaCidadao,
   theme = 'dark',
   onToggleTheme,
 }) => {
@@ -108,14 +110,26 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             Portal FortNews
           </button>
-          <a
-            href="#fala-cidadao"
-            className={`whitespace-nowrap shrink-0 transition-colors hover:underline underline-offset-4 ${
-              isLight ? 'hover:text-zinc-950' : 'hover:text-white'
-            }`}
-          >
-            Fala Cidadão
-          </a>
+          {onOpenFalaCidadao ? (
+            <button
+              type="button"
+              onClick={onOpenFalaCidadao}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:underline underline-offset-4 cursor-pointer font-semibold text-[#fa6607] ${
+                isLight ? 'hover:text-[#e55a00]' : 'hover:text-[#FF8533]'
+              }`}
+            >
+              Fala Cidadão
+            </button>
+          ) : (
+            <a
+              href="#fala-cidadao"
+              className={`whitespace-nowrap shrink-0 transition-colors hover:underline underline-offset-4 ${
+                isLight ? 'hover:text-zinc-950' : 'hover:text-white'
+              }`}
+            >
+              Fala Cidadão
+            </a>
+          )}
         </nav>
 
         {/* Zone 3: Theme Toggle + Primary CTA */}
@@ -252,15 +266,30 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               Portal de Notícias FortNews
             </button>
-            <a
-              href="#fala-cidadao"
-              onClick={handleLinkClick}
-              className={`block rounded-lg px-3 py-2.5 text-sm font-medium ${
-                isLight ? 'text-zinc-800 hover:bg-zinc-100' : 'text-zinc-200 hover:bg-white/5'
-              }`}
-            >
-              Fala Cidadão
-            </a>
+            {onOpenFalaCidadao ? (
+              <button
+                type="button"
+                onClick={() => {
+                  handleLinkClick();
+                  onOpenFalaCidadao();
+                }}
+                className={`block w-full text-left rounded-lg px-3 py-2.5 text-sm font-semibold text-[#fa6607] cursor-pointer ${
+                  isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/5'
+                }`}
+              >
+                Fala Cidadão (Formulário + WhatsApp)
+              </button>
+            ) : (
+              <a
+                href="#fala-cidadao"
+                onClick={handleLinkClick}
+                className={`block rounded-lg px-3 py-2.5 text-sm font-medium ${
+                  isLight ? 'text-zinc-800 hover:bg-zinc-100' : 'text-zinc-200 hover:bg-white/5'
+                }`}
+              >
+                Fala Cidadão
+              </a>
+            )}
 
             {onToggleTheme && (
               <button

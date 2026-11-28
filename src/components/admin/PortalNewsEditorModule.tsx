@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -6,17 +6,21 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileAudio,
   Film,
   Globe,
   Image as ImageIcon,
   Loader2,
+  Mic,
   Newspaper,
   Palette,
   Plus,
   Send,
   Sparkles,
+  Square,
   Trash2,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import { NEWS_SEALS, NEWS_TERRITORIES } from '../../data/initialData';
@@ -133,9 +137,27 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const editorSectionRef = useRef<HTMLElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
   const [pendingSources, setPendingSources] = useState<{ title: string; uri: string }[]>([]);
   const [pendingSocial, setPendingSocial] = useState<SocialCreativeDraft | undefined>(undefined);
   const [isAiOrigin, setIsAiOrigin] = useState(false);
+
+  // Audio Transcription state (microphone recording + uploaded audio file)
+  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [audioBase64, setAudioBase64] = useState<string | null>(null);
+  const [audioMimeType, setAudioMimeType] = useState<string>('audio/webm');
+  const [audioFileName, setAudioFileName] = useState<string>('');
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [transcribingAudio, setTranscribingAudio] = useState(false);
+  const [audioTranscribeMode, setAudioTranscribeMode] = useState<'article' | 'text' | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [lastTranscript, setLastTranscript] = useState<string>('');
 
   // List filters
   const [statusFilter, setStatusFilter] = useState<'Todas' | ChiefApprovalStatus>('Todas');
@@ -183,6 +205,260 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     [pautas, statusFilter, cityFilter]
   );
 
+  const clearAudioState = () => {
+    if (recordingTimerRef.current) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioPreviewUrl) {
+      URL.revokeObjectURL(audioPreviewUrl);
+    }
+    setIsRecordingAudio(false);
+    setRecordingSeconds(0);
+    setAudioBase64(null);
+    setAudioFileName('');
+    setAudioPreviewUrl(null);
+    setAudioError(null);
+    setLastTranscript('');
+  };
+
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) {
+        window.clearInterval(recordingTimerRef.current);
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      }
+      if (audioPreviewUrl) {
+        URL.revokeObjectURL(audioPreviewUrl);
+      }
+    };
+  }, [audioPreviewUrl]);
+
+  const blobToBase64 = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') {
+          reject(new Error('Falha ao converter o áudio selecionado.'));
+          return;
+        }
+        const commaIdx = reader.result.indexOf(',');
+        resolve(commaIdx >= 0 ? reader.result.slice(commaIdx + 1) : reader.result);
+      };
+      reader.onerror = () => reject(new Error('Não foi possível ler o arquivo de áudio.'));
+      reader.readAsDataURL(blob);
+    });
+
+  const formatTimer = (sec: number) => {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  };
+
+  const handleStartRecording = async () => {
+    setAudioError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setAudioError(
+        'Seu navegador não liberou gravação direta pelo microfone. Você ainda pode clicar em "Subir Áudio" (MP3, OGG, M4A ou WAV).'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const candidateTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+      ];
+      const chosenType =
+        candidateTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+
+      const recorder = chosenType
+        ? new MediaRecorder(stream, { mimeType: chosenType })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        if (recordingTimerRef.current) {
+          window.clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+        if (mediaStreamRef.current) {
+          mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+          mediaStreamRef.current = null;
+        }
+        setIsRecordingAudio(false);
+
+        const rawMime = recorder.mimeType || chosenType || 'audio/webm';
+        const cleanMime = rawMime.split(';')[0].trim() || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: cleanMime });
+        if (blob.size === 0) {
+          setAudioError('Nenhum som foi captado. Verifique o microfone e tente novamente.');
+          return;
+        }
+        if (blob.size > 16 * 1024 * 1024) {
+          setAudioError('O áudio gravado excedeu 16 MB. Faça gravações mais curtas.');
+          return;
+        }
+        try {
+          const b64 = await blobToBase64(blob);
+          if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+          const preview = URL.createObjectURL(blob);
+          setAudioBase64(b64);
+          setAudioMimeType(cleanMime);
+          setAudioFileName(`Gravacao-microfone-${new Date().toLocaleTimeString('pt-BR').replace(/:/g, '-')}.webm`);
+          setAudioPreviewUrl(preview);
+          setLastTranscript('');
+          flash('Áudio gravado! Clique em "Transcrever & Montar Matéria" ou "Transcrever só p/ Texto".');
+        } catch (err) {
+          setAudioError(
+            err instanceof Error ? err.message : 'Erro ao preparar o áudio gravado.'
+          );
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      setRecordingSeconds(0);
+      setIsRecordingAudio(true);
+      recorder.start(250);
+
+      recordingTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((prev) => prev + 1);
+      }, 1000);
+    } catch {
+      setAudioError(
+        'Permissão do microfone negada ou dispositivo indisponível. Libere o microfone no navegador ou use "Subir Áudio".'
+      );
+    }
+  };
+
+  const handleStopRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const handleUploadAudioFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setAudioError(null);
+    if (file.size > 16 * 1024 * 1024) {
+      setAudioError('O arquivo de áudio ultrapassa o limite de 16 MB.');
+      return;
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    const inferredMime =
+      file.type && file.type.startsWith('audio/')
+        ? file.type.split(';')[0]
+        : ext === 'ogg' || ext === 'opus'
+          ? 'audio/ogg'
+          : ext === 'm4a' || ext === 'mp4'
+            ? 'audio/mp4'
+            : ext === 'wav'
+              ? 'audio/wav'
+              : ext === 'aac'
+                ? 'audio/aac'
+                : ext === 'webm'
+                  ? 'audio/webm'
+                  : 'audio/mpeg';
+
+    try {
+      const b64 = await blobToBase64(file);
+      if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+      const preview = URL.createObjectURL(file);
+      setAudioBase64(b64);
+      setAudioMimeType(inferredMime);
+      setAudioFileName(file.name);
+      setAudioPreviewUrl(preview);
+      setLastTranscript('');
+      flash(`Áudio "${file.name}" carregado! Escolha como deseja transcrever.`);
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : 'Não foi possível ler o áudio.');
+    }
+  };
+
+  const handleTranscribeAudio = async (formatAsArticle: boolean) => {
+    if (!audioBase64) {
+      setAudioError('Grave pelo microfone ou envie um arquivo de áudio primeiro.');
+      return;
+    }
+
+    setTranscribingAudio(true);
+    setAudioTranscribeMode(formatAsArticle ? 'article' : 'text');
+    setAudioError(null);
+    try {
+      const res = await aiApi.transcribeAudio({
+        audioBase64,
+        mimeType: audioMimeType,
+        city,
+        formatAsArticle,
+      });
+
+      if (!res.ok || !res.data) {
+        setAudioError(res.error || 'Não foi possível transcrever o áudio.');
+        return;
+      }
+
+      const transcriptText = (res.data.transcript || '').trim();
+      setLastTranscript(transcriptText);
+
+      if (formatAsArticle && res.data.article) {
+        if (res.data.article.title) setTitle(res.data.article.title);
+        if (res.data.article.summary) setSummary(res.data.article.summary);
+        if (res.data.article.body) setBody(res.data.article.body);
+        if (
+          res.data.article.suggestedSeal &&
+          NEWS_SEALS.includes(res.data.article.suggestedSeal as NewsSeal)
+        ) {
+          setSeal(res.data.article.suggestedSeal as NewsSeal);
+        }
+        setIsAiOrigin(true);
+        flash('Áudio transcrito e estruturado em matéria completa! Revise os campos e publique.');
+      } else if (transcriptText) {
+        setBody((prev) => (prev.trim() ? `${prev.trim()}\n\n${transcriptText}` : transcriptText));
+        flash('Áudio transcrito com sucesso e inserido no texto da reportagem!');
+      } else {
+        setAudioError('A transcrição retornou vazia. Tente um áudio mais nítido.');
+      }
+    } catch {
+      setAudioError('Não foi possível conectar ao serviço de transcrição de áudio.');
+    } finally {
+      setTranscribingAudio(false);
+      setAudioTranscribeMode(null);
+    }
+  };
+
   const resetEditor = () => {
     setEditingPautaId(null);
     setTitle('');
@@ -202,6 +478,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setPendingSources([]);
     setPendingSocial(undefined);
     setIsAiOrigin(false);
+    clearAudioState();
   };
 
   const loadExistingIntoEditor = (art: EditorialPauta) => {
@@ -224,6 +501,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setPendingSocial(art.socialCreative);
     setIsAiOrigin(Boolean(art.aiGenerated));
     flash(`Matéria "${art.title.slice(0, 42)}..." carregada no editor.`);
+    editorSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const loadExtractedDraftIntoEditor = (draft: ExtractedDraft) => {
@@ -245,7 +523,8 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setPendingSources(draft.sources || []);
     setPendingSocial(draft.socialCreative);
     setIsAiOrigin(true);
-    flash('Notícia regional extraída carregada no editor. Ajuste texto, selo ou mídia antes de publicar.');
+    flash('Notícia regional extraída carregada no editor acima. Ajuste texto, selo ou mídia antes de publicar.');
+    editorSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleExtractRegionalNews = async () => {
@@ -577,152 +856,13 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
         </div>
       )}
 
-      {/* BLOCO 1: EXTRATOR REGIONAL DE NOTÍCIAS POR IA */}
-      <section className="rounded-xl border border-[#fa6607]/30 bg-[#121215] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-3">
-          <div className="flex items-center gap-2.5">
-            <Bot className="h-5 w-5 text-[#fa6607] shrink-0" aria-hidden="true" />
-            <div>
-              <h2 className="font-display text-base font-bold text-white">
-                Extrator Regional de Notícias por IA (Google Search ao Vivo)
-              </h2>
-              <p className="text-[11px] text-zinc-400">
-                Puxa fatos reais da cidade ou portal escolhido e abre para você editar linha por linha antes de publicar.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
-          <div className="lg:col-span-3">
-            <label className="block text-[11px] text-zinc-400 mb-1">Região / Cidade</label>
-            <select
-              value={extractRegion}
-              onChange={(e) => setExtractRegion(e.target.value as CimbajuCity)}
-              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-            >
-              {NEWS_TERRITORIES.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="lg:col-span-4">
-            <label className="block text-[11px] text-zinc-400 mb-1">Tema ou Palavras-chave</label>
-            <input
-              type="text"
-              value={extractTopic}
-              onChange={(e) => setExtractTopic(e.target.value)}
-              placeholder="Ex: Rodovia, Prefeitura, CPTM, Hospital..."
-              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-            />
-          </div>
-          <div className="lg:col-span-3">
-            <label className="block text-[11px] text-zinc-400 mb-1">
-              Portal / Link de Referência (Opcional)
-            </label>
-            <input
-              type="text"
-              value={sourceHint}
-              onChange={(e) => setSourceHint(e.target.value)}
-              placeholder="Ex: prefeitura, agência oficial ou portal regional..."
-              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-            />
-          </div>
-          <div className="lg:col-span-2 flex items-end gap-2">
-            <select
-              aria-label="Quantidade de notícias"
-              value={extractCount}
-              onChange={(e) => setExtractCount(Number(e.target.value))}
-              className="w-16 rounded-lg border border-white/15 bg-[#0A0A0A] px-2 py-2 text-xs text-white"
-            >
-              <option value={1}>1x</option>
-              <option value={2}>2x</option>
-              <option value={3}>3x</option>
-              <option value={4}>4x</option>
-            </select>
-            <button
-              type="button"
-              disabled={extractLoading}
-              onClick={handleExtractRegionalNews}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              {extractLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              {extractLoading ? 'Extraindo...' : 'Extrair Agora'}
-            </button>
-          </div>
-        </div>
-
-        {extractError && (
-          <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            {extractError}
-          </div>
-        )}
-
-        {extractedDrafts.length > 0 && (
-          <div className="space-y-2.5 pt-2">
-            <div className="text-xs font-semibold text-zinc-300">
-              Matérias Extraídas ({extractedDrafts.length}) — Escolha uma para editar no painel abaixo:
-            </div>
-            <div className="grid gap-3 md:grid-cols-3">
-              {extractedDrafts.map((draft, i) => (
-                <div
-                  key={`ext-${i}`}
-                  className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0A0A0A] p-4 space-y-3"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#D4AF37]">{draft.suggestedSeal}</span>
-                      <span className="text-zinc-500">{draft.city}</span>
-                    </div>
-                    <h3 className="font-display text-sm font-bold text-white leading-snug">
-                      {draft.title}
-                    </h3>
-                    <p className="text-xs text-zinc-400 line-clamp-3">{draft.summary}</p>
-                    {draft.sources.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {draft.sources.slice(0, 2).map((src, si) => (
-                          <a
-                            key={si}
-                            href={src.uri}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:underline truncate max-w-[160px]"
-                          >
-                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                            {src.title}
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
-                    <button
-                      type="button"
-                      onClick={() => loadExtractedDraftIntoEditor(draft)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF6600] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FF5500] cursor-pointer"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      Editar Matéria
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* BLOCO 2: EDITOR COMPLETO + MESA DE APROVAÇÃO & SITE */}
+      {/* BLOCO 1: EDITOR COMPLETO (INCLUIR / REDIGIR NOVA MATÉRIA) + MESA DE APROVAÇÃO & SITE */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Editor Completo */}
-        <section className="lg:col-span-6 rounded-xl border border-white/10 bg-[#121215] p-5 sm:p-6 space-y-4 self-start">
+        <section
+          ref={editorSectionRef}
+          className="lg:col-span-6 rounded-xl border border-white/10 bg-[#121215] p-5 sm:p-6 space-y-4 self-start"
+        >
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <div className="flex items-center gap-2">
               <Newspaper className="h-4 w-4 text-[#fa6607]" aria-hidden="true" />
@@ -749,6 +889,133 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Transcrição de Matéria por Áudio (Microfone ou Arquivo WhatsApp/MP3/OGG) */}
+          <div className="rounded-xl border border-[#fa6607]/35 bg-gradient-to-br from-[#fa6607]/10 via-[#0E0E12] to-[#0A0A0C] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Mic className="h-4 w-4 text-[#fa6607] shrink-0" aria-hidden="true" />
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    Transcrever Matéria por Áudio (IA)
+                  </div>
+                  <p className="text-[11px] text-zinc-400">
+                    Grave pelo microfone ou suba um áudio (WhatsApp OGG, MP3, M4A, WAV) para virar matéria automaticamente.
+                  </p>
+                </div>
+              </div>
+              {audioPreviewUrl && (
+                <button
+                  type="button"
+                  onClick={clearAudioState}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[10px] text-zinc-300 hover:bg-white/5 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                  Limpar áudio
+                </button>
+              )}
+            </div>
+
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm,.aac"
+              className="hidden"
+              onChange={handleUploadAudioFile}
+            />
+
+            <div className="flex flex-wrap gap-2">
+              {isRecordingAudio ? (
+                <button
+                  type="button"
+                  onClick={handleStopRecording}
+                  className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  Parar Gravação · <span className="font-mono tabular-nums">{formatTimer(recordingSeconds)}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={transcribingAudio}
+                  onClick={handleStartRecording}
+                  className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-3 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer"
+                >
+                  <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                  Gravar pelo Microfone
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={isRecordingAudio || transcribingAudio}
+                onClick={() => audioInputRef.current?.click()}
+                className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs font-semibold text-zinc-100 hover:bg-white/5 disabled:opacity-60 cursor-pointer"
+              >
+                <FileAudio className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+                Subir Áudio (WhatsApp / MP3)
+              </button>
+            </div>
+
+            {audioPreviewUrl && (
+              <div className="space-y-2.5 rounded-lg border border-white/10 bg-[#0A0A0A] p-2.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-300">
+                  <span className="truncate font-medium">{audioFileName || 'Áudio pronto para transcrição'}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-zinc-500">{audioMimeType}</span>
+                </div>
+                <audio controls src={audioPreviewUrl} className="h-9 w-full" />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={transcribingAudio}
+                    onClick={() => handleTranscribeAudio(true)}
+                    className="flex-1 min-w-[190px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer"
+                  >
+                    {transcribingAudio && audioTranscribeMode === 'article' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {transcribingAudio && audioTranscribeMode === 'article'
+                      ? 'Transcrevendo e montando...'
+                      : 'Transcrever & Montar Matéria'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={transcribingAudio}
+                    onClick={() => handleTranscribeAudio(false)}
+                    className="flex-1 min-w-[165px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/5 disabled:opacity-60 cursor-pointer"
+                  >
+                    {transcribingAudio && audioTranscribeMode === 'text' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fa6607]" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-[#fa6607]" />
+                    )}
+                    {transcribingAudio && audioTranscribeMode === 'text'
+                      ? 'Transcrevendo...'
+                      : 'Transcrever só p/ Texto'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {audioError && (
+              <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
+                {audioError}
+              </div>
+            )}
+
+            {lastTranscript && (
+              <details className="rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-2 text-[11px] text-zinc-300">
+                <summary className="cursor-pointer font-semibold text-zinc-200">
+                  Ver transcrição fiel do áudio ({lastTranscript.length} caracteres)
+                </summary>
+                <p className="mt-2 whitespace-pre-wrap text-zinc-400 leading-relaxed max-h-36 overflow-y-auto">
+                  {lastTranscript}
+                </p>
+              </details>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1413,6 +1680,148 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
           </div>
         </section>
       </div>
+
+      {/* BLOCO 2: EXTRATOR REGIONAL DE NOTÍCIAS POR IA (SEGUNDA TABELA) */}
+      <section className="rounded-xl border border-[#fa6607]/30 bg-[#121215] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2.5">
+            <Bot className="h-5 w-5 text-[#fa6607] shrink-0" aria-hidden="true" />
+            <div>
+              <h2 className="font-display text-base font-bold text-white">
+                Extrator Regional de Notícias por IA (Google Search ao Vivo)
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                Puxa fatos reais da cidade ou portal escolhido e abre no editor acima para você revisar linha por linha antes de publicar.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="lg:col-span-3">
+            <label className="block text-[11px] text-zinc-400 mb-1">Região / Cidade</label>
+            <select
+              value={extractRegion}
+              onChange={(e) => setExtractRegion(e.target.value as CimbajuCity)}
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
+            >
+              {NEWS_TERRITORIES.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-4">
+            <label className="block text-[11px] text-zinc-400 mb-1">Tema ou Palavras-chave</label>
+            <input
+              type="text"
+              value={extractTopic}
+              onChange={(e) => setExtractTopic(e.target.value)}
+              placeholder="Ex: Rodovia, Prefeitura, CPTM, Hospital..."
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label className="block text-[11px] text-zinc-400 mb-1">
+              Portal / Link de Referência (Opcional)
+            </label>
+            <input
+              type="text"
+              value={sourceHint}
+              onChange={(e) => setSourceHint(e.target.value)}
+              placeholder="Ex: prefeitura, agência oficial ou portal regional..."
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div className="lg:col-span-2 flex items-end gap-2">
+            <select
+              aria-label="Quantidade de notícias"
+              value={extractCount}
+              onChange={(e) => setExtractCount(Number(e.target.value))}
+              className="w-16 rounded-lg border border-white/15 bg-[#0A0A0A] px-2 py-2 text-xs text-white"
+            >
+              <option value={1}>1x</option>
+              <option value={2}>2x</option>
+              <option value={3}>3x</option>
+              <option value={4}>4x</option>
+            </select>
+            <button
+              type="button"
+              disabled={extractLoading}
+              onClick={handleExtractRegionalNews}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              {extractLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {extractLoading ? 'Extraindo...' : 'Extrair Agora'}
+            </button>
+          </div>
+        </div>
+
+        {extractError && (
+          <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            {extractError}
+          </div>
+        )}
+
+        {extractedDrafts.length > 0 && (
+          <div className="space-y-2.5 pt-2">
+            <div className="text-xs font-semibold text-zinc-300">
+              Matérias Extraídas ({extractedDrafts.length}) — Escolha uma para abrir no editor acima:
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              {extractedDrafts.map((draft, i) => (
+                <div
+                  key={`ext-${i}`}
+                  className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0A0A0A] p-4 space-y-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[#D4AF37]">{draft.suggestedSeal}</span>
+                      <span className="text-zinc-500">{draft.city}</span>
+                    </div>
+                    <h3 className="font-display text-sm font-bold text-white leading-snug">
+                      {draft.title}
+                    </h3>
+                    <p className="text-xs text-zinc-400 line-clamp-3">{draft.summary}</p>
+                    {draft.sources.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {draft.sources.slice(0, 2).map((src, si) => (
+                          <a
+                            key={si}
+                            href={src.uri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:underline truncate max-w-[160px]"
+                          >
+                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            {src.title}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => loadExtractedDraftIntoEditor(draft)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF6600] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FF5500] cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Editar Matéria
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Article Live Preview Modal (FortNews Layout) */}
       {previewOpen && (

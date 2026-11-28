@@ -8,6 +8,7 @@ interface FooterProps {
   onOpenFortNews: () => void;
   onOpenClientPortal?: () => void;
   onOpenPresentation?: () => void;
+  onOpenFalaCidadao?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -15,6 +16,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenFortNews,
   onOpenClientPortal,
   onOpenPresentation,
+  onOpenFalaCidadao,
 }) => {
   const { siteSettings } = useFortMidia();
   const footerLogoH = Math.min(128, Math.max(36, siteSettings.logoHeightPx || 52));
@@ -98,9 +100,19 @@ export const Footer: React.FC<FooterProps> = ({
             <a href="#podcasts" className="block hover:text-white">
               FortNews Podcast (16h–20h)
             </a>
-            <a href="#fala-cidadao" className="block hover:text-white">
-              Canal Fala Cidadão
-            </a>
+            {onOpenFalaCidadao ? (
+              <button
+                type="button"
+                onClick={onOpenFalaCidadao}
+                className="block text-left font-medium text-[#fa6607] hover:underline cursor-pointer"
+              >
+                Canal Fala Cidadão
+              </button>
+            ) : (
+              <a href="#fala-cidadao" className="block hover:text-white">
+                Canal Fala Cidadão
+              </a>
+            )}
           </div>
 
           <div className="md:col-span-4 space-y-2.5 text-xs text-zinc-400 min-w-0">

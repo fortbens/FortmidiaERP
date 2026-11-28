@@ -629,8 +629,17 @@ function drawMediaIntoWindow(
   ctx.restore();
 }
 
-export const FortNewsVideoFrameStudio: React.FC = () => {
+interface FortNewsVideoFrameStudioProps {
+  externalPautaId?: string;
+  onSelectExternalPauta?: (pautaId: string) => void;
+}
+
+export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> = ({
+  externalPautaId,
+  onSelectExternalPauta,
+}) => {
   const { pautas } = useFortMidia();
+  const lastSyncedExternalPautaRef = useRef<string>('');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
@@ -1735,6 +1744,24 @@ export const FortNewsVideoFrameStudio: React.FC = () => {
     showToast('Dados da matéria importados para a moldura!');
   };
 
+  useEffect(() => {
+    if (externalPautaId === undefined) return;
+    if (!externalPautaId) {
+      if (lastSyncedExternalPautaRef.current !== '') {
+        lastSyncedExternalPautaRef.current = '';
+        setSelectedPautaId('');
+      }
+      return;
+    }
+    if (externalPautaId !== lastSyncedExternalPautaRef.current) {
+      const exists = pautas.some((item) => item.id === externalPautaId);
+      if (exists) {
+        lastSyncedExternalPautaRef.current = externalPautaId;
+        handleImportPauta(externalPautaId);
+      }
+    }
+  }, [externalPautaId, pautas]);
+
   const handleTogglePlay = async () => {
     const vid = videoElRef.current;
     if (!vid || !videoUrl) return;
@@ -1922,21 +1949,23 @@ export const FortNewsVideoFrameStudio: React.FC = () => {
             </p>
           </div>
 
-          <div className="w-full lg:w-96">
-            <PautaSearchPicker
-              pautas={pautas}
-              selectedPautaId={selectedPautaId}
-              onSelect={(id) => {
-                if (!id) {
-                  setSelectedPautaId('');
-                } else {
-                  handleImportPauta(id);
-                }
-              }}
-              placeholder="Importar matéria por nº (ex: 3, FN-0003) ou título..."
-              ariaLabel="Importar matéria da redação por número interno ou título"
-            />
-          </div>
+          {!onSelectExternalPauta && (
+            <div className="w-full lg:w-96">
+              <PautaSearchPicker
+                pautas={pautas}
+                selectedPautaId={selectedPautaId}
+                onSelect={(id) => {
+                  if (!id) {
+                    setSelectedPautaId('');
+                  } else {
+                    handleImportPauta(id);
+                  }
+                }}
+                placeholder="Importar matéria por nº (ex: 3, FN-0003) ou título..."
+                ariaLabel="Importar matéria da redação por número interno ou título"
+              />
+            </div>
+          )}
         </div>
 
         {/* Presets da Moldura (Salvar, Aplicar, Definir Padrão) */}
