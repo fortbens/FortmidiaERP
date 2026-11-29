@@ -265,26 +265,232 @@ function decodeXmlEntities(str: string): string {
     .trim();
 }
 
+function normalizeFingerprint(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function cleanEditorialTitle(rawTitle: string, sourceName = '', host = ''): string {
+  let t = stripEmojisClean(decodeXmlEntities(rawTitle)).replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+
+  const candidates: string[] = [];
+  if (sourceName.trim()) candidates.push(sourceName.trim());
+  if (host.trim()) {
+    const bare = host.replace(/^www\./i, '').trim();
+    candidates.push(bare);
+    const root = bare.split('.')[0] || '';
+    if (root.length >= 4) candidates.push(root);
+  }
+
+  for (const portal of candidates) {
+    const re = new RegExp(`(?:\\s*[-–—|•:/»]+\\s*|\\s+)${escapeRegExp(portal)}\\s*$`, 'i');
+    t = t.replace(re, '').trim();
+  }
+
+  const sepMatch = t.match(/^(.{22,}?)\s+(?:[-–—|•»]+)\s+([^-–—|•»]{2,45})$/);
+  if (sepMatch) {
+    const left = sepMatch[1].trim();
+    const right = sepMatch[2].trim();
+    if (right.split(/\s+/).length <= 5 && !/[!?]$/.test(right)) {
+      t = left;
+    }
+  }
+
+  t = t.replace(/^[\s\-|•–—:]+|[\s\-|•–—:]+$/g, '').trim();
+  if (t.length > 120) {
+    const cut = t.slice(0, 117);
+    const sp = cut.lastIndexOf(' ');
+    t = `${sp > 60 ? cut.slice(0, sp) : cut}...`;
+  }
+  return t;
+}
+
 function inferEditorialSeal(text: string): string {
   const lower = text.toLowerCase();
-  if (/(urgente|alerta|emergência|acidente|interditad|incêndio)/.test(lower)) return 'Urgente';
-  if (/(polícia|segurança|roubo|delegacia|gcm|pm|crime|operação)/.test(lower)) return 'Segurança';
-  if (/(saúde|hospital|ubs|vacina|sus|médico|upa)/.test(lower)) return 'Saúde';
-  if (/(educação|escola|creche|fatec|universidade|enem|aluno|professor)/.test(lower)) return 'Educação';
-  if (/(igreja|missa|culto|religião|fé|paróquia|pastor|padre|evangélic|católic)/.test(lower)) return 'Religião';
-  if (/(curiosidade|descoberta|mistério|recorde|você sabia|bizarro)/.test(lower)) return 'Curiosidades';
-  if (/(negócio|empresa|empreendedor|startup|franquia|comércio)/.test(lower)) return 'Negócios';
-  if (/(economia|emprego|vaga|investimento|indústria|imposto|pib|dólar|inflação)/.test(lower))
+  if (/(urgente|alerta|emergência|acidente|interditad|incêndio|desabamento|enchente)/.test(lower))
+    return 'Urgente';
+  if (/(polícia|segurança|roubo|furto|delegacia|gcm|guarda civil|homicídio|crime|operação policial|prisão)/.test(lower))
+    return 'Segurança';
+  if (/(saúde|hospital|ubs|vacina|vacinação|sus|médico|upa|dengue|atendimento médico)/.test(lower))
+    return 'Saúde';
+  if (/(educação|escola|creche|fatec|etec|universidade|faculdade|enem|aluno|professor|matrícula)/.test(lower))
+    return 'Educação';
+  if (/(igreja|missa|culto|religião|paróquia|pastor|padre|evangélic|católic)/.test(lower))
+    return 'Religião';
+  if (/(curiosidade|descoberta|mistério|recorde|você sabia|inédito)/.test(lower))
+    return 'Curiosidades';
+  if (/(negócio|startup|franquia|empreendedor|comércio local|lojista)/.test(lower))
+    return 'Negócios';
+  if (/(economia|emprego|vaga|investimento|indústria|fábrica|fabricará|agronegócio|fungicida|imposto|pib|dólar|inflação|mercado|empresa|exportação|produção)/.test(lower))
     return 'Economia';
-  if (/(futebol|esporte|campeonato|copa|atleta|corrida|time)/.test(lower)) return 'Esporte';
-  if (/(chuva|tempo|clima|previsão|temperatura|frente fria|defesa civil)/.test(lower)) return 'Tempo';
-  if (/(show|festival|cultura|teatro|cinema|evento|lazer)/.test(lower)) return 'Entretenimento';
-  if (/(câmara|vereador|prefeito|deputado|eleição|partido|senado|congresso|política)/.test(lower))
+  if (/(futebol|esporte|campeonato|copa|atleta|corrida|torneio|estádio)/.test(lower))
+    return 'Esporte';
+  if (/(chuva|tempo|clima|previsão|temperatura|frente fria|defesa civil|temporal)/.test(lower))
+    return 'Tempo';
+  if (/(show|festival|cultura|teatro|cinema|aniversário da cidade|turnê|música)/.test(lower))
+    return 'Entretenimento';
+  if (/(parque|lazer|turismo|passeio|feira livre|gastronomia|feriado)/.test(lower))
+    return 'Lazer';
+  if (/(câmara|vereador|prefeito|deputado|eleição|eleições|partido|senado|congresso|política|governador|projeto de lei)/.test(lower))
     return 'Política';
-  if (/(prefeitura|obra|asfalto|cptm|rodovia|trânsito|ônibus|bairro|município|cidade)/.test(lower))
+  if (/(cptm|linha 7|trem|trens|estação|ferroviári|prefeitura|obra|asfalto|rodovia|trânsito|ônibus|mobilidade|bairro|município|cidade)/.test(lower))
     return 'Cidades';
-  if (/(cotidiano|dia a dia|comunidade|morador|serviço|consumidor)/.test(lower)) return 'Cotidiano';
-  return 'Break News';
+  if (/(cotidiano|dia a dia|comunidade|morador|serviço|consumidor|poupatempo)/.test(lower))
+    return 'Cotidiano';
+  return 'Cidades';
+}
+
+function inferCityFromText(text: string, fallbackCity: string): string {
+  const lower = text.toLowerCase();
+  const cityRules: Array<[string, string[]]> = [
+    ['Franco da Rocha', ['franco da rocha', 'juquery']],
+    ['Caieiras', ['caieiras']],
+    ['Francisco Morato', ['francisco morato', 'morato']],
+    ['Cajamar', ['cajamar', 'jordanésia', 'jordanesia', 'polvilho']],
+    ['Mairiporã', ['mairiporã', 'mairipora', 'terra preta']],
+    ['Regional CIMBAJU', ['cimbaju', 'bacia do juquery']],
+    ['São Paulo (Capital & RMSP)', ['são paulo', 'sao paulo', 'estado de sp', 'em sp', 'capital paulista', 'rmsp', 'grande sp']],
+    ['Brasil', ['brasília', 'brasilia', 'governo federal', 'no brasil']],
+  ];
+  for (const [canonical, needles] of cityRules) {
+    if (needles.some((n) => lower.includes(n))) return canonical;
+  }
+  return fallbackCity;
+}
+
+function buildEditorialHashtags(city: string, seal: string): string {
+  const slugify = (val: string) =>
+    val
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+      .join('');
+  const tags = ['#JornalFortNews', '#GrupoFortMidia'];
+  const cityTag = slugify(city);
+  if (cityTag && cityTag.length <= 24) tags.push(`#${cityTag}`);
+  if (['Franco da Rocha', 'Caieiras', 'Francisco Morato', 'Cajamar', 'Mairiporã', 'Regional CIMBAJU'].includes(city)) {
+    tags.push('#CIMBAJU');
+  }
+  const sealTag = slugify(seal);
+  if (sealTag && !tags.includes(`#${sealTag}`)) tags.push(`#${sealTag}`);
+  tags.push('#Noticias');
+  return Array.from(new Set(tags)).join(' ');
+}
+
+interface ExtractedReferenceArticle {
+  title: string;
+  summary: string;
+  paragraphs: string[];
+  imageUrl: string;
+  dateLabel: string;
+  sourceTitle: string;
+  sourceUri: string;
+}
+
+async function fetchReferenceArticleFromUrl(urlStr: string): Promise<ExtractedReferenceArticle | null> {
+  try {
+    const parsed = new URL(urlStr);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(host) || host.endsWith('.local')) {
+      return null;
+    }
+
+    const resp = await fetch(urlStr, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; FortNewsEditorialBot/1.0; +https://fortnews.com.br)',
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'pt-BR,pt;q=0.9',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) return null;
+    const html = await resp.text();
+
+    const siteName =
+      html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:site_name["']/i)?.[1] ||
+      '';
+    const rawH1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '';
+    const h1Clean = decodeXmlEntities(rawH1);
+    const rawOgTitle =
+      html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1] ||
+      html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ||
+      '';
+    const title = cleanEditorialTitle(
+      h1Clean.length >= 18 ? h1Clean : rawOgTitle,
+      decodeXmlEntities(siteName),
+      host
+    );
+
+    const rawDesc =
+      html.match(/<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']/i)?.[1] ||
+      '';
+    const description = stripEmojisClean(decodeXmlEntities(rawDesc));
+
+    const ogImg =
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)?.[1] ||
+      '';
+    const imageUrl = /^https?:\/\//i.test(ogImg) ? ogImg : '';
+
+    const pubMeta =
+      html.match(/<meta[^>]+property=["']article:published_time["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+      '';
+    const parsedDate = pubMeta ? new Date(pubMeta) : null;
+    const dateLabel =
+      parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.toLocaleDateString('pt-BR')
+        : new Date().toLocaleDateString('pt-BR');
+
+    const stripped = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside|form|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+    const articleScope =
+      stripped.match(/<article[^>]*>([\s\S]*?)<\/article>/i)?.[1] ||
+      stripped.match(/<main[^>]*>([\s\S]*?)<\/main>/i)?.[1] ||
+      stripped;
+    const noiseRe = /^(leia também|veja também|compartilhe|siga nossas|receba as notícias|todos os direitos|copyright|publicidade|clique aqui|assine|utilizamos cookies|política de privacidade|participe do nosso grupo|entre no grupo|foto:|crédito:)/i;
+    const paragraphs: string[] = [];
+    const seen = new Set<string>();
+    const pMatches = articleScope.match(/<p[^>]*>[\s\S]*?<\/p>/gi) || [];
+    for (const rawP of pMatches) {
+      const cleanP = stripEmojisClean(decodeXmlEntities(rawP));
+      if (cleanP.length < 48 || noiseRe.test(cleanP)) continue;
+      const key = cleanP.slice(0, 60).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      paragraphs.push(cleanP);
+      if (paragraphs.length >= 6) break;
+    }
+
+    if (!title && paragraphs.length === 0) return null;
+    const sourceTitle = decodeXmlEntities(siteName) || host.replace(/^www\./i, '');
+    return {
+      title: title || `Atualização de ${sourceTitle}`,
+      summary: description || paragraphs[0] || title,
+      paragraphs,
+      imageUrl,
+      dateLabel,
+      sourceTitle,
+      sourceUri: urlStr,
+    };
+  } catch {
+    return null;
+  }
 }
 
 interface GoogleNewsRssItem {
@@ -316,18 +522,22 @@ async function fetchGoogleNewsRss(query: string, limit: number): Promise<GoogleN
   const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
   const items: GoogleNewsRssItem[] = [];
 
-  for (const rawItem of itemMatches.slice(0, limit * 2)) {
+  for (const rawItem of itemMatches.slice(0, limit * 3)) {
     const rawTitle = rawItem.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
     const rawLink = rawItem.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
     const rawDate = rawItem.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
     const rawSource = rawItem.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] || '';
     const rawDesc = rawItem.match(/<description>([\s\S]*?)<\/description>/)?.[1] || '';
 
-    const fullTitle = decodeXmlEntities(rawTitle);
     const sourceName = decodeXmlEntities(rawSource) || 'Google Notícias';
-    const cleanTitle = fullTitle.replace(new RegExp(`\\s+-\\s+${sourceName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '').trim();
+    const cleanTitle = cleanEditorialTitle(rawTitle, sourceName);
     const link = decodeXmlEntities(rawLink);
-    const description = decodeXmlEntities(rawDesc);
+    let description = decodeXmlEntities(rawDesc);
+    if (sourceName) {
+      description = description
+        .replace(new RegExp(`(?:\\s*[-–—|•:]\\s*|\\s+)${escapeRegExp(sourceName)}\\s*$`, 'i'), '')
+        .trim();
+    }
 
     if (cleanTitle && link) {
       items.push({
@@ -344,43 +554,166 @@ async function fetchGoogleNewsRss(query: string, limit: number): Promise<GoogleN
   return items;
 }
 
+function buildStructuredFallbackArticle(params: {
+  title: string;
+  rawSummary: string;
+  paragraphs: string[];
+  sourceTitle: string;
+  sourceUri: string;
+  dateLabel: string;
+  defaultCity: string;
+  imageUrl?: string;
+}) {
+  const { title, rawSummary, paragraphs, sourceTitle, sourceUri, dateLabel, defaultCity, imageUrl } = params;
+  const fullContext = `${title} ${rawSummary} ${paragraphs.join(' ')}`;
+  const seal = inferEditorialSeal(fullContext);
+  const city = inferCityFromText(fullContext, defaultCity);
+  const titleFp = normalizeFingerprint(title);
+  const summaryFp = normalizeFingerprint(rawSummary);
+  const isSummaryDup =
+    !summaryFp ||
+    summaryFp === titleFp ||
+    summaryFp.startsWith(titleFp) ||
+    titleFp.startsWith(summaryFp);
+
+  let summary = '';
+  if (!isSummaryDup && rawSummary.length >= 38) {
+    summary = rawSummary;
+  } else if (paragraphs.length > 0 && normalizeFingerprint(paragraphs[0]) !== titleFp) {
+    summary = paragraphs[0].split(/(?<=[.!?])\s+/)[0] || paragraphs[0];
+  } else {
+    summary = `Confira os principais detalhes sobre ${title}, em cobertura de ${seal} com repercussão em ${city}, segundo apuração publicada em ${dateLabel}.`;
+  }
+  if (summary.length > 200) {
+    const cut = summary.slice(0, 197);
+    const sp = cut.lastIndexOf(' ');
+    summary = `${sp > 90 ? cut.slice(0, sp) : cut}...`;
+  }
+
+  const bodyParts: string[] = [];
+  if (paragraphs.length >= 2) {
+    for (const p of paragraphs) {
+      const cleanP = stripEmojisClean(p);
+      if (cleanP && normalizeFingerprint(cleanP) !== titleFp) {
+        bodyParts.push(cleanP);
+      }
+    }
+    bodyParts.push(
+      `As informações acima foram consolidadas a partir da publicação original de ${sourceTitle} (${dateLabel}) pela redação do Portal Jornal FortNews. Revise os detalhes locais e inclua eventuais posicionamentos oficiais antes da publicação final.`
+    );
+  } else if (paragraphs.length === 1 && paragraphs[0].length >= 80) {
+    bodyParts.push(stripEmojisClean(paragraphs[0]));
+    bodyParts.push(
+      `O tema envolve diretamente a pauta de ${seal} em ${city} e ganha destaque no monitoramento regional do Jornal FortNews em ${dateLabel}.`
+    );
+    bodyParts.push(
+      `A redação recomenda validar informações complementares junto aos órgãos ou assessorias citadas antes da liberação definitiva no portal. Fonte de referência: ${sourceTitle}.`
+    );
+  } else {
+    const lead = `${title.replace(/[.!?]+$/, '')}. ${
+      !isSummaryDup && rawSummary.length >= 38
+        ? `${rawSummary.replace(/[.!?]+$/, '')}.`
+        : `O assunto ganhou destaque na editoria de ${seal} com impacto direto para ${city}, conforme registro divulgado por ${sourceTitle} em ${dateLabel}.`
+    }`;
+    bodyParts.push(lead);
+    bodyParts.push(
+      'O acompanhamento foi captado em tempo real pelo sistema de monitoramento editorial do Portal Jornal FortNews para subsidiar a cobertura local e regional, reunindo os principais fatos publicados sobre o tema.'
+    );
+    bodyParts.push(
+      `Antes da publicação definitiva no site e nas redes sociais, a equipe editorial pode complementar a reportagem com dados locais, horários atualizados ou nota oficial dos envolvidos. Crédito de apuração inicial: ${sourceTitle} (${dateLabel}).`
+    );
+  }
+
+  const words = title.split(/\s+/);
+  const headlineOverlay =
+    words.length > 8 ? `${words.slice(0, 8).join(' ')}...` : words.join(' ');
+  const hashtags = buildEditorialHashtags(city, seal);
+  const instagramCaption = stripEmojisClean(
+    `${title.toLocaleUpperCase('pt-BR')}\n\n${summary}\n\nAcompanhe a cobertura completa e atualizada no Portal Jornal FortNews (jornalfortnews.com.br).`
+  );
+  const visualDirection = imageUrl
+    ? `Card editorial FortNews (${seal}) utilizando a foto capturada da matéria original, manchete em caixa alta e selo regional de ${city}.`
+    : `Card editorial FortNews (${seal}) com imagem de destaque relacionada a ${city}, manchete em caixa alta e identidade laranja oficial (#fa6607).`;
+
+  return {
+    title,
+    summary,
+    body: bodyParts.join('\n\n'),
+    suggestedSeal: seal,
+    city,
+    ...(imageUrl ? { imageUrl } : {}),
+    sources: [{ title: sourceTitle, uri: sourceUri }],
+    socialCreative: {
+      headlineOverlay,
+      instagramCaption,
+      storyCta: 'Leia a matéria completa em jornalfortnews.com.br',
+      hashtags,
+      visualDirection,
+    },
+  };
+}
+
 function buildArticlesFromRss(
   rssItems: GoogleNewsRssItem[],
-  territory: string
+  territory: string,
+  refArticle?: ExtractedReferenceArticle | null,
+  maxCount = 3
 ) {
-  const city = VALID_CITIES.includes(territory) ? territory : 'Regional CIMBAJU';
-  return rssItems.map((item) => {
-    const seal = inferEditorialSeal(`${item.title} ${item.description}`);
-    const dateLabel = item.pubDate
-      ? new Date(item.pubDate).toLocaleDateString('pt-BR')
-      : new Date().toLocaleDateString('pt-BR');
-    const summary =
-      item.description && item.description.length > 35 && item.description !== item.title
-        ? item.description.slice(0, 190)
-        : `Apuração regional publicada por ${item.sourceName} em ${dateLabel} com impacto direto para ${city}.`;
+  const defaultCity = VALID_CITIES.includes(territory) ? territory : 'Regional CIMBAJU';
+  const seen = new Set<string>();
+  const results: ReturnType<typeof buildStructuredFallbackArticle>[] = [];
 
-    const body = [
-      `${item.title}. A ocorrência foi registrada pela cobertura de ${item.sourceName} em ${dateLabel}, com repercussão em ${city}.`,
-      `A equipe de redação do Jornal FortNews selecionou esta pauta via monitoramento ao vivo do Google Notícias para revisão editorial, checagem complementar de fontes locais e publicação no portal.`,
-      `Recomenda-se ao editor confirmar detalhes adicionais junto aos órgãos oficiais ou envolvidos antes da liberação final pelo Editor-Chefe. Fonte original disponível no link de referência abaixo.`,
-    ].join('\n\n');
+  if (refArticle) {
+    const fp = normalizeFingerprint(refArticle.title);
+    if (fp) seen.add(fp);
+    results.push(
+      buildStructuredFallbackArticle({
+        title: refArticle.title,
+        rawSummary: refArticle.summary,
+        paragraphs: refArticle.paragraphs,
+        sourceTitle: refArticle.sourceTitle,
+        sourceUri: refArticle.sourceUri,
+        dateLabel: refArticle.dateLabel,
+        defaultCity,
+        imageUrl: refArticle.imageUrl,
+      })
+    );
+  }
 
-    return {
-      title: item.title.slice(0, 120),
-      summary,
-      body,
-      suggestedSeal: seal,
-      city,
-      sources: [{ title: item.sourceName, uri: item.link }],
-      socialCreative: {
-        headlineOverlay: item.title.split(' ').slice(0, 8).join(' '),
-        instagramCaption: `${item.title}\n\n${summary}\n\nLeia a cobertura completa no Portal Jornal FortNews (jornalfortnews.com.br).`,
-        storyCta: 'Leia a matéria completa em jornalfortnews.com.br',
-        hashtags: `#JornalFortNews #FortMidia #${city.replace(/[^a-zA-Z0-9]+/g, '')} #Noticias`,
-        visualDirection: 'Card editorial laranja FortNews (#fa6607) com selo de destaque no topo e foto de capa.',
-      },
-    };
-  });
+  for (const item of rssItems) {
+    if (results.length >= maxCount) break;
+    const fp = normalizeFingerprint(item.title);
+    if (!fp) continue;
+    let isDup = false;
+    for (const existing of seen) {
+      if (existing === fp || existing.includes(fp) || fp.includes(existing)) {
+        isDup = true;
+        break;
+      }
+    }
+    if (isDup) continue;
+    seen.add(fp);
+
+    const parsedDate = item.pubDate ? new Date(item.pubDate) : null;
+    const dateLabel =
+      parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.toLocaleDateString('pt-BR')
+        : new Date().toLocaleDateString('pt-BR');
+
+    results.push(
+      buildStructuredFallbackArticle({
+        title: item.title,
+        rawSummary: item.description,
+        paragraphs: [],
+        sourceTitle: item.sourceName,
+        sourceUri: item.link,
+        dateLabel,
+        defaultCity,
+      })
+    );
+  }
+
+  return results;
 }
 
 async function startServer() {
@@ -606,6 +939,11 @@ async function startServer() {
     const count = Math.max(1, Math.min(4, Number(body.count) || 2));
 
     const runLiveGoogleNewsFallback = async (fallbackReason?: string) => {
+      const refArticle =
+        sourceHint && /^https?:\/\//i.test(sourceHint)
+          ? await fetchReferenceArticleFromUrl(sourceHint)
+          : null;
+
       const geoTerms =
         territory === 'Regional CIMBAJU'
           ? '"Franco da Rocha" OR Caieiras OR "Francisco Morato" OR Cajamar OR Mairiporã'
@@ -616,20 +954,25 @@ async function startServer() {
         .filter(Boolean)
         .slice(0, 3)
         .join(' OR ');
-      const primaryQuery = [geoTerms, shortTopics ? `(${shortTopics})` : '', sourceHint]
+      const hintQuery = sourceHint && !/^https?:\/\//i.test(sourceHint) ? sourceHint : '';
+      const primaryQuery = [geoTerms, shortTopics ? `(${shortTopics})` : '', hintQuery]
         .filter(Boolean)
         .join(' ');
 
-      let rssItems = await fetchGoogleNewsRss(primaryQuery, count);
-      if (rssItems.length === 0) {
-        rssItems = await fetchGoogleNewsRss(`${territory} notícias`, count);
+      const fetchLimit = count + 5;
+      let rssItems = await fetchGoogleNewsRss(primaryQuery, fetchLimit);
+      if (rssItems.length < count) {
+        rssItems = [...rssItems, ...(await fetchGoogleNewsRss(`${territory} notícias`, fetchLimit))];
       }
-      if (rssItems.length === 0) {
-        rssItems = await fetchGoogleNewsRss('Franco da Rocha Caieiras Cajamar notícias', count);
+      if (rssItems.length < count) {
+        rssItems = [
+          ...rssItems,
+          ...(await fetchGoogleNewsRss('Franco da Rocha Caieiras Cajamar notícias', fetchLimit)),
+        ];
       }
 
-      const articles = buildArticlesFromRss(rssItems, territory);
-      const sources = rssItems.map((i) => ({ title: i.sourceName, uri: i.link })).slice(0, 6);
+      const articles = buildArticlesFromRss(rssItems, territory, refArticle, count);
+      const sources = articles.flatMap((a) => a.sources).slice(0, 6);
 
       res.json({
         articles,
@@ -638,7 +981,7 @@ async function startServer() {
         scannedAt: new Date().toLocaleString('pt-BR'),
         engine: 'google-news-live',
         notice: fallbackReason
-          ? `Extração realizada ao vivo pelo Google Notícias (modo direto ativo).`
+          ? `Extração realizada ao vivo via portal/Google Notícias (modo de contingência ativo).`
           : undefined,
         aiError:
           fallbackReason && fallbackReason !== 'no-key' ? fallbackReason : undefined,

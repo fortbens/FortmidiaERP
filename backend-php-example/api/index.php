@@ -2237,39 +2237,317 @@ if ($resource === 'ai' && $method === 'POST') {
         return ['ok' => true, 'body' => (string) $resp, 'httpCode' => $code];
     };
 
-    $extractHtmlArticle = static function (string $html, string $url): ?array {
-        $title = '';
-        if (preg_match('/<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
-            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title["\']/i', $html, $m)
-            || preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $m)) {
-            $title = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $normalizeFingerprint = static function (string $text): string {
+        $lower = mb_strtolower($text, 'UTF-8');
+        $ascii = strtr($lower, [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+            'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+            'ç' => 'c', 'ñ' => 'n',
+        ]);
+        return trim((string) preg_replace('/[^a-z0-9]+/', ' ', $ascii));
+    };
+
+    $cleanEditorialTitle = static function (string $rawTitle, string $sourceName = '', string $host = '') use ($stripEmojisPhp): string {
+        $t = $stripEmojisPhp(html_entity_decode(strip_tags($rawTitle), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $t = trim((string) preg_replace('/\s+/u', ' ', $t));
+        if ($t === '') {
+            return '';
         }
 
-        $description = '';
-        if (preg_match('/<meta[^>]+(?:property|name)=["\'](?:og:description|description)["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
-            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|description)["\']/i', $html, $m)) {
-            $description = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        // Remove explicit source/portal name suffix (with or without separator)
+        $candidatesToStrip = [];
+        if ($sourceName !== '') {
+            $candidatesToStrip[] = $sourceName;
+        }
+        if ($host !== '') {
+            $bareHost = (string) preg_replace('/^www\./i', '', $host);
+            $candidatesToStrip[] = $bareHost;
+            $hostRoot = explode('.', $bareHost)[0] ?? '';
+            if (strlen($hostRoot) >= 4) {
+                $candidatesToStrip[] = $hostRoot;
+            }
+        }
+        foreach ($candidatesToStrip as $portal) {
+            $quoted = preg_quote(trim($portal), '/');
+            if ($quoted === '') {
+                continue;
+            }
+            $t = (string) preg_replace('/(?:\s*[-–—|•:\/»]+\s*|\s+)' . $quoted . '\s*$/iu', '', $t);
         }
 
-        $imageUrl = '';
-        if (preg_match('/<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
-            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']/i', $html, $m)) {
-            $candImg = trim(html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            if (preg_match('/^https?:\/\//i', $candImg)) {
-                $imageUrl = $candImg;
+        // Strip generic trailing portal brand after separator (" - Conexão Juquery", " | G1", " — Folha", etc.)
+        if (preg_match('/^(.{22,}?)\s+(?:[-–—|•»]+)\s+([^\-–—|•»]{2,45})$/u', $t, $m)) {
+            $left = trim($m[1]);
+            $right = trim($m[2]);
+            $rightWords = preg_split('/\s+/u', $right) ?: [];
+            if (count($rightWords) <= 5 && !preg_match('/[!?]$/u', $right)) {
+                $t = $left;
             }
         }
 
-        $noScripts = (string) preg_replace('/<(script|style|noscript|svg|nav|header|footer|aside)[^>]*>.*?<\/\1>/is', ' ', $html);
-        $paragraphs = [];
-        if (preg_match_all('/<p[^>]*>(.*?)<\/p>/is', $noScripts, $pm)) {
-            foreach ($pm[1] as $rawP) {
-                $cleanP = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($rawP), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-                if (mb_strlen($cleanP, 'UTF-8') >= 55 && count($paragraphs) < 8) {
-                    $paragraphs[] = $cleanP;
+        $t = trim($t, " \t\n\r\0\x0B-|•–—:");
+        if (mb_strlen($t, 'UTF-8') > 120) {
+            $cut = mb_substr($t, 0, 117, 'UTF-8');
+            $lastSpace = mb_strrpos($cut, ' ', 0, 'UTF-8');
+            $t = ($lastSpace !== false && $lastSpace > 60 ? mb_substr($cut, 0, $lastSpace, 'UTF-8') : $cut) . '...';
+        }
+        return trim($t);
+    };
+
+    $inferEditorialSealPhp = static function (string $text): string {
+        $lower = mb_strtolower($text, 'UTF-8');
+        if (preg_match('/(urgente|alerta|emerg[eê]ncia|acidente|interditad|inc[eê]ndio|desabamento|enchente)/u', $lower)) {
+            return 'Urgente';
+        }
+        if (preg_match('/(pol[ií]cia|seguran[cç]a|roubo|furto|delegacia|gcm|guarda civil|homic[ií]dio|crime|opera[cç][aã]o policial|preso|pris[aã]o)/u', $lower)) {
+            return 'Segurança';
+        }
+        if (preg_match('/(sa[uú]de|hospital|ubs|vacina|vacina[cç][aã]o|sus|m[eé]dico|upa|dengue|enfermeir|atendimento m[eé]dico)/u', $lower)) {
+            return 'Saúde';
+        }
+        if (preg_match('/(educa[cç][aã]o|escola|creche|fatec|etec|universidade|faculdade|enem|aluno|professor|matr[ií]cula|vestibular)/u', $lower)) {
+            return 'Educação';
+        }
+        if (preg_match('/(igreja|missa|culto|religi[aã]o|par[oó]quia|pastor|padre|evang[eé]lic|cat[oó]lic|prociss[aã]o)/u', $lower)) {
+            return 'Religião';
+        }
+        if (preg_match('/(curiosidade|descoberta|mist[eé]rio|recorde|voc[eê] sabia|in[eé]dito|hist[oó]ria curiosa)/u', $lower)) {
+            return 'Curiosidades';
+        }
+        if (preg_match('/(neg[oó]cio|startup|franquia|empreendedor|com[eé]rcio local|lojista|parceria empresarial)/u', $lower)) {
+            return 'Negócios';
+        }
+        if (preg_match('/(economia|emprego|vaga|investimento|ind[uú]stria|f[aá]brica|fabricar[aá]|agroneg[oó]cio|fungicida|imposto|pib|d[oó]lar|infla[cç][aã]o|mercado|empresa|exporta[cç][aã]o|produ[cç][aã]o)/u', $lower)) {
+            return 'Economia';
+        }
+        if (preg_match('/(futebol|esporte|campeonato|copa|atleta|corrida|torneio|est[aá]dio|basquete|v[oô]lei)/u', $lower)) {
+            return 'Esporte';
+        }
+        if (preg_match('/(chuva|tempo|clima|previs[aã]o|temperatura|frente fria|defesa civil|temporal|calor)/u', $lower)) {
+            return 'Tempo';
+        }
+        if (preg_match('/(show|festival|cultura|teatro|cinema|anivers[aá]rio da cidade|turn[eê]|m[uú]sica|atra[cç][aã]o)/u', $lower)) {
+            return 'Entretenimento';
+        }
+        if (preg_match('/(parque|lazer|turismo|passeio|feira livre|gastronomia|feriado)/u', $lower)) {
+            return 'Lazer';
+        }
+        if (preg_match('/(c[aâ]mara|vereador|prefeito|deputado|elei[cç][aã]o|elei[cç][oõ]es|partido|senado|congresso|pol[ií]tica|governador|projeto de lei|sess[aã]o ordin[aá]ria)/u', $lower)) {
+            return 'Política';
+        }
+        if (preg_match('/(cptm|linha 7|trem|trens|esta[cç][aã]o|ferrovi[aá]ri|prefeitura|obra|asfalto|rodovia|tr[aâ]nsito|[oô]nibus|mobilidade|bairro|munic[ií]pio|cidade|pavimenta[cç][aã]o)/u', $lower)) {
+            return 'Cidades';
+        }
+        if (preg_match('/(cotidiano|dia a dia|comunidade|morador|servi[cç]o|consumidor|documentos|poupatempo)/u', $lower)) {
+            return 'Cotidiano';
+        }
+        return 'Cidades';
+    };
+
+    $inferCityPhp = static function (string $text, string $fallbackRegion): string {
+        $lower = mb_strtolower($text, 'UTF-8');
+        $cityMap = [
+            'Franco da Rocha' => ['franco da rocha', 'juquery'],
+            'Caieiras' => ['caieiras'],
+            'Francisco Morato' => ['francisco morato', 'morato'],
+            'Cajamar' => ['cajamar', 'jordanésia', 'jordanesia', 'polvilho'],
+            'Mairiporã' => ['mairiporã', 'mairipora', 'terra preta'],
+            'Regional CIMBAJU' => ['cimbaju', 'bacia do juquery'],
+            'São Paulo (Capital & RMSP)' => ['são paulo', 'sao paulo', 'estado de sp', 'em sp', 'na capital paulista', 'rmsp', 'grande sp', 'grande são paulo'],
+            'Brasil' => ['brasília', 'brasilia', 'governo federal', 'no brasil', 'em todo o país'],
+        ];
+        foreach ($cityMap as $canonical => $needles) {
+            foreach ($needles as $needle) {
+                if (str_contains($lower, $needle)) {
+                    return $canonical;
                 }
             }
         }
+        return $fallbackRegion;
+    };
+
+    $buildSocialHashtagsPhp = static function (string $city, string $seal): string {
+        $slugify = static function (string $val): string {
+            $s = strtr(mb_strtolower($val, 'UTF-8'), [
+                'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
+                'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+                'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+                'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+                'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+                'ç' => 'c', 'ñ' => 'n',
+            ]);
+            $parts = preg_split('/[^a-z0-9]+/', $s) ?: [];
+            $camel = '';
+            foreach ($parts as $p) {
+                if ($p !== '') {
+                    $camel .= ucfirst($p);
+                }
+            }
+            return $camel;
+        };
+        $tags = ['#JornalFortNews', '#GrupoFortMidia'];
+        $cityTag = $slugify($city);
+        if ($cityTag !== '' && strlen($cityTag) <= 24) {
+            $tags[] = '#' . $cityTag;
+        }
+        if (in_array($city, ['Franco da Rocha', 'Caieiras', 'Francisco Morato', 'Cajamar', 'Mairiporã', 'Regional CIMBAJU'], true)) {
+            $tags[] = '#CIMBAJU';
+        }
+        $sealTag = $slugify($seal);
+        if ($sealTag !== '' && !in_array('#' . $sealTag, $tags, true)) {
+            $tags[] = '#' . $sealTag;
+        }
+        $tags[] = '#Noticias';
+        return implode(' ', array_values(array_unique($tags)));
+    };
+
+    $extractHtmlArticle = static function (string $html, string $url) use ($cleanEditorialTitle, $stripEmojisPhp): ?array {
+        $host = (string) (parse_url($url, PHP_URL_HOST) ?: 'Portal de Referência');
+        $siteName = '';
+        if (preg_match('/<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:site_name["\']/i', $html, $m)) {
+            $siteName = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        }
+
+        // Try JSON-LD NewsArticle / Article first for structured editorial fields
+        $ldTitle = '';
+        $ldDesc = '';
+        $ldBody = '';
+        $ldImage = '';
+        $ldDate = '';
+        if (preg_match_all('/<script[^>]+type=["\']application\/ld\+json["\'][^>]*>(.*?)<\/script>/is', $html, $ldMatches)) {
+            foreach ($ldMatches[1] as $rawLd) {
+                $ldData = json_decode(trim($rawLd), true);
+                if (!is_array($ldData)) {
+                    continue;
+                }
+                $nodes = isset($ldData['@graph']) && is_array($ldData['@graph']) ? $ldData['@graph'] : [$ldData];
+                foreach ($nodes as $node) {
+                    if (!is_array($node)) {
+                        continue;
+                    }
+                    $types = $node['@type'] ?? '';
+                    $typeStr = is_array($types) ? implode(' ', $types) : (string) $types;
+                    if (!preg_match('/(NewsArticle|Article|ReportageNewsArticle|BlogPosting)/i', $typeStr)) {
+                        continue;
+                    }
+                    if ($ldTitle === '' && is_string($node['headline'] ?? null)) {
+                        $ldTitle = trim($node['headline']);
+                    }
+                    if ($ldDesc === '' && is_string($node['description'] ?? null)) {
+                        $ldDesc = trim($node['description']);
+                    }
+                    if ($ldBody === '' && is_string($node['articleBody'] ?? null)) {
+                        $ldBody = trim($node['articleBody']);
+                    }
+                    if ($ldDate === '' && is_string($node['datePublished'] ?? null)) {
+                        $ldDate = trim($node['datePublished']);
+                    }
+                    if ($ldImage === '' && isset($node['image'])) {
+                        if (is_string($node['image']) && preg_match('/^https?:\/\//i', $node['image'])) {
+                            $ldImage = $node['image'];
+                        } elseif (is_array($node['image'])) {
+                            $cand = $node['image']['url'] ?? ($node['image'][0]['url'] ?? ($node['image'][0] ?? ''));
+                            if (is_string($cand) && preg_match('/^https?:\/\//i', $cand)) {
+                                $ldImage = $cand;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        $rawTitle = $ldTitle;
+        if ($rawTitle === '') {
+            if (preg_match('/<h1[^>]*>(.*?)<\/h1>/is', $html, $m)) {
+                $h1Text = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if (mb_strlen($h1Text, 'UTF-8') >= 18) {
+                    $rawTitle = $h1Text;
+                }
+            }
+        }
+        if ($rawTitle === '') {
+            if (preg_match('/<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+                || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title["\']/i', $html, $m)
+                || preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $m)) {
+                $rawTitle = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            }
+        }
+        $title = $cleanEditorialTitle($rawTitle, $siteName, $host);
+
+        $description = $ldDesc;
+        if ($description === '') {
+            if (preg_match('/<meta[^>]+(?:property|name)=["\'](?:og:description|description)["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+                || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|description)["\']/i', $html, $m)) {
+                $description = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            }
+        }
+        $description = $stripEmojisPhp((string) preg_replace('/\s+/u', ' ', $description));
+
+        $imageUrl = $ldImage;
+        if ($imageUrl === '') {
+            if (preg_match('/<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+                || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']/i', $html, $m)) {
+                $candImg = trim(html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if (preg_match('/^https?:\/\//i', $candImg)) {
+                    $imageUrl = $candImg;
+                }
+            }
+        }
+
+        if ($ldDate === '') {
+            if (preg_match('/<meta[^>]+property=["\']article:published_time["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)) {
+                $ldDate = trim($m[1]);
+            }
+        }
+
+        $noisePattern = '/^(leia tamb[eé]m|veja tamb[eé]m|compartilhe|siga nossas|receba as not[ií]cias|todos os direitos|copyright|publicidade|clique aqui|assine|utilizamos cookies|pol[ií]tica de privacidade|participe do nosso grupo|entre no grupo|foto:|cr[eé]dito:|por redaç[aã]o\s*$)/iu';
+
+        $paragraphs = [];
+        if ($ldBody !== '') {
+            $ldChunks = preg_split('/\r?\n+/', $stripEmojisPhp(html_entity_decode(strip_tags($ldBody), ENT_QUOTES | ENT_HTML5, 'UTF-8'))) ?: [];
+            foreach ($ldChunks as $chunk) {
+                $cleanP = trim((string) preg_replace('/\s+/u', ' ', $chunk));
+                if (mb_strlen($cleanP, 'UTF-8') >= 50 && !preg_match($noisePattern, $cleanP)) {
+                    $paragraphs[] = $cleanP;
+                }
+                if (count($paragraphs) >= 6) {
+                    break;
+                }
+            }
+        }
+
+        if (count($paragraphs) < 2) {
+            $noScripts = (string) preg_replace('/<(script|style|noscript|svg|nav|header|footer|aside|form|iframe)[^>]*>.*?<\/\1>/is', ' ', $html);
+            $scopeHtml = $noScripts;
+            if (preg_match('/<article[^>]*>(.*?)<\/article>/is', $noScripts, $am) && mb_strlen(strip_tags($am[1]), 'UTF-8') > 200) {
+                $scopeHtml = $am[1];
+            } elseif (preg_match('/<main[^>]*>(.*?)<\/main>/is', $noScripts, $mm) && mb_strlen(strip_tags($mm[1]), 'UTF-8') > 200) {
+                $scopeHtml = $mm[1];
+            }
+            $seenP = [];
+            if (preg_match_all('/<p[^>]*>(.*?)<\/p>/is', $scopeHtml, $pm)) {
+                foreach ($pm[1] as $rawP) {
+                    $cleanP = $stripEmojisPhp(trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($rawP), ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
+                    if (mb_strlen($cleanP, 'UTF-8') < 48 || preg_match($noisePattern, $cleanP)) {
+                        continue;
+                    }
+                    $pKey = mb_strtolower(mb_substr($cleanP, 0, 60, 'UTF-8'), 'UTF-8');
+                    if (isset($seenP[$pKey])) {
+                        continue;
+                    }
+                    $seenP[$pKey] = true;
+                    $paragraphs[] = $cleanP;
+                    if (count($paragraphs) >= 6) {
+                        break;
+                    }
+                }
+            }
+        }
+
         $bodyText = implode("\n\n", $paragraphs);
         if ($bodyText === '' && $description !== '') {
             $bodyText = $description;
@@ -2278,13 +2556,30 @@ if ($resource === 'ai' && $method === 'POST') {
             return null;
         }
 
-        $host = (string) (parse_url($url, PHP_URL_HOST) ?: 'Portal de Referência');
+        $dateFormatted = '';
+        if ($ldDate !== '') {
+            $ts = strtotime($ldDate);
+            if ($ts !== false) {
+                $dateFormatted = date('d/m/Y', $ts);
+            }
+        }
+
+        $sourceLabel = $siteName !== '' ? $siteName : (string) preg_replace('/^www\./i', '', $host);
+        $summaryOut = $description !== '' ? $description : ($paragraphs[0] ?? $title);
+        if (mb_strlen($summaryOut, 'UTF-8') > 210) {
+            $cut = mb_substr($summaryOut, 0, 207, 'UTF-8');
+            $sp = mb_strrpos($cut, ' ', 0, 'UTF-8');
+            $summaryOut = ($sp !== false && $sp > 100 ? mb_substr($cut, 0, $sp, 'UTF-8') : $cut) . '...';
+        }
+
         return [
-            'title' => $title !== '' ? $title : "Reportagem de {$host}",
-            'summary' => $description !== '' ? $description : mb_substr($bodyText, 0, 220, 'UTF-8'),
-            'body' => mb_substr($bodyText !== '' ? $bodyText : $title, 0, 4200, 'UTF-8'),
+            'title' => $title !== '' ? $title : "Atualização de {$sourceLabel}",
+            'summary' => $summaryOut,
+            'paragraphs' => $paragraphs,
+            'body' => mb_substr($bodyText !== '' ? $bodyText : $title, 0, 4800, 'UTF-8'),
             'imageUrl' => $imageUrl,
-            'sourceTitle' => $host,
+            'dateLabel' => $dateFormatted !== '' ? $dateFormatted : date('d/m/Y'),
+            'sourceTitle' => $sourceLabel,
             'sourceUri' => $url,
         ];
     };
@@ -2317,7 +2612,7 @@ if ($resource === 'ai' && $method === 'POST') {
         return null;
     };
 
-    $fetchGoogleNewsRssPhp = static function (string $query, int $limit) use ($fetchPublicUrl): array {
+    $fetchGoogleNewsRssPhp = static function (string $query, int $limit) use ($fetchPublicUrl, $cleanEditorialTitle): array {
         $rssUrl = 'https://news.google.com/rss/search?q=' . rawurlencode($query) . '&hl=pt-BR&gl=BR&ceid=BR:pt-419';
         $res = $fetchPublicUrl($rssUrl, 12);
         if (!$res['ok'] || $res['body'] === '') {
@@ -2334,22 +2629,26 @@ if ($resource === 'ai' && $method === 'POST') {
         foreach ($xml->channel->item as $item) {
             $rawTitle = trim((string) $item->title);
             $sourceName = trim((string) ($item->source ?? 'Google Notícias'));
-            $cleanTitle = trim((string) preg_replace('/\s*-\s*[^-]+$/u', '', $rawTitle));
-            if ($cleanTitle === '') {
-                $cleanTitle = $rawTitle;
-            }
-            $link = trim((string) $item->link);
-            $desc = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) $item->description), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-            $pubDate = trim((string) $item->pubDate);
+            $cleanTitle = $cleanEditorialTitle($rawTitle, $sourceName);
             if ($cleanTitle === '') {
                 continue;
             }
+            $link = trim((string) $item->link);
+            $rawDesc = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) $item->description), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+            // Remove trailing source name that Google News RSS appends inside <description>
+            if ($sourceName !== '') {
+                $rawDesc = trim((string) preg_replace('/(?:\s*[-–—|•:]\s*|\s+)' . preg_quote($sourceName, '/') . '\s*$/iu', '', $rawDesc));
+            }
+            $pubDate = trim((string) $item->pubDate);
+            $ts = $pubDate !== '' ? strtotime($pubDate) : false;
+            $dateLabel = $ts !== false ? date('d/m/Y', $ts) : date('d/m/Y');
+
             $items[] = [
                 'title' => $cleanTitle,
                 'link' => $link,
                 'sourceName' => $sourceName !== '' ? $sourceName : 'Google Notícias',
-                'description' => $desc,
-                'pubDate' => $pubDate,
+                'description' => $rawDesc,
+                'dateLabel' => $dateLabel,
             ];
             if (count($items) >= $limit) {
                 break;
@@ -2478,35 +2777,143 @@ if ($resource === 'ai' && $method === 'POST') {
             $count,
             $fetchedReference,
             $fetchGoogleNewsRssPhp,
-            $validCities
+            $validCities,
+            $normalizeFingerprint,
+            $inferEditorialSealPhp,
+            $inferCityPhp,
+            $buildSocialHashtagsPhp,
+            $stripEmojisPhp
         ): ?array {
             $articles = [];
             $sources = [];
-            $resolvedCity = in_array($region, $validCities, true) ? $region : 'Regional CIMBAJU';
+            $seenFingerprints = [];
+            $defaultCity = in_array($region, $validCities, true) ? $region : 'Regional CIMBAJU';
 
-            if (is_array($fetchedReference)) {
-                $src = ['title' => $fetchedReference['sourceTitle'], 'uri' => $fetchedReference['sourceUri']];
-                $sources[] = $src;
-                $articles[] = [
-                    'title' => $fetchedReference['title'],
-                    'summary' => $fetchedReference['summary'],
-                    'body' => $fetchedReference['body'],
-                    'suggestedSeal' => 'Cidades',
-                    'city' => $resolvedCity,
-                    'imageUrl' => $fetchedReference['imageUrl'],
+            $buildStructuredDraft = static function (
+                string $cleanTitle,
+                string $rawSummary,
+                array $paragraphs,
+                string $sourceTitle,
+                string $sourceUri,
+                string $dateLabel,
+                string $imageUrl = ''
+            ) use (
+                $defaultCity,
+                $normalizeFingerprint,
+                $inferEditorialSealPhp,
+                $inferCityPhp,
+                $buildSocialHashtagsPhp,
+                $stripEmojisPhp
+            ): array {
+                $fullContext = trim($cleanTitle . ' ' . $rawSummary . ' ' . implode(' ', $paragraphs));
+                $seal = $inferEditorialSealPhp($fullContext);
+                $detectedCity = $inferCityPhp($fullContext, $defaultCity);
+                $titleFp = $normalizeFingerprint($cleanTitle);
+                $summaryFp = $normalizeFingerprint($rawSummary);
+
+                $isSummaryDuplicate = $summaryFp === ''
+                    || $summaryFp === $titleFp
+                    || str_starts_with($summaryFp, $titleFp)
+                    || str_starts_with($titleFp, $summaryFp);
+
+                if (!$isSummaryDuplicate && mb_strlen($rawSummary, 'UTF-8') >= 38) {
+                    $finalSummary = $rawSummary;
+                } elseif (count($paragraphs) > 0 && $normalizeFingerprint($paragraphs[0]) !== $titleFp) {
+                    $firstSentence = preg_split('/(?<=[.!?])\s+/u', $paragraphs[0], 2)[0] ?? $paragraphs[0];
+                    $finalSummary = trim($firstSentence);
+                } else {
+                    $finalSummary = "Confira os principais detalhes sobre {$cleanTitle}, em cobertura de {$seal} com repercussão em {$detectedCity}, segundo apuração publicada em {$dateLabel}.";
+                }
+
+                if (mb_strlen($finalSummary, 'UTF-8') > 200) {
+                    $cut = mb_substr($finalSummary, 0, 197, 'UTF-8');
+                    $sp = mb_strrpos($cut, ' ', 0, 'UTF-8');
+                    $finalSummary = ($sp !== false && $sp > 90 ? mb_substr($cut, 0, $sp, 'UTF-8') : $cut) . '...';
+                }
+
+                $bodyParagraphs = [];
+                if (count($paragraphs) >= 2) {
+                    foreach ($paragraphs as $p) {
+                        $cleanP = $stripEmojisPhp(trim($p));
+                        if ($cleanP !== '' && $normalizeFingerprint($cleanP) !== $titleFp) {
+                            $bodyParagraphs[] = $cleanP;
+                        }
+                    }
+                    $bodyParagraphs[] = "As informações acima foram consolidadas a partir da publicação original de {$sourceTitle} ({$dateLabel}) pela redação do Portal Jornal FortNews. Revise os detalhes locais e inclua eventuais posicionamentos oficiais antes da publicação final.";
+                } elseif (count($paragraphs) === 1 && mb_strlen($paragraphs[0], 'UTF-8') >= 80) {
+                    $bodyParagraphs[] = $stripEmojisPhp(trim($paragraphs[0]));
+                    $bodyParagraphs[] = "O tema envolve diretamente a pauta de {$seal} em {$detectedCity} e ganha destaque no monitoramento regional do Jornal FortNews em {$dateLabel}.";
+                    $bodyParagraphs[] = "A redação recomenda validar informações complementares junto aos órgãos ou assessorias citadas antes da liberação definitiva no portal. Fonte de referência: {$sourceTitle}.";
+                } else {
+                    $lead = rtrim($cleanTitle, '.!?') . '. ';
+                    $lead .= !$isSummaryDuplicate && mb_strlen($rawSummary, 'UTF-8') >= 38
+                        ? rtrim($rawSummary, '.!?') . '.'
+                        : "O assunto ganhou destaque na editoria de {$seal} com impacto direto para {$detectedCity}, conforme registro divulgado por {$sourceTitle} em {$dateLabel}.";
+                    $bodyParagraphs[] = $lead;
+                    $bodyParagraphs[] = "O acompanhamento foi captado em tempo real pelo sistema de monitoramento editorial do Portal Jornal FortNews para subsidiar a cobertura local e regional, reunindo os principais fatos publicados sobre o tema.";
+                    $bodyParagraphs[] = "Antes da publicação definitiva no site e nas redes sociais, a equipe editorial pode complementar a reportagem com dados locais, horários atualizados ou nota oficial dos envolvidos. Crédito de apuração inicial: {$sourceTitle} ({$dateLabel}).";
+                }
+
+                $titleWords = preg_split('/\s+/u', $cleanTitle) ?: [];
+                $overlay = implode(' ', array_slice($titleWords, 0, 8));
+                if (count($titleWords) > 8) {
+                    $overlay .= '...';
+                }
+
+                $hashtags = $buildSocialHashtagsPhp($detectedCity, $seal);
+                $caption = $stripEmojisPhp(
+                    mb_strtoupper($cleanTitle, 'UTF-8') . "\n\n"
+                    . $finalSummary . "\n\n"
+                    . "Acompanhe a cobertura completa e atualizada no Portal Jornal FortNews (jornalfortnews.com.br)."
+                );
+
+                $visualNote = $imageUrl !== ''
+                    ? "Card editorial FortNews ({$seal}) utilizando a foto capturada da matéria original, manchete em caixa alta e selo regional de {$detectedCity}."
+                    : "Card editorial FortNews ({$seal}) com imagem de destaque relacionada a {$detectedCity}, manchete em caixa alta e identidade laranja oficial (#fa6607).";
+
+                $src = ['title' => $sourceTitle, 'uri' => $sourceUri];
+                $itemOut = [
+                    'title' => $cleanTitle,
+                    'summary' => $finalSummary,
+                    'body' => implode("\n\n", $bodyParagraphs),
+                    'suggestedSeal' => $seal,
+                    'city' => $detectedCity,
                     'sources' => [$src],
                     'socialCreative' => [
-                        'headlineOverlay' => mb_substr($fetchedReference['title'], 0, 64, 'UTF-8'),
-                        'instagramCaption' => $fetchedReference['title'] . "\n\n" . $fetchedReference['summary'] . "\n\nAcompanhe a cobertura completa no Portal Jornal FortNews.",
+                        'headlineOverlay' => $overlay,
+                        'instagramCaption' => $caption,
                         'storyCta' => 'Leia a matéria completa em jornalfortnews.com.br',
-                        'hashtags' => '#JornalFortNews #GrupoFortMidia #CIMBAJU #Noticias',
-                        'visualDirection' => 'Card editorial FortNews com foto principal em destaque e selo regional.',
+                        'hashtags' => $hashtags,
+                        'visualDirection' => $visualNote,
                     ],
                 ];
+                if ($imageUrl !== '') {
+                    $itemOut['imageUrl'] = $imageUrl;
+                }
+                return $itemOut;
+            };
+
+            if (is_array($fetchedReference)) {
+                $fp = $normalizeFingerprint($fetchedReference['title']);
+                if ($fp !== '') {
+                    $seenFingerprints[$fp] = true;
+                }
+                $src = ['title' => $fetchedReference['sourceTitle'], 'uri' => $fetchedReference['sourceUri']];
+                $sources[] = $src;
+                $articles[] = $buildStructuredDraft(
+                    $fetchedReference['title'],
+                    $fetchedReference['summary'],
+                    is_array($fetchedReference['paragraphs'] ?? null) ? $fetchedReference['paragraphs'] : [],
+                    $fetchedReference['sourceTitle'],
+                    $fetchedReference['sourceUri'],
+                    (string) ($fetchedReference['dateLabel'] ?? date('d/m/Y')),
+                    (string) ($fetchedReference['imageUrl'] ?? '')
+                );
             }
 
             $remaining = max(0, $count - count($articles));
             if ($remaining > 0) {
+                $fetchLimit = $remaining + 5;
                 $geoTerms = $region === 'Regional CIMBAJU'
                     ? '"Franco da Rocha" OR Caieiras OR "Francisco Morato" OR Cajamar OR Mairiporã'
                     : "\"{$region}\"";
@@ -2514,33 +2921,46 @@ if ($resource === 'ai' && $method === 'POST') {
                 $hintQuery = ($sourceHint !== '' && !preg_match('/^https?:\/\//i', $sourceHint)) ? $sourceHint : '';
                 $primaryQuery = trim($geoTerms . (count($topicParts) > 0 ? ' (' . implode(' OR ', $topicParts) . ')' : '') . ($hintQuery !== '' ? ' ' . $hintQuery : ''));
 
-                $rssItems = $fetchGoogleNewsRssPhp($primaryQuery, $remaining);
-                if (count($rssItems) === 0) {
-                    $rssItems = $fetchGoogleNewsRssPhp("{$region} notícias", $remaining);
+                $rssItems = $fetchGoogleNewsRssPhp($primaryQuery, $fetchLimit);
+                if (count($rssItems) < $remaining) {
+                    $extra = $fetchGoogleNewsRssPhp("{$region} notícias", $fetchLimit);
+                    $rssItems = array_merge($rssItems, $extra);
                 }
-                if (count($rssItems) === 0) {
-                    $rssItems = $fetchGoogleNewsRssPhp('Franco da Rocha Caieiras Cajamar notícias', $remaining);
+                if (count($rssItems) < $remaining) {
+                    $extra2 = $fetchGoogleNewsRssPhp('Franco da Rocha Caieiras Cajamar notícias', $fetchLimit);
+                    $rssItems = array_merge($rssItems, $extra2);
                 }
 
                 foreach ($rssItems as $item) {
+                    if (count($articles) >= $count) {
+                        break;
+                    }
+                    $fp = $normalizeFingerprint($item['title']);
+                    if ($fp === '') {
+                        continue;
+                    }
+                    $isDup = false;
+                    foreach (array_keys($seenFingerprints) as $existingFp) {
+                        if ($existingFp === $fp || str_contains($existingFp, $fp) || str_contains($fp, $existingFp)) {
+                            $isDup = true;
+                            break;
+                        }
+                    }
+                    if ($isDup) {
+                        continue;
+                    }
+                    $seenFingerprints[$fp] = true;
                     $src = ['title' => $item['sourceName'], 'uri' => $item['link']];
                     $sources[] = $src;
-                    $summary = $item['description'] !== '' ? $item['description'] : "Atualização publicada por {$item['sourceName']} sobre {$region}.";
-                    $articles[] = [
-                        'title' => $item['title'],
-                        'summary' => mb_substr($summary, 0, 220, 'UTF-8'),
-                        'body' => $summary . "\n\nFonte original verificada ao vivo: {$item['sourceName']}. Revise e complemente os dados locais antes de publicar no Portal Jornal FortNews.",
-                        'suggestedSeal' => 'Cidades',
-                        'city' => $resolvedCity,
-                        'sources' => [$src],
-                        'socialCreative' => [
-                            'headlineOverlay' => mb_substr($item['title'], 0, 64, 'UTF-8'),
-                            'instagramCaption' => $item['title'] . "\n\n" . $summary . "\n\nAcompanhe no Portal Jornal FortNews.",
-                            'storyCta' => 'Leia em jornalfortnews.com.br',
-                            'hashtags' => '#JornalFortNews #GrupoFortMidia #CIMBAJU #Noticias',
-                            'visualDirection' => 'Card editorial FortNews com manchete em caixa alta e selo da editoria.',
-                        ],
-                    ];
+                    $articles[] = $buildStructuredDraft(
+                        $item['title'],
+                        $item['description'],
+                        [],
+                        $item['sourceName'],
+                        $item['link'],
+                        $item['dateLabel'],
+                        ''
+                    );
                 }
             }
 
