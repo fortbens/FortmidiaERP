@@ -2248,11 +2248,14 @@ if ($resource === 'ai' && $method === 'POST') {
         ];
     }
 
+    @set_time_limit(90);
+
     $ch = curl_init($geminiEndpoint);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 15,
+        CURLOPT_TIMEOUT => 75,
         CURLOPT_HTTPHEADER => [
             'Content-Type: application/json',
             'x-goog-api-key: ' . $apiKey,
@@ -2261,11 +2264,46 @@ if ($resource === 'ai' && $method === 'POST') {
     ]);
 
     $rawResponse = curl_exec($ch);
+    $curlErrno = curl_errno($ch);
+    $curlError = trim((string) curl_error($ch));
     $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
     if ($rawResponse === false || $httpCode < 200 || $httpCode >= 300) {
-        jsonResponse(502, ['error' => 'Falha ao consultar o provedor de IA no servidor.']);
+        $sanitizeErr = static function (string $msg) use ($apiKey): string {
+            if ($apiKey !== '') {
+                $msg = str_replace($apiKey, '[REDACTED]', $msg);
+            }
+            return trim($msg);
+        };
+
+        if ($rawResponse === false) {
+            $realCurlErr = $sanitizeErr($curlError !== '' ? $curlError : 'Erro desconhecido de conexão cURL.');
+            $statusOut = $curlErrno === 28 ? 504 : 502;
+            jsonResponse($statusOut, [
+                'error' => "Falha ao consultar o provedor de IA (cURL #{$curlErrno}): {$realCurlErr}",
+                'details' => $realCurlErr,
+                'curlErrno' => $curlErrno,
+            ]);
+        }
+
+        $decodedErr = json_decode((string) $rawResponse, true);
+        $error = is_array($decodedErr['error'] ?? null) ? $decodedErr['error'] : [];
+        $providerMessage = $sanitizeErr((string) ($error['message'] ?? ''));
+        $providerStatus = $sanitizeErr((string) ($error['status'] ?? ''));
+
+        if ($providerMessage === '') {
+            $rawSnippet = $sanitizeErr(substr(trim((string) $rawResponse), 0, 300));
+            $providerMessage = $rawSnippet !== '' ? $rawSnippet : "Resposta HTTP {$httpCode} sem detalhes.";
+        }
+
+        $statusOut = in_array($httpCode, [400, 401, 402, 403, 404, 429], true) ? $httpCode : 502;
+        jsonResponse($statusOut, [
+            'error' => "Erro do provedor de IA (HTTP {$httpCode}): {$providerMessage}",
+            'details' => $providerMessage,
+            'providerHttpCode' => $httpCode,
+            'providerStatus' => $providerStatus !== '' ? $providerStatus : null,
+        ]);
     }
 
     $decoded = json_decode($rawResponse, true);
