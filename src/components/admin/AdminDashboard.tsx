@@ -29,6 +29,7 @@ import {
   RotateCcw,
   ScrollText,
   Sliders,
+  Store,
   UserCheck,
   Users,
   X,
@@ -47,6 +48,7 @@ import { AgendaModule } from './AgendaModule';
 import { AuditLogModule } from './AuditLogModule';
 import { BudgetMediaPlanModule } from './BudgetMediaPlanModule';
 import { CatalogOutdoorModule } from './CatalogOutdoorModule';
+import { ClassifiedsModule } from './ClassifiedsModule';
 import { CmsModule } from './CmsModule';
 import { CockpitModule } from './CockpitModule';
 import { CommercialModule } from './CommercialModule';
@@ -79,6 +81,7 @@ const NAV_ITEMS: { id: AdminTabId; label: string; icon: React.ComponentType<{ cl
     { id: 'cartas', label: 'Cartas & Convites PDF', icon: ScrollText },
     { id: 'clientes', label: 'Pipeline', icon: Kanban },
     { id: 'portal_noticias', label: 'Portal · Matérias', icon: Globe },
+    { id: 'classificados', label: 'Classificados & Rolo', icon: Store },
     { id: 'jornalismo', label: 'Redação & Cidadão', icon: Newspaper },
     { id: 'reporteres', label: 'Repórteres', icon: UserCheck },
     { id: 'fontes', label: 'Fontes', icon: BookUser },
@@ -989,6 +992,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setStudioPautaId(pautaId ?? null);
                 setActiveTab('marketing');
               }}
+            />
+          )}
+          {resolvedTab === 'classificados' && (
+            <ClassifiedsModule
+              onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
             />
           )}
           {resolvedTab === 'jornalismo' && <JournalismModule />}

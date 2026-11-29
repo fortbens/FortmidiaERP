@@ -114,7 +114,8 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
     siteVideoShowcase.find((v) => v.id === activeShowcaseVideoId) ?? siteVideoShowcase[0] ?? null;
 
   const sealTone = (seal: NewsSeal) => {
-    if (seal === 'Break News' || seal === 'Urgente') return 'text-[#FF6600]';
+    if (seal === 'Break News' || seal === 'Urgente' || seal === 'Feira do Rolo') return 'text-[#FF6600]';
+    if (seal === 'Emprego' || seal === 'Oportunidades' || seal === 'Negócios') return 'text-emerald-400';
     if (
       seal === 'Tempo' ||
       seal === 'Esporte' ||

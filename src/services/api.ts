@@ -4,6 +4,7 @@ import {
   ArtworkStatus,
   CitizenReport,
   CitizenStatus,
+  ClassifiedListing,
   ClientServiceTask,
   CommercialContract,
   CommercialLead,
@@ -745,6 +746,50 @@ export const citizenApi = {
     }),
   remove: (id: string) =>
     apiRequest<{ ok: boolean }>(`/demandas/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
+/* ============================================================================
+ * 7B. Feira do Rolo & Classificados (/api/classificados)
+ * ============================================================================ */
+export const classifiedsApi = {
+  listPublic: () =>
+    apiRequest<{ items?: ClassifiedListing[] }>('/classificados', {
+      skipAuth: true,
+    }),
+  listAdmin: () =>
+    apiRequest<{ items?: ClassifiedListing[] }>('/classificados?scope=admin'),
+  submitPublic: (payload: Record<string, unknown>) =>
+    apiRequest<{ ok?: boolean; item?: ClassifiedListing }>('/classificados', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    }),
+  createAdmin: (payload: Record<string, unknown>) =>
+    apiRequest<{ ok?: boolean; item?: ClassifiedListing }>('/classificados?scope=admin', {
+      method: 'POST',
+      body: payload,
+    }),
+  update: (id: string, patch: Partial<ClassifiedListing>) =>
+    apiRequest<{ ok?: boolean; item?: ClassifiedListing }>(
+      `/classificados/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: patch,
+      }
+    ),
+  report: (id: string, payload: { reason: string; details?: string }) =>
+    apiRequest<{ ok?: boolean; reportCount?: number; quarantined?: boolean }>(
+      `/classificados/${encodeURIComponent(id)}/denunciar`,
+      {
+        method: 'POST',
+        body: payload,
+        skipAuth: true,
+      }
+    ),
+  remove: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/classificados/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
 
 /* ============================================================================

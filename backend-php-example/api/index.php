@@ -1749,6 +1749,468 @@ if ($resource === 'demandas') {
 }
 
 // ----------------------------------------------------------------------------
+// 11B. Feira do Rolo & Classificados — Destaque Imóveis + Anti-Golpe (/api/classificados)
+// ----------------------------------------------------------------------------
+if ($resource === 'classificados') {
+    $pdo = getPdo($config);
+
+    // Garante a tabela no MySQL automaticamente no primeiro acesso após deploy
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS classified_listings (
+            id VARCHAR(80) PRIMARY KEY,
+            code VARCHAR(24) NOT NULL,
+            title VARCHAR(200) NOT NULL,
+            category VARCHAR(60) NOT NULL,
+            negotiation_type VARCHAR(40) NOT NULL DEFAULT 'Venda',
+            price DECIMAL(14,2) NULL,
+            price_label VARCHAR(40) NULL,
+            accepts_trade TINYINT(1) NOT NULL DEFAULT 0,
+            trade_interest VARCHAR(240) NULL,
+            item_condition VARCHAR(30) NULL,
+            city VARCHAR(80) NOT NULL,
+            neighborhood VARCHAR(120) NOT NULL DEFAULT '',
+            description TEXT NOT NULL,
+            image_url MEDIUMTEXT NULL,
+            real_estate_json JSON NULL,
+            seller_name VARCHAR(140) NOT NULL,
+            seller_phone VARCHAR(40) NOT NULL,
+            seller_document VARCHAR(40) NULL,
+            seller_document_masked VARCHAR(40) NULL,
+            seller_document_valid TINYINT(1) NOT NULL DEFAULT 0,
+            seller_type VARCHAR(50) NOT NULL DEFAULT 'Particular',
+            trust_level VARCHAR(60) NOT NULL DEFAULT 'Moderado',
+            featured TINYINT(1) NOT NULL DEFAULT 0,
+            status VARCHAR(50) NOT NULL DEFAULT 'Aguardando Moderação',
+            risk_level VARCHAR(20) NOT NULL DEFAULT 'Baixo',
+            risk_flags_json JSON NULL,
+            report_count INT NOT NULL DEFAULT 0,
+            reports_json JSON NULL,
+            moderation_notes TEXT NULL,
+            moderated_by VARCHAR(140) NULL,
+            submitter_ip_hash VARCHAR(64) NULL,
+            created_at_label VARCHAR(40) NOT NULL,
+            updated_at_label VARCHAR(40) NULL,
+            created_ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $allowedCategories = [
+        'Imóveis', 'Feira do Rolo', 'Veículos', 'Emprego',
+        'Oportunidades', 'Negócios & Serviços', 'Eletrônicos & Móveis',
+    ];
+    $allowedStatuses = [
+        'Aguardando Moderação', 'Publicado', 'Quarentena Anti-Golpe',
+        'Reprovado', 'Vendido / Encerrado',
+    ];
+    $allowedTrust = [
+        'Verificado FortNews', 'CRECI / Imobiliária Verificada', 'Moderado',
+    ];
+
+    $sanitizeSafeImage = function (?string $url): ?string {
+        $u = trim((string) $url);
+        if ($u === '') return null;
+        if (str_starts_with($u, '/') && !str_starts_with($u, '//')) return $u;
+        if (preg_match('#^data:image/(jpeg|jpg|png|webp|gif|avif);base64,#i', $u)) {
+            return strlen($u) <= 350000 ? $u : null;
+        }
+        if (preg_match('#^https?://#i', $u)) return substr($u, 0, 1000);
+        return null;
+    };
+
+    $validateBrDoc = function (string $raw): array {
+        $d = preg_replace('/\D/', '', $raw);
+        if (strlen($d) === 11 && !preg_match('/^(\d)\1{10}$/', $d)) {
+            $ok = true;
+            for ($t = 9; $t < 11; $t++) {
+                $sum = 0;
+                for ($c = 0; $c < $t; $c++) {
+                    $sum += (int) $d[$c] * (($t + 1) - $c);
+                }
+                $rev = ((10 * $sum) % 11) % 10;
+                if ((int) $d[$t] !== $rev) {
+                    $ok = false;
+                    break;
+                }
+            }
+            return [
+                'valid' => $ok,
+                'digits' => $d,
+                'masked' => '***.' . substr($d, 3, 3) . '.' . substr($d, 6, 3) . '-**',
+            ];
+        }
+        if (strlen($d) === 14 && !preg_match('/^(\d)\1{13}$/', $d)) {
+            $w1 = [5,4,3,2,9,8,7,6,5,4,3,2];
+            $w2 = [6,5,4,3,2,9,8,7,6,5,4,3,2];
+            $s1 = 0;
+            for ($i = 0; $i < 12; $i++) $s1 += (int) $d[$i] * $w1[$i];
+            $r1 = $s1 % 11;
+            $d1 = $r1 < 2 ? 0 : 11 - $r1;
+            $s2 = 0;
+            for ($i = 0; $i < 13; $i++) $s2 += (int) $d[$i] * $w2[$i];
+            $r2 = $s2 % 11;
+            $d2 = $r2 < 2 ? 0 : 11 - $r2;
+            $ok = ((int) $d[12] === $d1 && (int) $d[13] === $d2);
+            return [
+                'valid' => $ok,
+                'digits' => $d,
+                'masked' => substr($d, 0, 2) . '.***.***/' . substr($d, 8, 4) . '-**',
+            ];
+        }
+        return ['valid' => false, 'digits' => $d, 'masked' => 'Não validado'];
+    };
+
+    $formatClassified = function (array $r, bool $includePrivate): array {
+        $item = [
+            'id' => (string) $r['id'],
+            'code' => (string) $r['code'],
+            'title' => (string) $r['title'],
+            'category' => (string) $r['category'],
+            'negotiationType' => (string) $r['negotiation_type'],
+            'price' => $r['price'] !== null ? (float) $r['price'] : null,
+            'priceLabel' => $r['price_label'] !== null ? (string) $r['price_label'] : null,
+            'acceptsTrade' => (bool) $r['accepts_trade'],
+            'tradeInterest' => $r['trade_interest'] !== null ? (string) $r['trade_interest'] : null,
+            'itemCondition' => $r['item_condition'] !== null ? (string) $r['item_condition'] : null,
+            'city' => (string) $r['city'],
+            'neighborhood' => (string) $r['neighborhood'],
+            'description' => (string) $r['description'],
+            'imageUrl' => $r['image_url'] !== null ? (string) $r['image_url'] : null,
+            'realEstate' => !empty($r['real_estate_json']) ? json_decode((string) $r['real_estate_json'], true) : null,
+            'sellerName' => (string) $r['seller_name'],
+            'sellerPhone' => (string) $r['seller_phone'],
+            'sellerDocumentMasked' => (string) ($r['seller_document_masked'] ?? 'Não validado'),
+            'sellerDocumentValid' => (bool) $r['seller_document_valid'],
+            'sellerType' => (string) $r['seller_type'],
+            'trustLevel' => (string) $r['trust_level'],
+            'featured' => (bool) $r['featured'],
+            'status' => (string) $r['status'],
+            'riskLevel' => (string) $r['risk_level'],
+            'riskFlags' => !empty($r['risk_flags_json']) ? (json_decode((string) $r['risk_flags_json'], true) ?: []) : [],
+            'reportCount' => (int) $r['report_count'],
+            'createdAt' => (string) $r['created_at_label'],
+            'updatedAt' => $r['updated_at_label'] !== null ? (string) $r['updated_at_label'] : null,
+        ];
+        // Limpa chaves opcionais nulas
+        foreach (['priceLabel', 'tradeInterest', 'itemCondition', 'imageUrl', 'realEstate', 'updatedAt'] as $k) {
+            if (!isset($item[$k]) || $item[$k] === null || $item[$k] === '') {
+                unset($item[$k]);
+            }
+        }
+        if ($includePrivate) {
+            $item['sellerDocument'] = $r['seller_document'] !== null ? (string) $r['seller_document'] : '';
+            $item['moderationNotes'] = $r['moderation_notes'] !== null ? (string) $r['moderation_notes'] : '';
+            $item['moderatedBy'] = $r['moderated_by'] !== null ? (string) $r['moderated_by'] : '';
+            $item['reports'] = !empty($r['reports_json']) ? (json_decode((string) $r['reports_json'], true) ?: []) : [];
+        } else {
+            // Nunca expõe CPF/CNPJ nem notas internas de moderação na API pública
+            $item['reports'] = [];
+        }
+        return $item;
+    };
+
+    // Denúncia pública anti-golpe: POST /api/classificados/{id}/denunciar
+    if ($method === 'POST' && $subResource && ($segments[2] ?? '') === 'denunciar') {
+        $targetId = $subResource;
+        $b = readJsonBody();
+        $reason = trim(substr((string) ($b['reason'] ?? ''), 0, 160));
+        $details = trim(substr((string) ($b['details'] ?? ''), 0, 500));
+        if ($reason === '') {
+            jsonResponse(400, ['error' => 'Selecione o motivo da denúncia.']);
+        }
+        $stmt = $pdo->prepare('SELECT * FROM classified_listings WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $targetId]);
+        $existing = $stmt->fetch();
+        if (!$existing) {
+            jsonResponse(404, ['error' => 'Anúncio não encontrado.']);
+        }
+        $reports = !empty($existing['reports_json']) ? (json_decode((string) $existing['reports_json'], true) ?: []) : [];
+        $reporterIpHash = hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown') . '|fortnews-report|' . $targetId);
+        foreach ($reports as $repItem) {
+            if (is_array($repItem) && ($repItem['ipHash'] ?? '') === $reporterIpHash) {
+                jsonResponse(200, [
+                    'ok' => true,
+                    'duplicate' => true,
+                    'reportCount' => (int) $existing['report_count'],
+                    'quarantined' => ((string) $existing['status']) === 'Quarentena Anti-Golpe',
+                ]);
+            }
+        }
+        $reports[] = [
+            'id' => 'rep-' . time() . '-' . bin2hex(random_bytes(3)),
+            'reason' => $reason,
+            'details' => $details,
+            'ipHash' => $reporterIpHash,
+            'createdAt' => date('d/m/Y · H:i'),
+        ];
+        $newCount = (int) $existing['report_count'] + 1;
+        $newStatus = $newCount >= 3 ? 'Quarentena Anti-Golpe' : (string) $existing['status'];
+        $upd = $pdo->prepare(
+            'UPDATE classified_listings SET report_count = :cnt, reports_json = :reps, status = :st, updated_at_label = :upd WHERE id = :id'
+        );
+        $upd->execute([
+            ':cnt' => $newCount,
+            ':reps' => json_encode($reports, JSON_UNESCAPED_UNICODE),
+            ':st' => $newStatus,
+            ':upd' => date('d/m/Y · H:i'),
+            ':id' => $targetId,
+        ]);
+        jsonResponse(200, [
+            'ok' => true,
+            'reportCount' => $newCount,
+            'quarantined' => $newCount >= 3,
+        ]);
+    }
+
+    // Listagem (pública = somente publicados e sem PII; admin = todos com moderação)
+    if ($method === 'GET') {
+        $isAdminScope = ($_GET['scope'] ?? '') === 'admin';
+        if ($isAdminScope) {
+            requireAuth($pdo);
+            $rows = $pdo->query(
+                'SELECT * FROM classified_listings ORDER BY featured DESC, created_ts DESC LIMIT 300'
+            )->fetchAll();
+            jsonResponse(200, ['items' => array_map(fn($r) => $formatClassified($r, true), $rows)]);
+        } else {
+            $stmt = $pdo->prepare(
+                "SELECT * FROM classified_listings WHERE status = 'Publicado' ORDER BY featured DESC, created_ts DESC LIMIT 200"
+            );
+            $stmt->execute();
+            $rows = $stmt->fetchAll();
+            jsonResponse(200, ['items' => array_map(fn($r) => $formatClassified($r, false), $rows)]);
+        }
+    }
+
+    // Criação de anúncio (público entra SEMPRE em 'Aguardando Moderação'; admin pode publicar direto)
+    if ($method === 'POST') {
+        $b = readJsonBody();
+        $isAdminCreate = ($_GET['scope'] ?? '') === 'admin';
+        $authUser = $isAdminCreate ? requireAuth($pdo) : null;
+
+        // Honeypot anti-bot para envios públicos
+        if (!$isAdminCreate && trim((string) ($b['websiteHp'] ?? '')) !== '') {
+            jsonResponse(400, ['error' => 'Envio bloqueado pela proteção anti-spam.']);
+        }
+
+        $ipRaw = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+        $ipHash = hash('sha256', $ipRaw . '|fortnews-classificados');
+
+        if (!$isAdminCreate) {
+            $rlStmt = $pdo->prepare(
+                'SELECT COUNT(*) FROM classified_listings WHERE submitter_ip_hash = :ip AND created_ts >= (NOW() - INTERVAL 1 HOUR)'
+            );
+            $rlStmt->execute([':ip' => $ipHash]);
+            if ((int) $rlStmt->fetchColumn() >= 6) {
+                jsonResponse(429, ['error' => 'Limite temporário de anúncios atingido. Aguarde alguns minutos antes de enviar outro.']);
+            }
+        }
+
+        $title = trim(substr((string) ($b['title'] ?? ''), 0, 180));
+        $description = trim(substr((string) ($b['description'] ?? ''), 0, 3000));
+        $category = (string) ($b['category'] ?? 'Feira do Rolo');
+        if (!in_array($category, $allowedCategories, true)) {
+            $category = 'Feira do Rolo';
+        }
+        $city = trim(substr((string) ($b['city'] ?? 'Franco da Rocha'), 0, 80));
+        $neighborhood = trim(substr((string) ($b['neighborhood'] ?? ''), 0, 120));
+        $sellerName = trim(substr((string) ($b['sellerName'] ?? ''), 0, 140));
+        $sellerPhone = trim(substr((string) ($b['sellerPhone'] ?? ''), 0, 40));
+
+        if ($title === '' || strlen($description) < 12 || $sellerName === '' || $sellerPhone === '') {
+            jsonResponse(400, ['error' => 'Preencha título, descrição completa, nome e WhatsApp do anunciante.']);
+        }
+
+        $docInfo = $validateBrDoc((string) ($b['sellerDocument'] ?? ''));
+        if (!$isAdminCreate && !$docInfo['valid']) {
+            jsonResponse(400, ['error' => 'Informe um CPF ou CNPJ válido para proteção anti-golpe (mantido em sigilo na moderação).']);
+        }
+
+        $riskFlags = is_array($b['riskFlags'] ?? null) ? array_values(array_slice(array_map('strval', $b['riskFlags']), 0, 10)) : [];
+        $combined = mb_strtolower($title . ' ' . $description, 'UTF-8');
+        if (preg_match('/(sinal\s+(via\s+)?pix|pix\s+adiantad|dep[oó]sito\s+antecipad|c[oó]digo\s+(de\s+)?(sms|whatsapp)|urubu\s+do\s+pix)/u', $combined)) {
+            $riskFlags[] = 'Padrão de golpe financeiro detectado pelo servidor';
+        }
+        if (preg_match('#(bit\.ly|tinyurl\.com|cutt\.ly|t\.me/|shorturl\.at)#i', $combined)) {
+            $riskFlags[] = 'Link encurtado ou redirecionamento suspeito detectado pelo servidor';
+        }
+        if (preg_match('/(n[aã]o\s+fale\s+o\s+valor|meu\s+primo\s+vai\s+ver|intermedi[aá]rio\s+vai\s+buscar)/u', $combined)) {
+            $riskFlags[] = 'Possível golpe do falso intermediário detectado pelo servidor';
+        }
+        $riskFlags = array_values(array_unique($riskFlags));
+        $riskLevel = count($riskFlags) >= 2 ? 'Alto Risco' : (count($riskFlags) === 1 ? 'Atenção' : 'Baixo');
+
+        $id = 'cls-' . time() . '-' . bin2hex(random_bytes(3));
+        $code = 'CL-' . random_int(2000, 9999);
+        $nowLabel = date('d/m/Y · H:i');
+
+        $status = $isAdminCreate && in_array((string) ($b['status'] ?? ''), $allowedStatuses, true)
+            ? (string) $b['status']
+            : 'Aguardando Moderação';
+        $trustLevel = $isAdminCreate && in_array((string) ($b['trustLevel'] ?? ''), $allowedTrust, true)
+            ? (string) $b['trustLevel']
+            : 'Moderado';
+        $featured = $isAdminCreate && !empty($b['featured']) ? 1 : 0;
+
+        $priceVal = isset($b['price']) && is_numeric($b['price']) && (float) $b['price'] > 0
+            ? (float) $b['price']
+            : null;
+        $realEstateJson = is_array($b['realEstate'] ?? null)
+            ? json_encode($b['realEstate'], JSON_UNESCAPED_UNICODE)
+            : null;
+
+        $ins = $pdo->prepare(
+            'INSERT INTO classified_listings (
+                id, code, title, category, negotiation_type, price, price_label,
+                accepts_trade, trade_interest, item_condition, city, neighborhood,
+                description, image_url, real_estate_json, seller_name, seller_phone,
+                seller_document, seller_document_masked, seller_document_valid,
+                seller_type, trust_level, featured, status, risk_level, risk_flags_json,
+                report_count, reports_json, moderation_notes, moderated_by,
+                submitter_ip_hash, created_at_label
+            ) VALUES (
+                :id, :code, :title, :category, :negotiation_type, :price, :price_label,
+                :accepts_trade, :trade_interest, :item_condition, :city, :neighborhood,
+                :description, :image_url, :real_estate_json, :seller_name, :seller_phone,
+                :seller_document, :seller_document_masked, :seller_document_valid,
+                :seller_type, :trust_level, :featured, :status, :risk_level, :risk_flags_json,
+                0, :reports_json, :moderation_notes, :moderated_by,
+                :submitter_ip_hash, :created_at_label
+            )'
+        );
+        $ins->execute([
+            ':id' => $id,
+            ':code' => $code,
+            ':title' => $title,
+            ':category' => $category,
+            ':negotiation_type' => substr((string) ($b['negotiationType'] ?? 'Venda'), 0, 40),
+            ':price' => $priceVal,
+            ':price_label' => isset($b['priceLabel']) ? substr((string) $b['priceLabel'], 0, 40) : null,
+            ':accepts_trade' => !empty($b['acceptsTrade']) ? 1 : 0,
+            ':trade_interest' => isset($b['tradeInterest']) ? substr((string) $b['tradeInterest'], 0, 240) : null,
+            ':item_condition' => isset($b['itemCondition']) ? substr((string) $b['itemCondition'], 0, 30) : null,
+            ':city' => $city,
+            ':neighborhood' => $neighborhood,
+            ':description' => $description,
+            ':image_url' => $sanitizeSafeImage(isset($b['imageUrl']) ? (string) $b['imageUrl'] : null),
+            ':real_estate_json' => $realEstateJson,
+            ':seller_name' => $sellerName,
+            ':seller_phone' => $sellerPhone,
+            ':seller_document' => $docInfo['digits'] !== '' ? $docInfo['digits'] : null,
+            ':seller_document_masked' => $docInfo['masked'],
+            ':seller_document_valid' => $docInfo['valid'] ? 1 : 0,
+            ':seller_type' => substr((string) ($b['sellerType'] ?? 'Particular'), 0, 50),
+            ':trust_level' => $trustLevel,
+            ':featured' => $featured,
+            ':status' => $status,
+            ':risk_level' => $riskLevel,
+            ':risk_flags_json' => json_encode($riskFlags, JSON_UNESCAPED_UNICODE),
+            ':reports_json' => '[]',
+            ':moderation_notes' => $isAdminCreate ? trim((string) ($b['moderationNotes'] ?? '')) : null,
+            ':moderated_by' => $authUser ? (string) ($authUser['name'] ?? 'Equipe FortNews') : null,
+            ':submitter_ip_hash' => $ipHash,
+            ':created_at_label' => $nowLabel,
+        ]);
+
+        $stmt = $pdo->prepare('SELECT * FROM classified_listings WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $id]);
+        $saved = $stmt->fetch();
+        jsonResponse(201, [
+            'ok' => true,
+            'item' => $saved ? $formatClassified($saved, $isAdminCreate) : ['id' => $id, 'code' => $code, 'status' => $status],
+        ]);
+    }
+
+    // Edição, Moderação e Exclusão — estritamente autenticadas no CRM
+    $authUser = requireAuth($pdo);
+
+    if (($method === 'PUT' || $method === 'PATCH') && $itemId) {
+        $b = readJsonBody();
+        $fields = [];
+        $params = [':id' => $itemId, ':upd' => date('d/m/Y · H:i')];
+
+        if (isset($b['title'])) {
+            $fields[] = 'title = :title';
+            $params[':title'] = trim(substr((string) $b['title'], 0, 180));
+        }
+        if (isset($b['category']) && in_array((string) $b['category'], $allowedCategories, true)) {
+            $fields[] = 'category = :category';
+            $params[':category'] = (string) $b['category'];
+        }
+        if (isset($b['negotiationType'])) {
+            $fields[] = 'negotiation_type = :negotiation_type';
+            $params[':negotiation_type'] = substr((string) $b['negotiationType'], 0, 40);
+        }
+        if (array_key_exists('price', $b)) {
+            $fields[] = 'price = :price';
+            $params[':price'] = is_numeric($b['price']) && (float) $b['price'] > 0 ? (float) $b['price'] : null;
+        }
+        if (array_key_exists('priceLabel', $b)) {
+            $fields[] = 'price_label = :price_label';
+            $params[':price_label'] = $b['priceLabel'] !== null ? substr((string) $b['priceLabel'], 0, 40) : null;
+        }
+        if (isset($b['city'])) {
+            $fields[] = 'city = :city';
+            $params[':city'] = substr((string) $b['city'], 0, 80);
+        }
+        if (isset($b['neighborhood'])) {
+            $fields[] = 'neighborhood = :neighborhood';
+            $params[':neighborhood'] = substr((string) $b['neighborhood'], 0, 120);
+        }
+        if (isset($b['description'])) {
+            $fields[] = 'description = :description';
+            $params[':description'] = substr((string) $b['description'], 0, 3000);
+        }
+        if (array_key_exists('imageUrl', $b)) {
+            $fields[] = 'image_url = :image_url';
+            $params[':image_url'] = $sanitizeSafeImage($b['imageUrl'] !== null ? (string) $b['imageUrl'] : null);
+        }
+        if (array_key_exists('realEstate', $b)) {
+            $fields[] = 'real_estate_json = :real_estate_json';
+            $params[':real_estate_json'] = is_array($b['realEstate']) ? json_encode($b['realEstate'], JSON_UNESCAPED_UNICODE) : null;
+        }
+        if (isset($b['status']) && in_array((string) $b['status'], $allowedStatuses, true)) {
+            $fields[] = 'status = :status';
+            $params[':status'] = (string) $b['status'];
+            $fields[] = 'moderated_by = :moderated_by';
+            $params[':moderated_by'] = (string) ($b['moderatedBy'] ?? ($authUser['name'] ?? 'Moderação FortNews'));
+        }
+        if (isset($b['trustLevel']) && in_array((string) $b['trustLevel'], $allowedTrust, true)) {
+            $fields[] = 'trust_level = :trust_level';
+            $params[':trust_level'] = (string) $b['trustLevel'];
+        }
+        if (array_key_exists('featured', $b)) {
+            $fields[] = 'featured = :featured';
+            $params[':featured'] = !empty($b['featured']) ? 1 : 0;
+        }
+        if (array_key_exists('moderationNotes', $b)) {
+            $fields[] = 'moderation_notes = :moderation_notes';
+            $params[':moderation_notes'] = substr((string) $b['moderationNotes'], 0, 1000);
+        }
+        if (array_key_exists('reportCount', $b)) {
+            $fields[] = 'report_count = :report_count';
+            $params[':report_count'] = max(0, (int) $b['reportCount']);
+        }
+
+        if (count($fields) > 0) {
+            $fields[] = 'updated_at_label = :upd';
+            $sql = 'UPDATE classified_listings SET ' . implode(', ', $fields) . ' WHERE id = :id';
+            $upd = $pdo->prepare($sql);
+            $upd->execute($params);
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM classified_listings WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $itemId]);
+        $saved = $stmt->fetch();
+        jsonResponse(200, ['ok' => true, 'item' => $saved ? $formatClassified($saved, true) : null]);
+    }
+
+    if ($method === 'DELETE' && $itemId) {
+        $stmt = $pdo->prepare('DELETE FROM classified_listings WHERE id = :id');
+        $stmt->execute([':id' => $itemId]);
+        jsonResponse(200, ['ok' => true]);
+    }
+}
+
+// ----------------------------------------------------------------------------
 // 12. CRM — Leads, Contratos & Pipeline de Clientes (/api/clientes/*)
 // ----------------------------------------------------------------------------
 if ($resource === 'clientes') {
@@ -2390,10 +2852,19 @@ if ($resource === 'ai' && $method === 'POST') {
         if (preg_match('/(curiosidade|descoberta|mist[eé]rio|recorde|voc[eê] sabia|in[eé]dito|hist[oó]ria curiosa)/u', $lower)) {
             return 'Curiosidades';
         }
+        if (preg_match('/(feira do rolo|troca|rolo|classificados|desapego|usados)/u', $lower)) {
+            return 'Feira do Rolo';
+        }
+        if (preg_match('/(emprego|vaga|vagas|contrata[cç][aã]o|processo seletivo|pat|curr[ií]culo|est[aá]gio|clt)/u', $lower)) {
+            return 'Emprego';
+        }
+        if (preg_match('/(oportunidade|oportunidades|concurso|bolsa de estudo|curso gratuito|edital|inscri[cç][oõ]es abertas|im[oó]vel|im[oó]veis)/u', $lower)) {
+            return 'Oportunidades';
+        }
         if (preg_match('/(neg[oó]cio|startup|franquia|empreendedor|com[eé]rcio local|lojista|parceria empresarial)/u', $lower)) {
             return 'Negócios';
         }
-        if (preg_match('/(economia|emprego|vaga|investimento|ind[uú]stria|f[aá]brica|fabricar[aá]|agroneg[oó]cio|fungicida|imposto|pib|d[oó]lar|infla[cç][aã]o|mercado|empresa|exporta[cç][aã]o|produ[cç][aã]o)/u', $lower)) {
+        if (preg_match('/(economia|investimento|ind[uú]stria|f[aá]brica|fabricar[aá]|agroneg[oó]cio|fungicida|imposto|pib|d[oó]lar|infla[cç][aã]o|mercado|empresa|exporta[cç][aã]o|produ[cç][aã]o)/u', $lower)) {
             return 'Economia';
         }
         if (preg_match('/(futebol|esporte|campeonato|copa|atleta|corrida|torneio|est[aá]dio|basquete|v[oô]lei)/u', $lower)) {
@@ -2821,8 +3292,8 @@ if ($resource === 'ai' && $method === 'POST') {
     $validSeals = [
         'Break News', 'Urgente', 'Cidades', 'Política', 'Cotidiano', 'Religião',
         'Curiosidades', 'Tempo', 'Esporte', 'Entretenimento', 'Lazer', 'Fofoca',
-        'Horóscopo', 'Humor', 'Economia', 'Negócios', 'Segurança', 'Saúde',
-        'Educação', 'Geral',
+        'Horóscopo', 'Humor', 'Economia', 'Negócios', 'Emprego', 'Oportunidades',
+        'Feira do Rolo', 'Segurança', 'Saúde', 'Educação', 'Geral',
     ];
     $validCities = [
         'Franco da Rocha', 'Caieiras', 'Francisco Morato', 'Cajamar', 'Mairiporã',

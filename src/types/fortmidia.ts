@@ -157,6 +157,9 @@ export type NewsSeal =
   | 'Humor'
   | 'Economia'
   | 'Negócios'
+  | 'Emprego'
+  | 'Oportunidades'
+  | 'Feira do Rolo'
   | 'Segurança'
   | 'Saúde'
   | 'Educação'
@@ -473,6 +476,7 @@ export type AdminTabId =
   | 'comercial'
   | 'clientes'
   | 'portal_noticias'
+  | 'classificados'
   | 'jornalismo'
   | 'reporteres'
   | 'fontes'
@@ -835,5 +839,105 @@ export interface SiteAdsConfig {
   sidebarEnabled: boolean;
   showSponsoredLabel: boolean;
 }
+
+/* ---------------- FEIRA DO ROLO & CLASSIFICADOS (DESTAQUE IMÓVEIS + ANTI-GOLPE) ---------------- */
+
+export type ClassifiedCategory =
+  | 'Imóveis'
+  | 'Feira do Rolo'
+  | 'Veículos'
+  | 'Emprego'
+  | 'Oportunidades'
+  | 'Negócios & Serviços'
+  | 'Eletrônicos & Móveis';
+
+export type ClassifiedNegotiationType =
+  | 'Venda'
+  | 'Aluguel'
+  | 'Troca / Rolo'
+  | 'Venda ou Troca'
+  | 'Vaga / Serviço';
+
+export type ClassifiedModerationStatus =
+  | 'Aguardando Moderação'
+  | 'Publicado'
+  | 'Quarentena Anti-Golpe'
+  | 'Reprovado'
+  | 'Vendido / Encerrado';
+
+export type ClassifiedTrustLevel =
+  | 'Verificado FortNews'
+  | 'CRECI / Imobiliária Verificada'
+  | 'Moderado';
+
+export type ClassifiedRiskLevel = 'Baixo' | 'Atenção' | 'Alto Risco';
+
+export type ClassifiedSellerType =
+  | 'Particular'
+  | 'Corretor / Imobiliária'
+  | 'Loja / Empresa';
+
+export type ClassifiedPropertyType =
+  | 'Casa'
+  | 'Apartamento'
+  | 'Terreno / Lote'
+  | 'Sala / Galpão Comercial'
+  | 'Chácara / Sítio';
+
+export interface ClassifiedRealEstateDetails {
+  propertyType: ClassifiedPropertyType;
+  transaction: 'Venda' | 'Aluguel' | 'Temporada';
+  areaM2?: number;
+  bedrooms?: number;
+  bathrooms?: number;
+  parkingSpaces?: number;
+  condoFee?: number;
+  acceptsFinancing?: boolean;
+  creci?: string;
+}
+
+export interface ClassifiedReportItem {
+  id: string;
+  reason: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface ClassifiedListing {
+  id: string;
+  code: string;
+  title: string;
+  category: ClassifiedCategory;
+  negotiationType: ClassifiedNegotiationType;
+  price: number | null;
+  priceLabel?: string;
+  acceptsTrade?: boolean;
+  tradeInterest?: string;
+  itemCondition?: 'Novo' | 'Seminovo' | 'Usado' | 'Na Planta';
+  city: CimbajuCity;
+  neighborhood: string;
+  description: string;
+  imageUrl?: string;
+  realEstate?: ClassifiedRealEstateDetails;
+  sellerName: string;
+  sellerPhone: string;
+  /** CPF ou CNPJ guardado apenas para auditoria interna no CRM (nunca exposto publicamente no portal) */
+  sellerDocument?: string;
+  sellerDocumentMasked?: string;
+  sellerDocumentValid: boolean;
+  sellerType: ClassifiedSellerType;
+  trustLevel: ClassifiedTrustLevel;
+  featured: boolean;
+  status: ClassifiedModerationStatus;
+  riskLevel: ClassifiedRiskLevel;
+  riskFlags: string[];
+  reportCount: number;
+  reports?: ClassifiedReportItem[];
+  moderationNotes?: string;
+  moderatedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 
 

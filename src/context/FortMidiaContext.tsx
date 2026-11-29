@@ -4,6 +4,7 @@ import {
   authApi,
   campaignsApi,
   citizenApi,
+  classifiedsApi,
   clearApiAuthToken,
   crmApi,
   financeApi,
@@ -12,6 +13,7 @@ import {
   stateApi,
   usersApi,
 } from '../services/api';
+import { analyzeClassifiedSafety, formatBrazilianPhone } from '../utils/classifiedSafety';
 import {
   getNextPautaInternalCode,
   hydratePautasWithInternalCodes,
@@ -26,6 +28,7 @@ import {
   INITIAL_ADVERTISING_CAMPAIGNS,
   INITIAL_AGENDA_EVENTS,
   INITIAL_CITIZEN_REPORTS,
+  INITIAL_CLASSIFIED_LISTINGS,
   INITIAL_CLIENT_TASKS,
   INITIAL_CONTRACTS,
   INITIAL_FINANCIAL_ENTRIES,
@@ -63,6 +66,13 @@ import {
   CitizenCategory,
   CitizenReport,
   CitizenStatus,
+  ClassifiedCategory,
+  ClassifiedListing,
+  ClassifiedModerationStatus,
+  ClassifiedNegotiationType,
+  ClassifiedRealEstateDetails,
+  ClassifiedSellerType,
+  ClassifiedTrustLevel,
   CimbajuCity,
   ClientKanbanStage,
   ClientServiceTask,
@@ -134,6 +144,7 @@ interface FortMidiaState {
   journalisticSources: JournalisticSource[];
   siteAdBanners: SiteAdBanner[];
   siteAdsConfig: SiteAdsConfig;
+  classifiedListings: ClassifiedListing[];
 }
 
 interface FortMidiaContextValue extends FortMidiaState {
@@ -317,6 +328,69 @@ interface FortMidiaContextValue extends FortMidiaState {
   deleteSiteAdBanner: (id: string) => void;
   updateSiteAdsConfig: (patch: Partial<SiteAdsConfig>) => void;
 
+  /* Feira do Rolo & Classificados (Destaque Imóveis + Proteção Anti-Golpe) */
+  submitPublicClassified: (payload: {
+    title: string;
+    category: ClassifiedCategory;
+    negotiationType: ClassifiedNegotiationType;
+    price: number | null;
+    priceLabel?: string;
+    acceptsTrade?: boolean;
+    tradeInterest?: string;
+    itemCondition?: 'Novo' | 'Seminovo' | 'Usado' | 'Na Planta';
+    city: CimbajuCity;
+    neighborhood: string;
+    description: string;
+    imageUrl?: string;
+    realEstate?: ClassifiedRealEstateDetails;
+    sellerName: string;
+    sellerPhone: string;
+    sellerDocument: string;
+    sellerType: ClassifiedSellerType;
+    websiteHp?: string;
+  }) => Promise<{ ok: boolean; item?: ClassifiedListing; error?: string }>;
+  addAdminClassified: (payload: {
+    title: string;
+    category: ClassifiedCategory;
+    negotiationType: ClassifiedNegotiationType;
+    price: number | null;
+    priceLabel?: string;
+    acceptsTrade?: boolean;
+    tradeInterest?: string;
+    itemCondition?: 'Novo' | 'Seminovo' | 'Usado' | 'Na Planta';
+    city: CimbajuCity;
+    neighborhood: string;
+    description: string;
+    imageUrl?: string;
+    realEstate?: ClassifiedRealEstateDetails;
+    sellerName: string;
+    sellerPhone: string;
+    sellerDocument?: string;
+    sellerType: ClassifiedSellerType;
+    trustLevel: ClassifiedTrustLevel;
+    featured: boolean;
+    status: ClassifiedModerationStatus;
+    moderationNotes?: string;
+  }) => Promise<{ ok: boolean; item?: ClassifiedListing; error?: string }>;
+  updateClassified: (id: string, patch: Partial<ClassifiedListing>) => void;
+  moderateClassified: (
+    id: string,
+    status: ClassifiedModerationStatus,
+    options?: {
+      trustLevel?: ClassifiedTrustLevel;
+      featured?: boolean;
+      moderationNotes?: string;
+      moderatorName?: string;
+      resetReports?: boolean;
+    }
+  ) => void;
+  reportClassified: (
+    id: string,
+    reason: string,
+    details?: string
+  ) => Promise<{ ok: boolean; quarantined: boolean; reportCount: number }>;
+  deleteClassified: (id: string) => void;
+
   /* Integração Real MySQL / PHP (/api) & Permanência de Sessão */
   apiMode: 'checking' | 'online' | 'offline';
   apiSyncLoading: boolean;
@@ -469,6 +543,7 @@ const DEFAULT_STATE: FortMidiaState = {
   journalisticSources: INITIAL_JOURNALISTIC_SOURCES,
   siteAdBanners: INITIAL_SITE_AD_BANNERS,
   siteAdsConfig: INITIAL_SITE_ADS_CONFIG,
+  classifiedListings: INITIAL_CLASSIFIED_LISTINGS,
 };
 
 function hydrateTeamMembers(rawMembers?: TeamMember[], allowFallback = true): TeamMember[] {
@@ -500,6 +575,14 @@ function hydrateTeamMembers(rawMembers?: TeamMember[], allowFallback = true): Te
       ) {
         if (!baseModules.includes('reporteres')) baseModules.push('reporteres');
         if (!baseModules.includes('fontes')) baseModules.push('fontes');
+      }
+      if (
+        normalizedRole === 'Super Admin / Diretoria' ||
+        normalizedRole === 'Administrador' ||
+        normalizedRole === 'Redator-Chefe' ||
+        normalizedRole === 'Executivo Comercial'
+      ) {
+        if (!baseModules.includes('classificados')) baseModules.push('classificados');
       }
 
       return {
@@ -651,6 +734,10 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             ...INITIAL_SITE_ADS_CONFIG,
             ...(parsed.siteAdsConfig ?? {}),
           },
+          classifiedListings:
+            Array.isArray(parsed.classifiedListings) && parsed.classifiedListings.length > 0
+              ? parsed.classifiedListings
+              : INITIAL_CLASSIFIED_LISTINGS,
         };
       }
     } catch {
@@ -810,9 +897,10 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const hasSession = hasApiSession();
 
         if (!hasSession) {
-          const [publicNewsRes, publicStateRes] = await Promise.all([
+          const [publicNewsRes, publicStateRes, publicClassifiedsRes] = await Promise.all([
             newsApi.list(),
             stateApi.fetchPublicState<FortMidiaState>(),
+            classifiedsApi.listPublic(),
           ]);
           const publicSnapshot =
             publicStateRes.ok && publicStateRes.data?.state ? publicStateRes.data.state : null;
@@ -841,6 +929,14 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               publicNewsRes.ok && Array.isArray(publicNewsRes.data?.items)
                 ? hydratePautasWithInternalCodes(publicNewsRes.data.items)
                 : [],
+            classifiedListings:
+              publicClassifiedsRes.ok &&
+              Array.isArray(publicClassifiedsRes.data?.items) &&
+              publicClassifiedsRes.data.items.length > 0
+                ? publicClassifiedsRes.data.items
+                : prev.classifiedListings.length > 0
+                  ? prev.classifiedListings
+                  : INITIAL_CLASSIFIED_LISTINGS,
             outdoorPoints:
               publicSnapshot?.outdoorPoints && publicSnapshot.outdoorPoints.length > 0
                 ? publicSnapshot.outdoorPoints
@@ -886,6 +982,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           outdoorsRes,
           demandasRes,
           usersRes,
+          classifiedsRes,
           snapshotRes,
         ] = await Promise.all([
           crmApi.listContracts(),
@@ -897,6 +994,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           campaignsApi.listOutdoors(),
           citizenApi.list(),
           usersApi.list(),
+          classifiedsApi.listAdmin(),
           stateApi.fetchSnapshot<FortMidiaState>(),
         ]);
 
@@ -946,6 +1044,10 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const nextUsers =
           usersRes.ok && Array.isArray(usersRes.data?.items)
             ? hydrateTeamMembers(usersRes.data.items, false)
+            : null;
+        const nextClassifieds =
+          classifiedsRes.ok && Array.isArray(classifiedsRes.data?.items)
+            ? classifiedsRes.data.items
             : null;
 
         const currentAuthUser = resolvedAuthUser;
@@ -1056,6 +1158,14 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 : (snapshot?.outdoorPoints ?? prev.outdoorPoints),
             clientTasks:
               nextTasks !== null ? nextTasks : (snapshot?.clientTasks ?? []),
+            classifiedListings:
+              nextClassifieds !== null && nextClassifieds.length > 0
+                ? nextClassifieds
+                : snapshot?.classifiedListings && snapshot.classifiedListings.length > 0
+                  ? snapshot.classifiedListings
+                  : prev.classifiedListings.length > 0
+                    ? prev.classifiedListings
+                    : INITIAL_CLASSIFIED_LISTINGS,
             teamMembers: resolvedMembers,
             activeAdminUserId: matchedActiveId,
             siteSettings: {
@@ -3473,6 +3583,295 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   };
 
+  /* Feira do Rolo & Classificados (Destaque Imóveis + Proteção Anti-Golpe) */
+  const submitPublicClassified: FortMidiaContextValue['submitPublicClassified'] = async (
+    payload
+  ) => {
+    if (payload.websiteHp && payload.websiteHp.trim()) {
+      return { ok: false, error: 'Envio bloqueado pela proteção anti-spam.' };
+    }
+    const analysis = analyzeClassifiedSafety({
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+      negotiationType: payload.negotiationType,
+      price: payload.price,
+      sellerDocument: payload.sellerDocument,
+      sellerType: payload.sellerType,
+      sellerPhone: payload.sellerPhone,
+      realEstate: payload.realEstate,
+    });
+    if (!analysis.documentValid) {
+      return {
+        ok: false,
+        error:
+          'Informe um CPF ou CNPJ válido para verificação anti-golpe (mantido em sigilo apenas para a moderação FortNews).',
+      };
+    }
+
+    const nowStamp = `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString(
+      'pt-BR',
+      { hour: '2-digit', minute: '2-digit' }
+    )}`;
+    const localItem: ClassifiedListing = {
+      id: `cls-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code: `CL-${Math.floor(2000 + Math.random() * 7999)}`,
+      title: payload.title.trim(),
+      category: payload.category,
+      negotiationType: payload.negotiationType,
+      price: payload.price,
+      priceLabel: payload.priceLabel?.trim() || undefined,
+      acceptsTrade: Boolean(payload.acceptsTrade),
+      tradeInterest: payload.tradeInterest?.trim() || undefined,
+      itemCondition: payload.itemCondition,
+      city: payload.city,
+      neighborhood: payload.neighborhood.trim(),
+      description: payload.description.trim(),
+      imageUrl: payload.imageUrl?.trim() || undefined,
+      realEstate: payload.realEstate,
+      sellerName: payload.sellerName.trim(),
+      sellerPhone: formatBrazilianPhone(payload.sellerPhone),
+      sellerDocument: payload.sellerDocument.replace(/\D/g, ''),
+      sellerDocumentMasked: analysis.documentMasked,
+      sellerDocumentValid: analysis.documentValid,
+      sellerType: payload.sellerType,
+      trustLevel: 'Moderado',
+      featured: false,
+      status: 'Aguardando Moderação',
+      riskLevel: analysis.riskLevel,
+      riskFlags: analysis.riskFlags,
+      reportCount: 0,
+      reports: [],
+      createdAt: nowStamp,
+    };
+
+    if (apiMode === 'online') {
+      const res = await classifiedsApi.submitPublic({
+        ...payload,
+        riskFlags: analysis.riskFlags,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: res.error || 'Não foi possível enviar o anúncio ao servidor.',
+        };
+      }
+      const saved = res.data?.item || localItem;
+      setState((prev) => ({
+        ...prev,
+        classifiedListings: [saved, ...prev.classifiedListings.filter((c) => c.id !== saved.id)],
+      }));
+      return { ok: true, item: saved };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      classifiedListings: [localItem, ...prev.classifiedListings],
+      notifications: [
+        {
+          id: `ntf-cls-${Date.now()}`,
+          title: `Novo classificado aguardando moderação (${localItem.code})`,
+          message: `${localItem.category} em ${localItem.city}: "${localItem.title}" · Risco: ${localItem.riskLevel}`,
+          type: 'Aprovação Editorial',
+          priority: localItem.riskLevel === 'Alto Risco' ? 'Urgente' : 'Alta',
+          targetAudience: 'Todos',
+          createdAt: 'Agora',
+          read: false,
+          actionTab: 'classificados',
+        },
+        ...prev.notifications,
+      ],
+    }));
+    return { ok: true, item: localItem };
+  };
+
+  const addAdminClassified: FortMidiaContextValue['addAdminClassified'] = async (payload) => {
+    const analysis = analyzeClassifiedSafety({
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+      negotiationType: payload.negotiationType,
+      price: payload.price,
+      sellerDocument: payload.sellerDocument,
+      sellerType: payload.sellerType,
+      sellerPhone: payload.sellerPhone,
+      realEstate: payload.realEstate,
+    });
+    const nowStamp = `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString(
+      'pt-BR',
+      { hour: '2-digit', minute: '2-digit' }
+    )}`;
+    const activeOperator =
+      state.teamMembers.find((m) => m.id === state.activeAdminUserId) ?? state.teamMembers[0];
+
+    const localItem: ClassifiedListing = {
+      id: `cls-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code: `CL-${Math.floor(2000 + Math.random() * 7999)}`,
+      title: payload.title.trim(),
+      category: payload.category,
+      negotiationType: payload.negotiationType,
+      price: payload.price,
+      priceLabel: payload.priceLabel?.trim() || undefined,
+      acceptsTrade: Boolean(payload.acceptsTrade),
+      tradeInterest: payload.tradeInterest?.trim() || undefined,
+      itemCondition: payload.itemCondition,
+      city: payload.city,
+      neighborhood: payload.neighborhood.trim(),
+      description: payload.description.trim(),
+      imageUrl: payload.imageUrl?.trim() || undefined,
+      realEstate: payload.realEstate,
+      sellerName: payload.sellerName.trim(),
+      sellerPhone: formatBrazilianPhone(payload.sellerPhone),
+      sellerDocument: payload.sellerDocument ? payload.sellerDocument.replace(/\D/g, '') : undefined,
+      sellerDocumentMasked: analysis.documentValid ? analysis.documentMasked : 'Verificado CRM',
+      sellerDocumentValid: analysis.documentValid || true,
+      sellerType: payload.sellerType,
+      trustLevel: payload.trustLevel,
+      featured: payload.featured,
+      status: payload.status,
+      riskLevel: analysis.riskFlags.length >= 2 ? 'Atenção' : 'Baixo',
+      riskFlags: analysis.riskFlags,
+      reportCount: 0,
+      reports: [],
+      moderationNotes: payload.moderationNotes?.trim() || undefined,
+      moderatedBy: activeOperator?.name || 'Equipe FortNews',
+      createdAt: nowStamp,
+    };
+
+    if (apiMode === 'online') {
+      const res = await classifiedsApi.createAdmin({
+        ...localItem,
+        sellerDocument: payload.sellerDocument || '',
+      });
+      if (res.ok && res.data?.item) {
+        const saved = res.data.item;
+        setState((prev) => ({
+          ...prev,
+          classifiedListings: [saved, ...prev.classifiedListings.filter((c) => c.id !== saved.id)],
+        }));
+        return { ok: true, item: saved };
+      }
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Erro ao salvar classificado no servidor.' };
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      classifiedListings: [localItem, ...prev.classifiedListings],
+    }));
+    return { ok: true, item: localItem };
+  };
+
+  const updateClassified = (id: string, patch: Partial<ClassifiedListing>) => {
+    const nowStamp = `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString(
+      'pt-BR',
+      { hour: '2-digit', minute: '2-digit' }
+    )}`;
+    setState((prev) => ({
+      ...prev,
+      classifiedListings: prev.classifiedListings.map((c) =>
+        c.id === id ? { ...c, ...patch, updatedAt: nowStamp } : c
+      ),
+    }));
+    if (apiMode === 'online') {
+      void classifiedsApi.update(id, patch);
+    }
+  };
+
+  const moderateClassified: FortMidiaContextValue['moderateClassified'] = (
+    id,
+    status,
+    options
+  ) => {
+    const activeOperator =
+      state.teamMembers.find((m) => m.id === state.activeAdminUserId) ?? state.teamMembers[0];
+    const patch: Partial<ClassifiedListing> = {
+      status,
+      moderatedBy: options?.moderatorName || activeOperator?.name || 'Moderação FortNews',
+      ...(options?.trustLevel ? { trustLevel: options.trustLevel } : {}),
+      ...(typeof options?.featured === 'boolean' ? { featured: options.featured } : {}),
+      ...(options?.moderationNotes !== undefined
+        ? { moderationNotes: options.moderationNotes }
+        : {}),
+      ...(options?.resetReports ? { reportCount: 0, reports: [] } : {}),
+    };
+    updateClassified(id, patch);
+  };
+
+  const reportClassified: FortMidiaContextValue['reportClassified'] = async (
+    id,
+    reason,
+    details
+  ) => {
+    const nowStamp = `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString(
+      'pt-BR',
+      { hour: '2-digit', minute: '2-digit' }
+    )}`;
+    const newReport = {
+      id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      reason: reason.trim(),
+      details: details?.trim() || undefined,
+      createdAt: nowStamp,
+    };
+
+    let nextCount = 1;
+    let quarantined = false;
+
+    if (apiMode === 'online') {
+      const res = await classifiedsApi.report(id, { reason, details });
+      if (res.ok && res.data) {
+        nextCount = res.data.reportCount ?? 1;
+        quarantined = Boolean(res.data.quarantined);
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      classifiedListings: prev.classifiedListings.map((c) => {
+        if (c.id !== id) return c;
+        const computedCount = Math.max(nextCount, (c.reportCount || 0) + 1);
+        nextCount = computedCount;
+        quarantined = quarantined || computedCount >= 3;
+        return {
+          ...c,
+          reportCount: computedCount,
+          reports: [...(c.reports || []), newReport],
+          status: computedCount >= 3 ? 'Quarentena Anti-Golpe' : c.status,
+          updatedAt: nowStamp,
+        };
+      }),
+      notifications: [
+        {
+          id: `ntf-rep-${Date.now()}`,
+          title: quarantined
+            ? 'Anúncio colocado em Quarentena Anti-Golpe automaticamente'
+            : 'Denúncia recebida nos Classificados FortNews',
+          message: `Motivo: ${reason}${details ? ` — ${details.slice(0, 80)}` : ''}`,
+          type: 'Sistema',
+          priority: quarantined ? 'Urgente' : 'Alta',
+          targetAudience: 'Todos',
+          createdAt: 'Agora',
+          read: false,
+          actionTab: 'classificados',
+        },
+        ...prev.notifications,
+      ],
+    }));
+
+    return { ok: true, quarantined, reportCount: nextCount };
+  };
+
+  const deleteClassified = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      classifiedListings: prev.classifiedListings.filter((c) => c.id !== id),
+    }));
+    if (apiMode === 'online') {
+      void classifiedsApi.remove(id);
+    }
+  };
+
   const resetDemoData = () => {
     setState(DEFAULT_STATE);
     try {
@@ -3587,6 +3986,12 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         updateSiteAdBanner,
         deleteSiteAdBanner,
         updateSiteAdsConfig,
+        submitPublicClassified,
+        addAdminClassified,
+        updateClassified,
+        moderateClassified,
+        reportClassified,
+        deleteClassified,
         apiMode,
         apiSyncLoading,
         apiSyncError,

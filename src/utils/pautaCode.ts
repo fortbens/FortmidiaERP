@@ -9,6 +9,7 @@ const LEGACY_SEAL_MAP: Record<string, NewsSeal> = {
   'Cidade & Política': 'Política',
   'Economia & Negócios': 'Economia',
   'Saúde & Educação': 'Saúde',
+  'Feria do Rolo': 'Feira do Rolo',
 };
 
 const LEGACY_SEAL_EXPANSION: Record<string, NewsSeal[]> = {
@@ -17,7 +18,22 @@ const LEGACY_SEAL_EXPANSION: Record<string, NewsSeal[]> = {
   'Saúde & Educação': ['Saúde', 'Educação'],
 };
 
-const NEW_STANDARD_SEALS: NewsSeal[] = ['Religião', 'Cotidiano', 'Curiosidades'];
+const NEW_STANDARD_SEALS: NewsSeal[] = [
+  'Religião',
+  'Cotidiano',
+  'Curiosidades',
+  'Negócios',
+  'Emprego',
+  'Oportunidades',
+  'Feira do Rolo',
+];
+
+const CLASSIFIED_OPPORTUNITY_SEALS: NewsSeal[] = [
+  'Negócios',
+  'Emprego',
+  'Oportunidades',
+  'Feira do Rolo',
+];
 
 export function normalizeNewsSeal(rawSeal?: string | null): NewsSeal {
   const cleaned = String(rawSeal ?? '').trim();
@@ -40,12 +56,20 @@ export function migrateEnabledSeals(rawSeals?: readonly string[] | null): NewsSe
     const cleaned = String(item ?? '').trim();
     if (cleaned in LEGACY_SEAL_EXPANSION) {
       LEGACY_SEAL_EXPANSION[cleaned].forEach((mapped) => nextSet.add(mapped));
+    } else if (cleaned in LEGACY_SEAL_MAP) {
+      nextSet.add(LEGACY_SEAL_MAP[cleaned]);
     } else if (VALID_NEWS_SEALS.has(cleaned)) {
       nextSet.add(cleaned as NewsSeal);
     }
   }
   if (hasLegacy) {
     NEW_STANDARD_SEALS.forEach((s) => nextSet.add(s));
+  }
+  // Auto-enable newly introduced Emprego / Oportunidades / Feira do Rolo on older persisted configs
+  const hasAnyOpportunitySeal =
+    nextSet.has('Emprego') || nextSet.has('Oportunidades') || nextSet.has('Feira do Rolo');
+  if (!hasAnyOpportunitySeal) {
+    CLASSIFIED_OPPORTUNITY_SEALS.forEach((s) => nextSet.add(s));
   }
   if (nextSet.size === 0) {
     return [...NEWS_SEALS];

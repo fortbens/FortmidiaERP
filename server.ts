@@ -34,6 +34,9 @@ const VALID_SEALS = [
   'Humor',
   'Economia',
   'Negócios',
+  'Emprego',
+  'Oportunidades',
+  'Feira do Rolo',
   'Segurança',
   'Saúde',
   'Educação',
@@ -328,9 +331,15 @@ function inferEditorialSeal(text: string): string {
     return 'Religião';
   if (/(curiosidade|descoberta|mistério|recorde|você sabia|inédito)/.test(lower))
     return 'Curiosidades';
+  if (/(feira do rolo|troca|rolo|classificados|desapego|usados)/.test(lower))
+    return 'Feira do Rolo';
+  if (/(emprego|vaga|vagas|contratação|processo seletivo|currículo|estágio|clt)/.test(lower))
+    return 'Emprego';
+  if (/(oportunidade|oportunidades|concurso|bolsa de estudo|curso gratuito|edital|inscrições abertas|imóvel|imóveis)/.test(lower))
+    return 'Oportunidades';
   if (/(negócio|startup|franquia|empreendedor|comércio local|lojista)/.test(lower))
     return 'Negócios';
-  if (/(economia|emprego|vaga|investimento|indústria|fábrica|fabricará|agronegócio|fungicida|imposto|pib|dólar|inflação|mercado|empresa|exportação|produção)/.test(lower))
+  if (/(economia|investimento|indústria|fábrica|fabricará|agronegócio|fungicida|imposto|pib|dólar|inflação|mercado|empresa|exportação|produção)/.test(lower))
     return 'Economia';
   if (/(futebol|esporte|campeonato|copa|atleta|corrida|torneio|estádio)/.test(lower))
     return 'Esporte';

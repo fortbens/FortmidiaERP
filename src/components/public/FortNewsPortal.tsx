@@ -16,12 +16,13 @@ import {
   Radio,
   Search,
   Share2,
+  Store,
   Tv,
   Youtube,
 } from 'lucide-react';
 import { NEWS_SEALS, NEWS_TERRITORIES, OFFICIAL_PODCASTS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
-import { CimbajuCity, EditorialPauta, NewsSeal } from '../../types/fortmidia';
+import { CimbajuCity, ClassifiedCategory, EditorialPauta, NewsSeal } from '../../types/fortmidia';
 import {
   getArticlePosterUrl,
   getVideoEmbedUrl,
@@ -34,6 +35,7 @@ import { ResolvedVideo } from '../ResolvedVideo';
 import { FortNewsLogo, isOfficialFortNewsLogo } from '../FortMidiaLogo';
 import { SiteAdSlot } from './SiteAdSlot';
 import { FalaCidadaoModal } from './FalaCidadaoModal';
+import { FortNewsClassifiedsSection } from './FortNewsClassifiedsSection';
 
 interface FortNewsPortalProps {
   onBackToHolding: () => void;
@@ -63,6 +65,17 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
 
   // Modal "Fala com a Fort Cidadão" direto no portal fortnews.com.br
   const [cidadaoModalOpen, setCidadaoModalOpen] = useState(false);
+
+  // Hub integrado de Feira do Rolo & Classificados (com destaque para Imóveis)
+  const [classifiedsOpen, setClassifiedsOpen] = useState(false);
+  const [classifiedsInitialCat, setClassifiedsInitialCat] = useState<'Todos' | ClassifiedCategory>('Todos');
+
+  const openClassifiedsHub = (category: 'Todos' | ClassifiedCategory = 'Todos') => {
+    setClassifiedsInitialCat(category);
+    setClassifiedsOpen(true);
+    setActiveArticleId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   // Only articles explicitly approved & published by the Chief Editor appear on FortNews
   const publishedNews = useMemo(
@@ -209,8 +222,10 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
 
   const sealAccentClass = (seal: NewsSeal) => {
     if (seal === 'Break News' || seal === 'Urgente') return 'text-[#fa6607]';
-    if (seal === 'Esporte' || seal === 'Saúde') return 'text-emerald-700';
+    if (seal === 'Esporte' || seal === 'Saúde' || seal === 'Emprego' || seal === 'Oportunidades')
+      return 'text-emerald-700';
     if (seal === 'Economia' || seal === 'Negócios' || seal === 'Educação') return 'text-sky-700';
+    if (seal === 'Feira do Rolo') return 'text-[#ea580c]';
     if (seal === 'Religião' || seal === 'Curiosidades') return 'text-violet-700';
     if (seal === 'Entretenimento' || seal === 'Fofoca' || seal === 'Humor' || seal === 'Lazer')
       return 'text-[#D97706]';
@@ -289,6 +304,14 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             </div>
             <button
               type="button"
+              onClick={() => openClassifiedsHub('Imóveis')}
+              className="inline-flex items-center gap-1 font-semibold text-zinc-900 hover:text-[#fa6607] cursor-pointer whitespace-nowrap"
+            >
+              <Store className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+              Classificados &amp; Imóveis
+            </button>
+            <button
+              type="button"
               onClick={() => setCidadaoModalOpen(true)}
               className="font-semibold text-[#fa6607] hover:underline cursor-pointer whitespace-nowrap"
             >
@@ -315,6 +338,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
               type="button"
               onClick={() => {
                 setActiveArticleId(null);
+                setClassifiedsOpen(false);
                 setSelectedSeal('Todas');
               }}
               className="flex items-center gap-3 text-left cursor-pointer min-w-0"
@@ -416,16 +440,29 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             <button
               type="button"
               onClick={() => {
+                setClassifiedsOpen(false);
                 setSelectedSeal('Todas');
                 setActiveArticleId(null);
               }}
               className={`rounded-md px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                selectedSeal === 'Todas'
+                !classifiedsOpen && selectedSeal === 'Todas'
                   ? 'bg-white text-zinc-950'
                   : 'text-white/90 hover:bg-white/10'
               }`}
             >
               Capa / Todas ({publishedNews.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => openClassifiedsHub('Todos')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                classifiedsOpen
+                  ? 'bg-white text-[#fa6607]'
+                  : 'bg-[#fa6607] text-white hover:bg-[#e55a00]'
+              }`}
+            >
+              <Store className="h-3.5 w-3.5" aria-hidden="true" />
+              Classificados &amp; Imóveis
             </button>
             {(newsPortalSettings.enabledSeals.length > 0
               ? newsPortalSettings.enabledSeals
@@ -435,11 +472,12 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                 key={seal}
                 type="button"
                 onClick={() => {
+                  setClassifiedsOpen(false);
                   setSelectedSeal(seal);
                   setActiveArticleId(null);
                 }}
                 className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                  selectedSeal === seal
+                  !classifiedsOpen && selectedSeal === seal
                     ? 'bg-white text-zinc-950 font-semibold'
                     : 'text-white/90 hover:bg-white/10'
                 }`}
@@ -480,6 +518,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                       const match = publishedNews.find((art) =>
                         headline.toLowerCase().includes(art.title.slice(0, 22).toLowerCase())
                       );
+                      setClassifiedsOpen(false);
                       if (match) {
                         setActiveArticleId(match.id);
                       } else {
@@ -510,7 +549,10 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setActiveArticleId(breakingArticle.id)}
+              onClick={() => {
+                setClassifiedsOpen(false);
+                setActiveArticleId(breakingArticle.id);
+              }}
               className="min-w-0 flex-1 truncate text-left font-medium uppercase text-zinc-900 hover:text-[#fa6607] hover:underline cursor-pointer"
             >
               {breakingArticle.title}
@@ -739,29 +781,47 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                 )}
             </aside>
           </div>
+        ) : classifiedsOpen ? (
+          /* ==================== HUB FEIRA DO ROLO & CLASSIFICADOS ==================== */
+          <FortNewsClassifiedsSection
+            key={`hub-${classifiedsInitialCat}`}
+            mode="full"
+            initialCategory={classifiedsInitialCat}
+            onBackToNews={() => setClassifiedsOpen(false)}
+          />
         ) : (
           /* ==================== CAPA EDITORIAL FORTNEWS ==================== */
           <>
+            {selectedSeal === 'Feira do Rolo' && (
+              <FortNewsClassifiedsSection
+                key="seal-feira-do-rolo"
+                mode="full"
+                initialCategory="Feira do Rolo"
+                onBackToNews={() => setSelectedSeal('Todas')}
+              />
+            )}
             {filteredNews.length === 0 ? (
-              <div className="rounded-xl border border-zinc-200 bg-white p-12 text-center">
-                <div className="text-base font-bold text-zinc-900">
-                  Nenhuma matéria encontrada nesta editoria ou região
+              selectedSeal === 'Feira do Rolo' ? null : (
+                <div className="rounded-xl border border-zinc-200 bg-white p-12 text-center">
+                  <div className="text-base font-bold text-zinc-900">
+                    Nenhuma matéria encontrada nesta editoria ou região
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Limpe os filtros ou aprove novas pautas na Mesa do Redator-Chefe no Painel.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSeal('Todas');
+                      setSelectedCity('Todas');
+                      setSearchQuery('');
+                    }}
+                    className="mt-4 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Mostrar Todas as Notícias
+                  </button>
                 </div>
-                <p className="mt-1 text-xs text-zinc-500">
-                  Limpe os filtros ou aprove novas pautas na Mesa do Redator-Chefe no Painel.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedSeal('Todas');
-                    setSelectedCity('Todas');
-                    setSearchQuery('');
-                  }}
-                  className="mt-4 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  Mostrar Todas as Notícias
-                </button>
-              </div>
+              )
             ) : (
               <>
                 {/* Bloco 1: Manchete Principal + Sub-Manchetes + Tempo */}
@@ -916,6 +976,14 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                     </div>
                   </div>
                 </section>
+
+                {/* Bloco 1.2: Vitrine Integrada Imóveis, Feira do Rolo & Classificados Verificados */}
+                {selectedSeal !== 'Feira do Rolo' && (
+                  <FortNewsClassifiedsSection
+                    mode="highlight"
+                    onOpenFullHub={(cat) => openClassifiedsHub(cat || 'Todos')}
+                  />
+                )}
 
                 {/* Bloco 1.5: FortNews TV · Vídeos do Portal & Matérias em Vídeo */}
                 {activeTvVideo && (
