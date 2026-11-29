@@ -75,6 +75,13 @@ jobs:
           path: release/fortmidia-cpanel-dist.zip
           retention-days: 14
 
+      - name: Upload backend PHP (api/index.php — nunca inclui config.php)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fortmidia-api-php
+          path: backend-php-example/api/index.php
+          retention-days: 7
+
   deploy-fortmidia:
     needs: build
     if: github.event_name == 'push' || github.event.inputs.target_site == 'all' || github.event.inputs.target_site == 'fortmidia'
@@ -86,6 +93,12 @@ jobs:
         with:
           name: fortmidia-dist
           path: ./dist-release
+
+      - name: Baixar api/index.php atualizado
+        uses: actions/download-artifact@v4
+        with:
+          name: fortmidia-api-php
+          path: ./api-php-release
 
       - name: Garantir que index.html e .htaccess estão na raiz do pacote
         run: |
@@ -134,6 +147,11 @@ jobs:
             --exclude='.git/' \
             -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o StrictHostKeyChecking=no" \
             ./dist-release/ "${SSH_USER}@${SSH_HOST}:${SSH_TARGET_DIR}"
+          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" -o StrictHostKeyChecking=no \
+            "${SSH_USER}@${SSH_HOST}" "mkdir -p '${SSH_TARGET_DIR}api'"
+          rsync -avz \
+            -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o StrictHostKeyChecking=no" \
+            ./api-php-release/index.php "${SSH_USER}@${SSH_HOST}:${SSH_TARGET_DIR}api/index.php"
 
       # Opção B: Envio direto via FTPS (sem depender da fila do Git do cPanel)
       # ATENÇÃO ao caminho FTP_DIR_FORTMIDIA:
@@ -159,6 +177,25 @@ jobs:
             **/node_modules/**
             **/api/**
             **/cgi-bin/**
+
+      - name: Enviar api/index.php via FTPS para fortmidia.com.br (preserva config.php e uploads)
+        if: steps.transport.outputs.mode == 'ftp'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: ${{ secrets.FTP_PORT || '21' }}
+          local-dir: ./api-php-release/
+          server-dir: ${{ secrets.FTP_DIR_FORTMIDIA || '/fortmidia.com.br/' }}api/
+          state-name: .ftp-deploy-sync-state-api.json
+          protocol: ftps
+          security: loose
+          dangerous-clean-slate: false
+          exclude: |
+            config.php
+            .htaccess
+            uploads/**
 
       - name: Avisar claramente se nenhum Secret SSH/FTP estiver configurado
         if: steps.transport.outputs.mode == 'none'
@@ -192,6 +229,12 @@ jobs:
         with:
           name: fortmidia-dist
           path: ./dist-release
+
+      - name: Baixar api/index.php atualizado
+        uses: actions/download-artifact@v4
+        with:
+          name: fortmidia-api-php
+          path: ./api-php-release
 
       - name: Detectar método de envio FortNews
         id: transport-fn
@@ -231,6 +274,11 @@ jobs:
             --exclude='.git/' \
             -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o StrictHostKeyChecking=no" \
             ./dist-release/ "${SSH_USER}@${SSH_HOST}:${SSH_TARGET_DIR}"
+          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" -o StrictHostKeyChecking=no \
+            "${SSH_USER}@${SSH_HOST}" "mkdir -p '${SSH_TARGET_DIR}api'"
+          rsync -avz \
+            -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o StrictHostKeyChecking=no" \
+            ./api-php-release/index.php "${SSH_USER}@${SSH_HOST}:${SSH_TARGET_DIR}api/index.php"
 
       - name: Enviar dist/ via FTPS para fortnews.com.br
         if: steps.transport-fn.outputs.mode == 'ftp'
@@ -253,6 +301,25 @@ jobs:
             **/api/**
             **/cgi-bin/**
 
+      - name: Enviar api/index.php via FTPS para fortnews.com.br (preserva config.php e uploads)
+        if: steps.transport-fn.outputs.mode == 'ftp'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER_FORTNEWS || secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME_FORTNEWS || secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD_FORTNEWS || secrets.FTP_PASSWORD }}
+          port: ${{ secrets.FTP_PORT || '21' }}
+          local-dir: ./api-php-release/
+          server-dir: ${{ secrets.FTP_DIR_FORTNEWS || '/fortnews.com.br/' }}api/
+          state-name: .ftp-deploy-sync-state-api.json
+          protocol: ftps
+          security: loose
+          dangerous-clean-slate: false
+          exclude: |
+            config.php
+            .htaccess
+            uploads/**
+
   publish-cpanel-branch:
     needs: build
     runs-on: ubuntu-latest
@@ -274,12 +341,14 @@ jobs:
       - name: Publicar bundle pré-compilado na branch cpanel-deploy
         run: |
           rm -rf /tmp/cpanel-stage
-          mkdir -p /tmp/cpanel-stage/dist
+          mkdir -p /tmp/cpanel-stage/dist /tmp/cpanel-stage/backend-php-example/api
           cp -Rf ./prebuilt-dist/. /tmp/cpanel-stage/dist/
           cp -f ./.cpanel.yml /tmp/cpanel-stage/.cpanel.yml
+          cp -f ./backend-php-example/api/index.php /tmp/cpanel-stage/backend-php-example/api/index.php
 
           # Validação estrita antes do commit na branch cpanel-deploy
           test -s /tmp/cpanel-stage/.cpanel.yml
+          test -s /tmp/cpanel-stage/backend-php-example/api/index.php
           test -s /tmp/cpanel-stage/dist/index.html
           test -s /tmp/cpanel-stage/dist/.htaccess
           test -s /tmp/cpanel-stage/dist/manifest.json
@@ -296,7 +365,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git ls-files --error-unmatch .cpanel.yml dist/index.html dist/.htaccess dist/manifest.json dist/favicon.ico
-          git commit -m "deploy: dist/ + .cpanel.yml (${{ github.sha }})"
+          git ls-files --error-unmatch .cpanel.yml backend-php-example/api/index.php dist/index.html dist/.htaccess dist/manifest.json dist/favicon.ico
+          git commit -m "deploy: dist/ + api/index.php + .cpanel.yml (${{ github.sha }})"
           git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
           git push --force origin cpanel-deploy

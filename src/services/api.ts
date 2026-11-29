@@ -151,14 +151,17 @@ export async function apiRequest<T>(
       status: response.status,
       data: payload as unknown as T,
     };
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
     return {
       ok: false,
       status: 0,
-      networkUnavailable: !apiKnownOnline,
-      error: apiKnownOnline
-        ? `Falha de rede ao comunicar com ${API_BASE_URL}${path}. Verifique a conexão com o servidor.`
-        : 'Servidor de API indisponível neste ambiente de preview.',
+      networkUnavailable: !isAbort && !apiKnownOnline,
+      error: isAbort
+        ? `Tempo limite esgotado (${Math.round(timeoutMs / 1000)}s) aguardando resposta de ${API_BASE_URL}${path}. Tente novamente.`
+        : apiKnownOnline
+          ? `Falha de rede ao comunicar com ${API_BASE_URL}${path}. Verifique a conexão com o servidor.`
+          : 'Servidor de API indisponível neste ambiente de preview.',
     };
   } finally {
     window.clearTimeout(timer);
@@ -848,25 +851,25 @@ export const aiApi = {
     apiRequest<T>('/ai', {
       method: 'POST',
       body: { action: 'scan-news', ...payload },
-      timeoutMs: 35000,
+      timeoutMs: 85000,
     }),
   generateTicker: <T = Record<string, unknown>>(payload: AiTickerPayload) =>
     apiRequest<T>('/ai', {
       method: 'POST',
       body: { action: 'generate-ticker', ...payload },
-      timeoutMs: 25000,
+      timeoutMs: 45000,
     }),
   generateThumbnail: <T = Record<string, unknown>>(payload: AiThumbnailPayload) =>
     apiRequest<T>('/ai', {
       method: 'POST',
       body: { action: 'generate-thumbnail', ...payload },
-      timeoutMs: 45000,
+      timeoutMs: 80000,
     }),
   generateSocialCaption: (payload: AiSocialCaptionPayload) =>
     apiRequest<AiSocialCaptionResponse>('/ai', {
       method: 'POST',
       body: { action: 'generate-social-caption', ...payload },
-      timeoutMs: 30000,
+      timeoutMs: 45000,
     }),
   transcribeAudio: (payload: AiTranscribeAudioPayload) =>
     apiRequest<AiTranscribeAudioResponse>('/ai', {

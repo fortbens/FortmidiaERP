@@ -168,6 +168,10 @@ function buildZipBuffer(files) {
 
 fs.mkdirSync(RELEASE_DIR, { recursive: true });
 const files = collectFiles(DIST_DIR);
+const phpApiIndex = path.join(ROOT, 'backend-php-example', 'api', 'index.php');
+if (fs.existsSync(phpApiIndex)) {
+  files.push({ full: phpApiIndex, rel: 'api/index.php' });
+}
 const zipBuffer = buildZipBuffer(files);
 fs.writeFileSync(ZIP_OUTPUT, zipBuffer);
 

@@ -640,6 +640,8 @@ async function startServer() {
         notice: fallbackReason
           ? `Extração realizada ao vivo pelo Google Notícias (modo direto ativo).`
           : undefined,
+        aiError:
+          fallbackReason && fallbackReason !== 'no-key' ? fallbackReason : undefined,
       });
     };
 

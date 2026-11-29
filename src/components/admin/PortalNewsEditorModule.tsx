@@ -55,8 +55,9 @@ interface ExtractedDraft {
   body: string;
   suggestedSeal: NewsSeal;
   city: CimbajuCity;
-  sources: { title: string; uri: string }[];
-  socialCreative: SocialCreativeDraft;
+  imageUrl?: string;
+  sources?: { title: string; uri: string }[];
+  socialCreative?: SocialCreativeDraft;
 }
 
 const IMAGE_PRESETS = [
@@ -101,6 +102,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   const [extractCount, setExtractCount] = useState(3);
   const [extractLoading, setExtractLoading] = useState(false);
   const [extractError, setExtractError] = useState('');
+  const [extractNotice, setExtractNotice] = useState('');
   const [extractedDrafts, setExtractedDrafts] = useState<ExtractedDraft[]>([]);
 
   // Ticker AI quick refresh state
@@ -244,7 +246,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setReporter('Apuração Web IA · Revisão Editorial');
     setSummary(draft.summary);
     setBody(draft.body);
-    setImageUrl('/assets/aistudio/Microfone_dc305011.jpg');
+    setImageUrl(draft.imageUrl?.trim() || '/assets/aistudio/Microfone_dc305011.jpg');
     setMediaType('image');
     setVideoUrl('');
     setPhotoMeta(null);
@@ -252,7 +254,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setVideoMeta(null);
     setVideoError(null);
     setEditorError(null);
-    setPendingSources(draft.sources || []);
+    setPendingSources(Array.isArray(draft.sources) ? draft.sources : []);
     setPendingSocial(draft.socialCreative);
     setIsAiOrigin(true);
     flash('Notícia regional extraída carregada no editor acima. Ajuste texto, selo ou mídia antes de publicar.');
@@ -262,10 +264,12 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   const handleExtractRegionalNews = async () => {
     setExtractLoading(true);
     setExtractError('');
+    setExtractNotice('');
     try {
       const res = await aiApi.scanNews<{
         articles?: ExtractedDraft[];
         notice?: string;
+        aiError?: string;
         error?: string;
       }>({
         region: extractRegion,
@@ -279,6 +283,13 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
       }
       const list = Array.isArray(res.data.articles) ? res.data.articles : [];
       setExtractedDrafts(list);
+      if (res.data.aiError || res.data.notice) {
+        setExtractNotice(
+          [res.data.notice, res.data.aiError ? `Detalhe Gemini: ${res.data.aiError}` : '']
+            .filter(Boolean)
+            .join(' ')
+        );
+      }
       if (list.length === 0) {
         setExtractError('Nenhuma notícia encontrada com esses critérios. Tente ampliar as palavras-chave.');
       } else {
@@ -1435,8 +1446,14 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
         </div>
 
         {extractError && (
-          <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300 break-words">
             {extractError}
+          </div>
+        )}
+
+        {extractNotice && (
+          <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 break-words">
+            {extractNotice}
           </div>
         )}
 
@@ -1446,7 +1463,9 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
               Matérias Extraídas ({extractedDrafts.length}) — Escolha uma para abrir no editor acima:
             </div>
             <div className="grid gap-3 md:grid-cols-3">
-              {extractedDrafts.map((draft, i) => (
+              {extractedDrafts.map((draft, i) => {
+                const draftSources = Array.isArray(draft.sources) ? draft.sources : [];
+                return (
                 <div
                   key={`ext-${i}`}
                   className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0A0A0A] p-4 space-y-3"
@@ -1460,9 +1479,9 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                       {draft.title}
                     </h3>
                     <p className="text-xs text-zinc-400 line-clamp-3">{draft.summary}</p>
-                    {draft.sources.length > 0 && (
+                    {draftSources.length > 0 && (
                       <div className="flex flex-wrap gap-2 pt-1">
-                        {draft.sources.slice(0, 2).map((src, si) => (
+                        {draftSources.slice(0, 2).map((src, si) => (
                           <a
                             key={si}
                             href={src.uri}
@@ -1489,7 +1508,8 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

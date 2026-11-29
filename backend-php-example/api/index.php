@@ -2152,19 +2152,18 @@ if ($resource === 'ai' && $method === 'POST') {
     $pdo = getPdo($config);
     requireAuth($pdo);
 
-    $apiKey = trim((string) ($config['gemini_api_key'] ?? ''));
-    if ($apiKey === '') {
-        jsonResponse(503, [
-            'error' => 'GEMINI_API_KEY não configurada no servidor PHP (config.php / variável de ambiente).',
-        ]);
+    $rawApiKey = (string) ($config['gemini_api_key'] ?? '');
+    if (trim($rawApiKey) === '') {
+        $rawApiKey = (string) (getenv('GEMINI_API_KEY') ?: ($_ENV['GEMINI_API_KEY'] ?? ($_SERVER['GEMINI_API_KEY'] ?? '')));
     }
+    $apiKey = trim($rawApiKey, " \t\n\r\0\x0B\"'");
 
     $body = readJsonBody();
     $action = strtolower(trim((string) ($body['action'] ?? '')));
 
-    if (!in_array($action, ['scan-news', 'generate-ticker', 'generate-thumbnail', 'generate-social-caption'], true)) {
+    if (!in_array($action, ['scan-news', 'generate-ticker', 'generate-thumbnail', 'generate-social-caption', 'transcribe-audio'], true)) {
         jsonResponse(400, [
-            'error' => 'Ação IA inválida. Utilize: scan-news, generate-ticker, generate-thumbnail ou generate-social-caption.',
+            'error' => 'Ação IA inválida. Utilize: scan-news, generate-ticker, generate-thumbnail, generate-social-caption ou transcribe-audio.',
         ]);
     }
 
@@ -2182,19 +2181,569 @@ if ($resource === 'ai' && $method === 'POST') {
         return trim((string) preg_replace('/\n{3,}/', "\n\n", implode("\n", $lines)));
     };
 
+    $sanitizeErr = static function (string $msg) use ($apiKey): string {
+        if ($apiKey !== '') {
+            $msg = str_replace($apiKey, '[REDACTED]', $msg);
+        }
+        return trim($msg);
+    };
+
+    $isPublicHttpUrl = static function (string $url): bool {
+        $parts = parse_url($url);
+        if (!is_array($parts)) {
+            return false;
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return false;
+        }
+        if (in_array($host, ['localhost', '127.0.0.1', '::1', '0.0.0.0'], true) || str_ends_with($host, '.local')) {
+            return false;
+        }
+        $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
+        if (filter_var($ip, FILTER_VALIDATE_IP)) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    $fetchPublicUrl = static function (string $url, int $timeout = 12) use ($isPublicHttpUrl): array {
+        if (!$isPublicHttpUrl($url)) {
+            return ['ok' => false, 'body' => '', 'httpCode' => 0];
+        }
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 4,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; FortNewsBot/1.0; +https://fortnews.com.br)',
+            CURLOPT_HTTPHEADER => [
+                'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language: pt-BR,pt;q=0.9,en;q=0.7',
+            ],
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($resp === false || $code < 200 || $code >= 400) {
+            return ['ok' => false, 'body' => '', 'httpCode' => $code];
+        }
+        return ['ok' => true, 'body' => (string) $resp, 'httpCode' => $code];
+    };
+
+    $extractHtmlArticle = static function (string $html, string $url): ?array {
+        $title = '';
+        if (preg_match('/<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title["\']/i', $html, $m)
+            || preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $m)) {
+            $title = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        }
+
+        $description = '';
+        if (preg_match('/<meta[^>]+(?:property|name)=["\'](?:og:description|description)["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|description)["\']/i', $html, $m)) {
+            $description = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        }
+
+        $imageUrl = '';
+        if (preg_match('/<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m)
+            || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']/i', $html, $m)) {
+            $candImg = trim(html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if (preg_match('/^https?:\/\//i', $candImg)) {
+                $imageUrl = $candImg;
+            }
+        }
+
+        $noScripts = (string) preg_replace('/<(script|style|noscript|svg|nav|header|footer|aside)[^>]*>.*?<\/\1>/is', ' ', $html);
+        $paragraphs = [];
+        if (preg_match_all('/<p[^>]*>(.*?)<\/p>/is', $noScripts, $pm)) {
+            foreach ($pm[1] as $rawP) {
+                $cleanP = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($rawP), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+                if (mb_strlen($cleanP, 'UTF-8') >= 55 && count($paragraphs) < 8) {
+                    $paragraphs[] = $cleanP;
+                }
+            }
+        }
+        $bodyText = implode("\n\n", $paragraphs);
+        if ($bodyText === '' && $description !== '') {
+            $bodyText = $description;
+        }
+        if ($title === '' && $bodyText === '') {
+            return null;
+        }
+
+        $host = (string) (parse_url($url, PHP_URL_HOST) ?: 'Portal de Referência');
+        return [
+            'title' => $title !== '' ? $title : "Reportagem de {$host}",
+            'summary' => $description !== '' ? $description : mb_substr($bodyText, 0, 220, 'UTF-8'),
+            'body' => mb_substr($bodyText !== '' ? $bodyText : $title, 0, 4200, 'UTF-8'),
+            'imageUrl' => $imageUrl,
+            'sourceTitle' => $host,
+            'sourceUri' => $url,
+        ];
+    };
+
+    $extractJsonFlexible = static function (string $text): mixed {
+        $trimmed = trim($text);
+        if (preg_match('/```(?:json)?\s*([\s\S]*?)```/i', $trimmed, $m)) {
+            $trimmed = trim($m[1]);
+        }
+        $decoded = json_decode($trimmed, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+        $arrStart = strpos($trimmed, '[');
+        $arrEnd = strrpos($trimmed, ']');
+        if ($arrStart !== false && $arrEnd !== false && $arrEnd > $arrStart) {
+            $slice = json_decode(substr($trimmed, $arrStart, $arrEnd - $arrStart + 1), true);
+            if (is_array($slice)) {
+                return $slice;
+            }
+        }
+        $objStart = strpos($trimmed, '{');
+        $objEnd = strrpos($trimmed, '}');
+        if ($objStart !== false && $objEnd !== false && $objEnd > $objStart) {
+            $slice = json_decode(substr($trimmed, $objStart, $objEnd - $objStart + 1), true);
+            if (is_array($slice)) {
+                return $slice;
+            }
+        }
+        return null;
+    };
+
+    $fetchGoogleNewsRssPhp = static function (string $query, int $limit) use ($fetchPublicUrl): array {
+        $rssUrl = 'https://news.google.com/rss/search?q=' . rawurlencode($query) . '&hl=pt-BR&gl=BR&ceid=BR:pt-419';
+        $res = $fetchPublicUrl($rssUrl, 12);
+        if (!$res['ok'] || $res['body'] === '') {
+            return [];
+        }
+        $prevErr = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($res['body']);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+        if (!$xml || !isset($xml->channel->item)) {
+            return [];
+        }
+        $items = [];
+        foreach ($xml->channel->item as $item) {
+            $rawTitle = trim((string) $item->title);
+            $sourceName = trim((string) ($item->source ?? 'Google Notícias'));
+            $cleanTitle = trim((string) preg_replace('/\s*-\s*[^-]+$/u', '', $rawTitle));
+            if ($cleanTitle === '') {
+                $cleanTitle = $rawTitle;
+            }
+            $link = trim((string) $item->link);
+            $desc = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) $item->description), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+            $pubDate = trim((string) $item->pubDate);
+            if ($cleanTitle === '') {
+                continue;
+            }
+            $items[] = [
+                'title' => $cleanTitle,
+                'link' => $link,
+                'sourceName' => $sourceName !== '' ? $sourceName : 'Google Notícias',
+                'description' => $desc,
+                'pubDate' => $pubDate,
+            ];
+            if (count($items) >= $limit) {
+                break;
+            }
+        }
+        return $items;
+    };
+
+    $callGeminiEndpoint = static function (string $endpoint, array $payload) use ($apiKey, $sanitizeErr): array {
+        @set_time_limit(90);
+
+        $encodedPayload = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encodedPayload === false) {
+            return [
+                'ok' => false,
+                'statusOut' => 400,
+                'upstreamStatus' => 0,
+                'error' => 'Não foi possível serializar o payload enviado para a IA.',
+                'details' => 'json_encode falhou',
+                'curlErrno' => 0,
+                'providerStatus' => null,
+            ];
+        }
+
+        $ch = curl_init($endpoint);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_TIMEOUT => 75,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'x-goog-api-key: ' . $apiKey,
+            ],
+            CURLOPT_POSTFIELDS => $encodedPayload,
+        ]);
+
+        $rawResponse = curl_exec($ch);
+        $curlErrno = curl_errno($ch);
+        $curlError = trim((string) curl_error($ch));
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($rawResponse === false || $httpCode < 200 || $httpCode >= 300) {
+            if ($rawResponse === false) {
+                $realCurlErr = $sanitizeErr($curlError !== '' ? $curlError : 'Erro desconhecido de conexão cURL.');
+                $statusOut = $curlErrno === 28 ? 504 : 502;
+                return [
+                    'ok' => false,
+                    'statusOut' => $statusOut,
+                    'upstreamStatus' => $httpCode,
+                    'error' => "Falha ao consultar o provedor de IA (cURL #{$curlErrno}): {$realCurlErr}",
+                    'details' => $realCurlErr,
+                    'curlErrno' => $curlErrno,
+                    'providerStatus' => null,
+                ];
+            }
+
+            $googleErr = json_decode((string) $rawResponse, true);
+            $hasGoogleErrObj = is_array($googleErr) && isset($googleErr['error']) && is_array($googleErr['error']);
+            $providerMessage = $sanitizeErr(
+                $hasGoogleErrObj && is_string($googleErr['error']['message'] ?? null)
+                    ? $googleErr['error']['message']
+                    : ''
+            );
+            $providerStatus = $sanitizeErr(
+                $hasGoogleErrObj && is_string($googleErr['error']['status'] ?? null)
+                    ? $googleErr['error']['status']
+                    : ''
+            );
+
+            if ($providerMessage === '') {
+                $rawSnippet = $sanitizeErr(substr(trim((string) $rawResponse), 0, 300));
+                $providerMessage = $rawSnippet !== '' ? $rawSnippet : "Resposta HTTP {$httpCode} sem detalhes.";
+            }
+
+            $statusOut = in_array($httpCode, [400, 401, 402, 403, 404, 429], true) ? $httpCode : 502;
+            return [
+                'ok' => false,
+                'statusOut' => $statusOut,
+                'upstreamStatus' => $httpCode,
+                'error' => "Erro do provedor de IA (HTTP {$httpCode}): {$providerMessage}",
+                'details' => $providerMessage,
+                'curlErrno' => 0,
+                'providerStatus' => $providerStatus !== '' ? $providerStatus : null,
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'decoded' => json_decode((string) $rawResponse, true),
+            'httpCode' => $httpCode,
+        ];
+    };
+
+    $validSeals = [
+        'Break News', 'Urgente', 'Cidades', 'Política', 'Cotidiano', 'Religião',
+        'Curiosidades', 'Tempo', 'Esporte', 'Entretenimento', 'Lazer', 'Fofoca',
+        'Horóscopo', 'Humor', 'Economia', 'Negócios', 'Segurança', 'Saúde',
+        'Educação', 'Geral',
+    ];
+    $validCities = [
+        'Franco da Rocha', 'Caieiras', 'Francisco Morato', 'Cajamar', 'Mairiporã',
+        'Regional CIMBAJU', 'São Paulo (Capital & RMSP)', 'Brasil', 'Mundo', 'Outras Cidades',
+    ];
+
+    if ($action === 'scan-news') {
+        $region = trim((string) ($body['territory'] ?? $body['region'] ?? 'Regional CIMBAJU'));
+        $topics = trim((string) ($body['topics'] ?? $body['topic'] ?? 'infraestrutura, mobilidade, saúde, segurança, economia'));
+        $sourceHint = trim((string) ($body['sourceHint'] ?? ''));
+        $count = max(1, min(4, (int) ($body['count'] ?? 2)));
+
+        $fetchedReference = null;
+        if ($sourceHint !== '' && preg_match('/^https?:\/\//i', $sourceHint)) {
+            $pageRes = $fetchPublicUrl($sourceHint, 12);
+            if ($pageRes['ok'] && $pageRes['body'] !== '') {
+                $fetchedReference = $extractHtmlArticle($pageRes['body'], $sourceHint);
+            }
+        }
+
+        $runLiveFallback = static function (string $aiErrorMsg, int $upstreamStatus) use (
+            $region,
+            $topics,
+            $sourceHint,
+            $count,
+            $fetchedReference,
+            $fetchGoogleNewsRssPhp,
+            $validCities
+        ): ?array {
+            $articles = [];
+            $sources = [];
+            $resolvedCity = in_array($region, $validCities, true) ? $region : 'Regional CIMBAJU';
+
+            if (is_array($fetchedReference)) {
+                $src = ['title' => $fetchedReference['sourceTitle'], 'uri' => $fetchedReference['sourceUri']];
+                $sources[] = $src;
+                $articles[] = [
+                    'title' => $fetchedReference['title'],
+                    'summary' => $fetchedReference['summary'],
+                    'body' => $fetchedReference['body'],
+                    'suggestedSeal' => 'Cidades',
+                    'city' => $resolvedCity,
+                    'imageUrl' => $fetchedReference['imageUrl'],
+                    'sources' => [$src],
+                    'socialCreative' => [
+                        'headlineOverlay' => mb_substr($fetchedReference['title'], 0, 64, 'UTF-8'),
+                        'instagramCaption' => $fetchedReference['title'] . "\n\n" . $fetchedReference['summary'] . "\n\nAcompanhe a cobertura completa no Portal Jornal FortNews.",
+                        'storyCta' => 'Leia a matéria completa em jornalfortnews.com.br',
+                        'hashtags' => '#JornalFortNews #GrupoFortMidia #CIMBAJU #Noticias',
+                        'visualDirection' => 'Card editorial FortNews com foto principal em destaque e selo regional.',
+                    ],
+                ];
+            }
+
+            $remaining = max(0, $count - count($articles));
+            if ($remaining > 0) {
+                $geoTerms = $region === 'Regional CIMBAJU'
+                    ? '"Franco da Rocha" OR Caieiras OR "Francisco Morato" OR Cajamar OR Mairiporã'
+                    : "\"{$region}\"";
+                $topicParts = array_slice(array_values(array_filter(array_map('trim', preg_split('/[,;]+/', $topics) ?: []))), 0, 3);
+                $hintQuery = ($sourceHint !== '' && !preg_match('/^https?:\/\//i', $sourceHint)) ? $sourceHint : '';
+                $primaryQuery = trim($geoTerms . (count($topicParts) > 0 ? ' (' . implode(' OR ', $topicParts) . ')' : '') . ($hintQuery !== '' ? ' ' . $hintQuery : ''));
+
+                $rssItems = $fetchGoogleNewsRssPhp($primaryQuery, $remaining);
+                if (count($rssItems) === 0) {
+                    $rssItems = $fetchGoogleNewsRssPhp("{$region} notícias", $remaining);
+                }
+                if (count($rssItems) === 0) {
+                    $rssItems = $fetchGoogleNewsRssPhp('Franco da Rocha Caieiras Cajamar notícias', $remaining);
+                }
+
+                foreach ($rssItems as $item) {
+                    $src = ['title' => $item['sourceName'], 'uri' => $item['link']];
+                    $sources[] = $src;
+                    $summary = $item['description'] !== '' ? $item['description'] : "Atualização publicada por {$item['sourceName']} sobre {$region}.";
+                    $articles[] = [
+                        'title' => $item['title'],
+                        'summary' => mb_substr($summary, 0, 220, 'UTF-8'),
+                        'body' => $summary . "\n\nFonte original verificada ao vivo: {$item['sourceName']}. Revise e complemente os dados locais antes de publicar no Portal Jornal FortNews.",
+                        'suggestedSeal' => 'Cidades',
+                        'city' => $resolvedCity,
+                        'sources' => [$src],
+                        'socialCreative' => [
+                            'headlineOverlay' => mb_substr($item['title'], 0, 64, 'UTF-8'),
+                            'instagramCaption' => $item['title'] . "\n\n" . $summary . "\n\nAcompanhe no Portal Jornal FortNews.",
+                            'storyCta' => 'Leia em jornalfortnews.com.br',
+                            'hashtags' => '#JornalFortNews #GrupoFortMidia #CIMBAJU #Noticias',
+                            'visualDirection' => 'Card editorial FortNews com manchete em caixa alta e selo da editoria.',
+                        ],
+                    ];
+                }
+            }
+
+            if (count($articles) === 0) {
+                return null;
+            }
+
+            return [
+                'articles' => $articles,
+                'sources' => array_slice($sources, 0, 6),
+                'scannedAt' => date('d/m/Y H:i'),
+                'engine' => 'google-news-live',
+                'notice' => 'Extração realizada ao vivo via portal/Google Notícias porque o Gemini retornou erro.',
+                'aiError' => $aiErrorMsg,
+                'upstreamStatus' => $upstreamStatus,
+            ];
+        };
+
+        if ($apiKey === '') {
+            $missingKeyErr = 'GEMINI_API_KEY não configurada no servidor PHP (api/config.php).';
+            $fallback = $runLiveFallback($missingKeyErr, 0);
+            if ($fallback !== null) {
+                jsonResponse(200, $fallback);
+            }
+            jsonResponse(503, ['error' => $missingKeyErr, 'upstreamStatus' => 0]);
+        }
+
+        $refContext = '';
+        if (is_array($fetchedReference)) {
+            $refContext = "\n\nCONTEÚDO REAL EXTRAÍDO DO LINK DE REFERÊNCIA ({$fetchedReference['sourceUri']}):\n"
+                . "Título original: {$fetchedReference['title']}\n"
+                . "Resumo: {$fetchedReference['summary']}\n"
+                . "Texto: {$fetchedReference['body']}\n"
+                . "Reescreva em linguagem jornalística original e clara para o Portal Jornal FortNews (sem copiar literalmente) mantendo fidelidade aos fatos.";
+        } elseif ($sourceHint !== '') {
+            $refContext = "\n- Foco/Fonte/Referência adicional solicitada pelo editor: \"{$sourceHint}\"";
+        }
+
+        $prompt = "Você é editor-chefe do Jornal FortNews (CIMBAJU). Pesquise notícias atuais sobre \"{$region}\" e temas \"{$topics}\".{$refContext}\n\n"
+            . "Retorne EXCLUSIVAMENTE um JSON Array válido com {$count} objetos contendo: title, summary, body (3 a 4 parágrafos separados por \\n\\n), "
+            . "suggestedSeal (escolha exatamente um entre: " . implode(', ', $validSeals) . "), "
+            . "city (escolha exatamente um entre: " . implode(', ', $validCities) . ") e "
+            . "socialCreative (headlineOverlay, instagramCaption, storyCta, hashtags, visualDirection). Sem emojis nas legendas.";
+
+        $attempts = [
+            [
+                'endpoint' => 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+                'payload' => [
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                    'tools' => [['google_search' => new stdClass()]],
+                ],
+            ],
+        ];
+        if (is_array($fetchedReference)) {
+            $attempts[] = [
+                'endpoint' => 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+                'payload' => [
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                    'generationConfig' => ['responseMimeType' => 'application/json'],
+                ],
+            ];
+        }
+
+        $lastErr = null;
+        $geminiResult = null;
+        foreach ($attempts as $attempt) {
+            $res = $callGeminiEndpoint($attempt['endpoint'], $attempt['payload']);
+            if ($res['ok']) {
+                $geminiResult = $res;
+                break;
+            }
+            $lastErr = $res;
+            // Se erro de chave/permissão/cota, não adianta repetir o mesmo endpoint
+            if (in_array((int) ($res['upstreamStatus'] ?? 0), [401, 402, 403, 429], true)) {
+                break;
+            }
+        }
+
+        if ($geminiResult === null) {
+            $errMsg = (string) ($lastErr['error'] ?? 'Falha ao consultar o provedor de IA.');
+            $upStatus = (int) ($lastErr['upstreamStatus'] ?? 0);
+            $fallback = $runLiveFallback($errMsg, $upStatus);
+            if ($fallback !== null) {
+                jsonResponse(200, $fallback);
+            }
+            jsonResponse((int) ($lastErr['statusOut'] ?? 502), [
+                'error' => $errMsg,
+                'details' => (string) ($lastErr['details'] ?? $errMsg),
+                'upstreamStatus' => $upStatus,
+                'providerStatus' => $lastErr['providerStatus'] ?? null,
+                'curlErrno' => (int) ($lastErr['curlErrno'] ?? 0),
+            ]);
+        }
+
+        $decoded = is_array($geminiResult['decoded'] ?? null) ? $geminiResult['decoded'] : [];
+        $parts = $decoded['candidates'][0]['content']['parts'] ?? [];
+        $textOut = '';
+        foreach ($parts as $part) {
+            if (isset($part['text'])) {
+                $textOut .= (string) $part['text'];
+            }
+        }
+
+        $groundingChunks = $decoded['candidates'][0]['groundingMetadata']['groundingChunks'] ?? [];
+        $sources = [];
+        if (is_array($fetchedReference)) {
+            $sources[] = ['title' => $fetchedReference['sourceTitle'], 'uri' => $fetchedReference['sourceUri']];
+        }
+        if (is_array($groundingChunks)) {
+            foreach ($groundingChunks as $chunk) {
+                $uri = trim((string) ($chunk['web']['uri'] ?? ''));
+                if ($uri !== '') {
+                    $sources[] = [
+                        'title' => trim((string) ($chunk['web']['title'] ?? 'Fonte verificada na web')),
+                        'uri' => $uri,
+                    ];
+                }
+                if (count($sources) >= 6) {
+                    break;
+                }
+            }
+        }
+
+        $parsedJson = $extractJsonFlexible($textOut);
+        $rawArticles = is_array($parsedJson)
+            ? (isset($parsedJson['articles']) && is_array($parsedJson['articles']) ? $parsedJson['articles'] : $parsedJson)
+            : [];
+        if (is_array($rawArticles) && isset($rawArticles['title'])) {
+            $rawArticles = [$rawArticles];
+        }
+
+        $resolvedFallbackCity = in_array($region, $validCities, true) ? $region : 'Regional CIMBAJU';
+        $normalizedArticles = [];
+        if (is_array($rawArticles)) {
+            foreach ($rawArticles as $idx => $art) {
+                if (!is_array($art)) {
+                    continue;
+                }
+                $artTitle = trim((string) ($art['title'] ?? ''));
+                if ($artTitle === '') {
+                    continue;
+                }
+                $artSummary = trim((string) ($art['summary'] ?? $artTitle));
+                $artBody = trim((string) ($art['body'] ?? $artSummary));
+                $artSeal = (string) ($art['suggestedSeal'] ?? 'Cidades');
+                if (!in_array($artSeal, $validSeals, true)) {
+                    $artSeal = 'Cidades';
+                }
+                $artCity = (string) ($art['city'] ?? $resolvedFallbackCity);
+                if (!in_array($artCity, $validCities, true)) {
+                    $artCity = $resolvedFallbackCity;
+                }
+                $sc = is_array($art['socialCreative'] ?? null) ? $art['socialCreative'] : [];
+                $itemOut = [
+                    'title' => $artTitle,
+                    'summary' => $artSummary,
+                    'body' => $artBody,
+                    'suggestedSeal' => $artSeal,
+                    'city' => $artCity,
+                    'sources' => $sources,
+                    'socialCreative' => [
+                        'headlineOverlay' => trim((string) ($sc['headlineOverlay'] ?? mb_substr($artTitle, 0, 64, 'UTF-8'))),
+                        'instagramCaption' => $stripEmojisPhp((string) ($sc['instagramCaption'] ?? "{$artTitle}\n\n{$artSummary}\n\nAcompanhe no Portal Jornal FortNews.")),
+                        'storyCta' => trim((string) ($sc['storyCta'] ?? 'Leia em jornalfortnews.com.br')),
+                        'hashtags' => $stripEmojisPhp((string) ($sc['hashtags'] ?? '#JornalFortNews #GrupoFortMidia #CIMBAJU #Noticias')),
+                        'visualDirection' => trim((string) ($sc['visualDirection'] ?? 'Card editorial FortNews com foto em destaque.')),
+                    ],
+                ];
+                if ($idx === 0 && is_array($fetchedReference) && $fetchedReference['imageUrl'] !== '') {
+                    $itemOut['imageUrl'] = $fetchedReference['imageUrl'];
+                }
+                $normalizedArticles[] = $itemOut;
+            }
+        }
+
+        if (count($normalizedArticles) === 0) {
+            $fallback = $runLiveFallback('A IA retornou texto fora do formato JSON esperado.', 200);
+            if ($fallback !== null) {
+                jsonResponse(200, $fallback);
+            }
+            jsonResponse(502, [
+                'error' => 'Não foi possível estruturar os rascunhos retornados pela IA. Tente novamente.',
+                'upstreamStatus' => 200,
+            ]);
+        }
+
+        jsonResponse(200, [
+            'articles' => $normalizedArticles,
+            'sources' => $sources,
+            'scannedAt' => date('d/m/Y H:i'),
+        ]);
+    }
+
+    if ($apiKey === '') {
+        jsonResponse(503, [
+            'error' => 'GEMINI_API_KEY não configurada no servidor PHP (api/config.php / variável de ambiente).',
+            'upstreamStatus' => 0,
+        ]);
+    }
+
     if ($action === 'generate-ticker') {
         $region = trim((string) ($body['region'] ?? $body['territory'] ?? 'Regional CIMBAJU, São Paulo e Brasil'));
         $prompt = "Você é editor de plantão do Portal Jornal FortNews. Gere 6 legendas curtas (máx 98 caracteres cada) com tag em maiúsculo (ex: CIMBAJU:, URGENTE:, ECONOMIA:) para a barra circulante sobre \"{$region}\". Retorne exclusivamente um JSON Array de strings.";
-        $geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-        $payload = [
-            'contents' => [['parts' => [['text' => $prompt]]]],
-            'tools' => [['google_search' => new stdClass()]],
-        ];
-    } elseif ($action === 'scan-news') {
-        $region = trim((string) ($body['territory'] ?? $body['region'] ?? 'Regional CIMBAJU'));
-        $topics = trim((string) ($body['topics'] ?? $body['topic'] ?? 'infraestrutura, mobilidade, saúde, segurança, economia'));
-        $count = max(1, min(4, (int) ($body['count'] ?? 2)));
-        $prompt = "Você é editor-chefe do Jornal FortNews (CIMBAJU). Pesquise notícias atuais sobre \"{$region}\" e temas \"{$topics}\". Retorne exclusivamente um JSON Array com {$count} objetos contendo: title, summary, body, suggestedSeal (escolha exatamente um entre: Break News, Urgente, Cidades, Política, Cotidiano, Religião, Curiosidades, Tempo, Esporte, Entretenimento, Lazer, Fofoca, Horóscopo, Humor, Economia, Negócios, Segurança, Saúde, Educação, Geral), city e socialCreative (headlineOverlay, instagramCaption, storyCta, hashtags, visualDirection). Sem emojis nas legendas.";
         $geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
         $payload = [
             'contents' => [['parts' => [['text' => $prompt]]]],
@@ -2240,6 +2789,34 @@ if ($resource === 'ai' && $method === 'POST') {
                 'responseMimeType' => 'application/json',
             ],
         ];
+    } elseif ($action === 'transcribe-audio') {
+        $audioBase64 = trim((string) ($body['audioBase64'] ?? ''));
+        $mimeType = trim((string) ($body['mimeType'] ?? 'audio/webm'));
+        $formatAsArticle = !empty($body['formatAsArticle']);
+        $city = trim((string) ($body['city'] ?? 'Franco da Rocha'));
+
+        if ($audioBase64 === '') {
+            jsonResponse(400, ['error' => 'Nenhum áudio foi enviado para transcrição.']);
+        }
+        $cleanBase64 = (string) preg_replace('/^data:[^;]+;base64,/i', '', $audioBase64);
+        $cleanMime = explode(';', $mimeType)[0] ?: 'audio/webm';
+
+        $prompt = $formatAsArticle
+            ? "Transcreva fielmente este áudio em Português do Brasil e estruture também como matéria jornalística para o Portal Jornal FortNews ({$city}). Retorne EXCLUSIVAMENTE JSON válido com as chaves: transcript (string), title (string em MAIÚSCULAS), summary (string), body (string com parágrafos separados por \\n\\n) e suggestedSeal (escolha um entre: " . implode(', ', $validSeals) . ")."
+            : 'Transcreva fielmente o conteúdo falado neste áudio em Português do Brasil, com pontuação e ortografia corretas. Retorne EXCLUSIVAMENTE JSON válido no formato {"transcript": "..."}.';
+
+        $geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+        $payload = [
+            'contents' => [[
+                'parts' => [
+                    ['inlineData' => ['mimeType' => $cleanMime, 'data' => $cleanBase64]],
+                    ['text' => $prompt],
+                ],
+            ]],
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+            ],
+        ];
     } else {
         $customPrompt = trim((string) ($body['prompt'] ?? 'Estúdio moderno de podcast jornalístico com iluminação laranja e dourada, sem textos'));
         $geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent';
@@ -2248,74 +2825,18 @@ if ($resource === 'ai' && $method === 'POST') {
         ];
     }
 
-    @set_time_limit(90);
-
-    $ch = curl_init($geminiEndpoint);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 15,
-        CURLOPT_TIMEOUT => 75,
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            'x-goog-api-key: ' . $apiKey,
-        ],
-        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
-    ]);
-
-    $rawResponse = curl_exec($ch);
-    $curlErrno = curl_errno($ch);
-    $curlError = trim((string) curl_error($ch));
-    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-
-    if ($rawResponse === false || $httpCode < 200 || $httpCode >= 300) {
-        $sanitizeErr = static function (string $msg) use ($apiKey): string {
-            if ($apiKey !== '') {
-                $msg = str_replace($apiKey, '[REDACTED]', $msg);
-            }
-            return trim($msg);
-        };
-
-        if ($rawResponse === false) {
-            $realCurlErr = $sanitizeErr($curlError !== '' ? $curlError : 'Erro desconhecido de conexão cURL.');
-            $statusOut = $curlErrno === 28 ? 504 : 502;
-            jsonResponse($statusOut, [
-                'error' => "Falha ao consultar o provedor de IA (cURL #{$curlErrno}): {$realCurlErr}",
-                'details' => $realCurlErr,
-                'upstreamStatus' => $httpCode,
-                'curlErrno' => $curlErrno,
-            ]);
-        }
-
-        $googleErr = json_decode((string) $rawResponse, true);
-        $hasGoogleErrObj = is_array($googleErr) && isset($googleErr['error']) && is_array($googleErr['error']);
-        $providerMessage = $sanitizeErr(
-            $hasGoogleErrObj && is_string($googleErr['error']['message'] ?? null)
-                ? $googleErr['error']['message']
-                : ''
-        );
-        $providerStatus = $sanitizeErr(
-            $hasGoogleErrObj && is_string($googleErr['error']['status'] ?? null)
-                ? $googleErr['error']['status']
-                : ''
-        );
-
-        if ($providerMessage === '') {
-            $rawSnippet = $sanitizeErr(substr(trim((string) $rawResponse), 0, 300));
-            $providerMessage = $rawSnippet !== '' ? $rawSnippet : "Resposta HTTP {$httpCode} sem detalhes.";
-        }
-
-        $statusOut = in_array($httpCode, [400, 401, 402, 403, 404, 429], true) ? $httpCode : 502;
-        jsonResponse($statusOut, [
-            'error' => "Erro do provedor de IA (HTTP {$httpCode}): {$providerMessage}",
-            'details' => $providerMessage,
-            'upstreamStatus' => $httpCode,
-            'providerStatus' => $providerStatus !== '' ? $providerStatus : null,
+    $geminiResult = $callGeminiEndpoint($geminiEndpoint, $payload);
+    if (!$geminiResult['ok']) {
+        jsonResponse((int) ($geminiResult['statusOut'] ?? 502), [
+            'error' => (string) ($geminiResult['error'] ?? 'Falha ao consultar o provedor de IA.'),
+            'details' => (string) ($geminiResult['details'] ?? ''),
+            'upstreamStatus' => (int) ($geminiResult['upstreamStatus'] ?? 0),
+            'providerStatus' => $geminiResult['providerStatus'] ?? null,
+            'curlErrno' => (int) ($geminiResult['curlErrno'] ?? 0),
         ]);
     }
 
-    $decoded = json_decode($rawResponse, true);
+    $decoded = is_array($geminiResult['decoded'] ?? null) ? $geminiResult['decoded'] : [];
     $parts = $decoded['candidates'][0]['content']['parts'] ?? [];
     $textOut = '';
     $imageDataUrl = '';
@@ -2336,8 +2857,33 @@ if ($resource === 'ai' && $method === 'POST') {
         jsonResponse(200, ['imageUrl' => $imageDataUrl, 'generatedAt' => date('d/m/Y H:i')]);
     }
 
-    $cleaned = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($textOut)) ?: '[]';
-    $parsedJson = json_decode($cleaned, true);
+    $parsedJson = $extractJsonFlexible($textOut);
+
+    if ($action === 'transcribe-audio') {
+        $transcript = is_array($parsedJson)
+            ? trim((string) ($parsedJson['transcript'] ?? ''))
+            : trim($textOut);
+        if ($transcript === '') {
+            jsonResponse(502, ['error' => 'Não foi possível transcrever fala inteligível no áudio enviado.']);
+        }
+        $out = [
+            'transcript' => $transcript,
+            'transcribedAt' => date('d/m/Y H:i'),
+        ];
+        if (!empty($body['formatAsArticle']) && is_array($parsedJson)) {
+            $seal = (string) ($parsedJson['suggestedSeal'] ?? 'Cidades');
+            if (!in_array($seal, $validSeals, true)) {
+                $seal = 'Cidades';
+            }
+            $out['article'] = [
+                'title' => trim((string) ($parsedJson['title'] ?? '')),
+                'summary' => trim((string) ($parsedJson['summary'] ?? '')),
+                'body' => trim((string) ($parsedJson['body'] ?? $transcript)),
+                'suggestedSeal' => $seal,
+            ];
+        }
+        jsonResponse(200, $out);
+    }
 
     if ($action === 'generate-social-caption') {
         if (!is_array($parsedJson)) {
@@ -2375,16 +2921,9 @@ if ($resource === 'ai' && $method === 'POST') {
         ]);
     }
 
-    if ($action === 'generate-ticker') {
-        jsonResponse(200, [
-            'items' => is_array($parsedJson) ? array_values($parsedJson) : [],
-            'generatedAt' => date('d/m/Y H:i'),
-        ]);
-    }
-
     jsonResponse(200, [
-        'articles' => is_array($parsedJson) ? array_values($parsedJson) : [],
-        'scannedAt' => date('d/m/Y H:i'),
+        'items' => is_array($parsedJson) ? array_values($parsedJson) : [],
+        'generatedAt' => date('d/m/Y H:i'),
     ]);
 }
 
