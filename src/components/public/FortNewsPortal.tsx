@@ -510,7 +510,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             <button
               type="button"
               onClick={() => setActiveArticleId(breakingArticle.id)}
-              className="min-w-0 flex-1 truncate text-left font-medium text-zinc-900 hover:text-[#fa6607] hover:underline cursor-pointer"
+              className="min-w-0 flex-1 truncate text-left font-medium uppercase text-zinc-900 hover:text-[#fa6607] hover:underline cursor-pointer"
             >
               {breakingArticle.title}
             </button>
@@ -581,7 +581,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                 <span className="font-medium text-zinc-700">{readingArticle.city}</span>
               </div>
 
-              <h1 className="mt-2 font-display text-2xl sm:text-4xl font-extrabold leading-tight text-zinc-950 break-words [text-wrap:balance]">
+              <h1 className="mt-2 font-display text-2xl sm:text-4xl font-extrabold uppercase leading-tight text-zinc-950 break-words [text-wrap:balance]">
                 {readingArticle.title}
               </h1>
 
@@ -716,7 +716,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                         <span className="font-display text-xl font-extrabold text-[#fa6607] tabular-nums leading-none">
                           {idx + 1}
                         </span>
-                        <span className="text-xs font-semibold leading-snug text-zinc-800 group-hover:text-[#fa6607]">
+                        <span className="text-xs font-semibold uppercase leading-snug text-zinc-800 group-hover:text-[#fa6607]">
                           {item.title}
                         </span>
                       </button>
@@ -810,7 +810,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                             <span className="text-zinc-300">·</span>
                             <span className="text-zinc-600">{leadStory.city}</span>
                           </div>
-                          <h1 className="mt-2 font-display text-xl sm:text-3xl font-extrabold leading-tight text-zinc-950 group-hover:text-[#fa6607] break-words">
+                          <h1 className="mt-2 font-display text-xl sm:text-3xl font-extrabold uppercase leading-tight text-zinc-950 group-hover:text-[#fa6607] break-words">
                             {leadStory.title}
                           </h1>
                           <p className="mt-3 text-sm leading-relaxed text-zinc-600 break-words">
@@ -870,7 +870,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                               <span className="text-zinc-300">·</span>
                               <span className="text-zinc-500 truncate">{story.city}</span>
                             </div>
-                            <h2 className="mt-1 font-display text-sm sm:text-base font-bold leading-snug text-zinc-900 group-hover:text-[#fa6607] line-clamp-2">
+                            <h2 className="mt-1 font-display text-sm sm:text-base font-bold uppercase leading-snug text-zinc-900 group-hover:text-[#fa6607] line-clamp-2">
                               {story.title}
                             </h2>
                           </div>
@@ -962,7 +962,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                               <span className="text-zinc-600">·</span>
                               <span className="text-zinc-400">{activeTvVideo.meta}</span>
                             </div>
-                            <h3 className="mt-1 font-display text-base sm:text-xl font-bold text-white leading-snug">
+                            <h3 className="mt-1 font-display text-base sm:text-xl font-bold uppercase text-white leading-snug">
                               {activeTvVideo.title}
                             </h3>
                             {activeTvVideo.description && (
@@ -1018,7 +1018,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                                 <div className="text-[10px] font-semibold text-[#fa6607] truncate">
                                   {vid.badge}
                                 </div>
-                                <div className="mt-0.5 text-xs font-semibold text-white line-clamp-2 leading-snug">
+                                <div className="mt-0.5 text-xs font-semibold uppercase text-white line-clamp-2 leading-snug">
                                   {vid.title}
                                 </div>
                                 <div className="mt-1 text-[10px] text-zinc-400 truncate">
@@ -1101,7 +1101,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                                       <span className="text-zinc-300">·</span>
                                       <span className="text-zinc-600">{art.city}</span>
                                     </div>
-                                    <h3 className="mt-1 font-display text-base sm:text-lg font-bold leading-snug text-zinc-950 group-hover:text-[#fa6607]">
+                                    <h3 className="mt-1 font-display text-base sm:text-lg font-bold uppercase leading-snug text-zinc-950 group-hover:text-[#fa6607]">
                                       {art.title}
                                     </h3>
                                     <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 line-clamp-2">
@@ -1155,7 +1155,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                                 <div className="text-[10px] font-semibold text-zinc-500">
                                   {item.seal} · {item.city}
                                 </div>
-                                <div className="text-xs font-semibold leading-snug text-zinc-900 group-hover:text-[#fa6607]">
+                                <div className="text-xs font-semibold uppercase leading-snug text-zinc-900 group-hover:text-[#fa6607]">
                                   {item.title}
                                 </div>
                               </div>

@@ -15,6 +15,7 @@ import {
 import {
   getNextPautaInternalCode,
   hydratePautasWithInternalCodes,
+  normalizeHeadlineUppercase,
 } from '../utils/pautaCode';
 import {
   ALL_ADMIN_TABS,
@@ -1572,6 +1573,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const prevPautas = stateRef.current.pautas;
     const created: EditorialPauta = {
       ...pauta,
+      title: normalizeHeadlineUppercase(pauta.title.trim()),
       id: `pau-${Date.now()}-${Math.floor(Math.random() * 100)}`,
       internalCode: pauta.internalCode || getNextPautaInternalCode(prevPautas),
     };
@@ -1609,11 +1611,15 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const updatePautaContent = (id: string, patch: Partial<EditorialPauta>) => {
     const prevPautas = stateRef.current.pautas;
+    const normalizedPatch: Partial<EditorialPauta> =
+      patch.title !== undefined
+        ? { ...patch, title: normalizeHeadlineUppercase(patch.title) }
+        : patch;
     setState((prev) => ({
       ...prev,
-      pautas: prev.pautas.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+      pautas: prev.pautas.map((p) => (p.id === id ? { ...p, ...normalizedPatch } : p)),
     }));
-    runApiMutation('editar matéria/pauta', () => newsApi.update(id, patch), {
+    runApiMutation('editar matéria/pauta', () => newsApi.update(id, normalizedPatch), {
       onRollback: () => setState((prev) => ({ ...prev, pautas: prevPautas })),
     });
   };

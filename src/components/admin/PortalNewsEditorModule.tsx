@@ -210,7 +210,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
 
   const loadExistingIntoEditor = (art: EditorialPauta) => {
     setEditingPautaId(art.id);
-    setTitle(art.title);
+    setTitle(art.title.toLocaleUpperCase('pt-BR'));
     setCity(art.city);
     setSeal(art.seal);
     setReporter(art.reporter);
@@ -233,7 +233,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
 
   const loadExtractedDraftIntoEditor = (draft: ExtractedDraft) => {
     setEditingPautaId(null);
-    setTitle(draft.title);
+    setTitle(draft.title.toLocaleUpperCase('pt-BR'));
     setCity(draft.city);
     setSeal(draft.suggestedSeal);
     setReporter('Apuração Web IA · Revisão Editorial');
@@ -625,7 +625,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
               setBody((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk))
             }
             onApplyStructuredArticle={(art) => {
-              if (art.title) setTitle(art.title);
+              if (art.title) setTitle(art.title.toLocaleUpperCase('pt-BR'));
               if (art.summary) setSummary(art.summary);
               if (art.body) setBody(art.body);
               if (art.suggestedSeal && NEWS_SEALS.includes(art.suggestedSeal as NewsSeal)) {
@@ -668,13 +668,15 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] text-zinc-400 mb-1">Título da Manchete *</label>
+            <label className="block text-[11px] text-zinc-400 mb-1">
+              Título da Manchete (MAIÚSCULAS) *
+            </label>
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Manchete jornalística forte e direta..."
-              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-white"
+              onChange={(e) => setTitle(e.target.value.toLocaleUpperCase('pt-BR'))}
+              placeholder="MANCHETE JORNALÍSTICA FORTE E DIRETA..."
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-semibold uppercase text-white"
             />
           </div>
 

@@ -45,7 +45,9 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
   const tickerItems =
     newsPortalSettings.marqueeAiItems && newsPortalSettings.marqueeAiItems.length > 0
       ? newsPortalSettings.marqueeAiItems
-      : publishedNews.slice(0, 5).map((n) => `${n.seal.toUpperCase()}: ${n.title}`);
+      : publishedNews
+          .slice(0, 5)
+          .map((n) => `${n.seal.toLocaleUpperCase('pt-BR')}: ${n.title.toLocaleUpperCase('pt-BR')}`);
 
   const availableSeals = NEWS_SEALS.filter((seal) =>
     publishedNews.some((n) => n.seal === seal)
@@ -326,7 +328,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                       </span>
                     </div>
 
-                    <h3 className="mt-3 font-display text-xl sm:text-2xl font-bold leading-snug text-white [text-wrap:balance] break-words">
+                    <h3 className="mt-3 font-display text-xl sm:text-2xl font-bold uppercase leading-snug text-white [text-wrap:balance] break-words">
                       {leadArticle.title}
                     </h3>
                     <p className="mt-3 text-sm leading-relaxed text-zinc-300 break-words">
@@ -414,7 +416,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                             </span>
                             <span className="text-zinc-400 truncate">{art.city}</span>
                           </div>
-                          <h4 className="mt-1 font-display text-sm sm:text-base font-bold text-white leading-snug line-clamp-2 break-words">
+                          <h4 className="mt-1 font-display text-sm sm:text-base font-bold uppercase text-white leading-snug line-clamp-2 break-words">
                             {art.title}
                           </h4>
                         </div>
@@ -525,7 +527,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                       <span className="text-zinc-600">·</span>
                       <span className="text-zinc-400">{activeShowcaseVideo.meta}</span>
                     </div>
-                    <h4 className="mt-1 font-display text-lg font-bold text-white leading-snug">
+                    <h4 className="mt-1 font-display text-lg font-bold uppercase text-white leading-snug">
                       {activeShowcaseVideo.title}
                     </h4>
                     {activeShowcaseVideo.description && (
@@ -582,7 +584,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                         <div className="text-[10px] font-semibold text-[#FF6600] truncate">
                           {vid.badge}
                         </div>
-                        <div className="mt-0.5 text-xs font-semibold text-white line-clamp-2 leading-snug">
+                        <div className="mt-0.5 text-xs font-semibold uppercase text-white line-clamp-2 leading-snug">
                           {vid.title}
                         </div>
                         <div className="mt-1 text-[10px] text-zinc-400 truncate">
@@ -707,7 +709,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
 
               <h3
                 id="article-reader-title"
-                className="mt-3 font-display text-2xl sm:text-3xl font-bold leading-tight text-white"
+                className="mt-3 font-display text-2xl sm:text-3xl font-bold uppercase leading-tight text-white"
               >
                 {readingArticle.title}
               </h3>

@@ -15,9 +15,14 @@ export function parsePautaCodeNumber(code?: string | null): number {
   return Number.isFinite(num) ? num : 0;
 }
 
+export function normalizeHeadlineUppercase(value?: string | null): string {
+  return String(value ?? '').toLocaleUpperCase('pt-BR');
+}
+
 /**
- * Ensures every article has a persistent, sequential internal control code (e.g. FN-0001).
- * Never displayed on public websites — strictly for internal newsroom & marketing workflows.
+ * Ensures every article has a persistent, sequential internal control code (e.g. FN-0001)
+ * and a standardized uppercase headline across the entire platform.
+ * Internal codes are never displayed on public websites — strictly for internal newsroom & marketing workflows.
  */
 export function hydratePautasWithInternalCodes(pautas: EditorialPauta[]): EditorialPauta[] {
   if (!Array.isArray(pautas) || pautas.length === 0) return [];
@@ -25,7 +30,11 @@ export function hydratePautasWithInternalCodes(pautas: EditorialPauta[]): Editor
   let maxNum = pautas.reduce((max, p) => Math.max(max, parsePautaCodeNumber(p.internalCode)), 0);
 
   // Assign codes from oldest (bottom of array) to newest (top of array) for items missing a code
-  const result = [...pautas];
+  // and normalize every headline to uppercase (pt-BR) for visual consistency across both sites.
+  const result = pautas.map((item) => ({
+    ...item,
+    title: normalizeHeadlineUppercase(item.title),
+  }));
   for (let i = result.length - 1; i >= 0; i--) {
     if (!result[i].internalCode || !result[i].internalCode?.trim()) {
       maxNum += 1;

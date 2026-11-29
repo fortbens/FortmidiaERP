@@ -402,9 +402,9 @@ export const ReportersModule: React.FC = () => {
               type="text"
               required
               value={pautaTitle}
-              onChange={(e) => setPautaTitle(e.target.value)}
-              placeholder="Título / Assunto da pauta *"
-              className="lg:col-span-2 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+              onChange={(e) => setPautaTitle(e.target.value.toLocaleUpperCase('pt-BR'))}
+              placeholder="TÍTULO / MANCHETE DA PAUTA (MAIÚSCULAS) *"
+              className="lg:col-span-2 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-semibold uppercase text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
             />
             <select
               value={pautaReporterId}
