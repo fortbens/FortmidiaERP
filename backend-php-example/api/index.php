@@ -2283,14 +2283,23 @@ if ($resource === 'ai' && $method === 'POST') {
             jsonResponse($statusOut, [
                 'error' => "Falha ao consultar o provedor de IA (cURL #{$curlErrno}): {$realCurlErr}",
                 'details' => $realCurlErr,
+                'upstreamStatus' => $httpCode,
                 'curlErrno' => $curlErrno,
             ]);
         }
 
-        $decodedErr = json_decode((string) $rawResponse, true);
-        $error = is_array($decodedErr['error'] ?? null) ? $decodedErr['error'] : [];
-        $providerMessage = $sanitizeErr((string) ($error['message'] ?? ''));
-        $providerStatus = $sanitizeErr((string) ($error['status'] ?? ''));
+        $googleErr = json_decode((string) $rawResponse, true);
+        $hasGoogleErrObj = is_array($googleErr) && isset($googleErr['error']) && is_array($googleErr['error']);
+        $providerMessage = $sanitizeErr(
+            $hasGoogleErrObj && is_string($googleErr['error']['message'] ?? null)
+                ? $googleErr['error']['message']
+                : ''
+        );
+        $providerStatus = $sanitizeErr(
+            $hasGoogleErrObj && is_string($googleErr['error']['status'] ?? null)
+                ? $googleErr['error']['status']
+                : ''
+        );
 
         if ($providerMessage === '') {
             $rawSnippet = $sanitizeErr(substr(trim((string) $rawResponse), 0, 300));
@@ -2301,7 +2310,7 @@ if ($resource === 'ai' && $method === 'POST') {
         jsonResponse($statusOut, [
             'error' => "Erro do provedor de IA (HTTP {$httpCode}): {$providerMessage}",
             'details' => $providerMessage,
-            'providerHttpCode' => $httpCode,
+            'upstreamStatus' => $httpCode,
             'providerStatus' => $providerStatus !== '' ? $providerStatus : null,
         ]);
     }
