@@ -172,16 +172,37 @@ function ensureNewsPautasMediaColumns(PDO $pdo): void
     }
     $checked = true;
     try {
+        $cols = getTableColumns($pdo, 'news_pautas');
+        $altered = false;
+
+        if (!isset($cols['image_url'])) {
+            $pdo->exec('ALTER TABLE `news_pautas` ADD COLUMN `image_url` LONGTEXT DEFAULT NULL');
+            $altered = true;
+        }
+        if (!isset($cols['media_type'])) {
+            $pdo->exec("ALTER TABLE `news_pautas` ADD COLUMN `media_type` VARCHAR(24) NOT NULL DEFAULT 'image'");
+            $altered = true;
+        }
+        if (!isset($cols['video_url'])) {
+            $pdo->exec('ALTER TABLE `news_pautas` ADD COLUMN `video_url` LONGTEXT DEFAULT NULL');
+            $altered = true;
+        }
+
         $rows = $pdo->query("SHOW COLUMNS FROM `news_pautas` WHERE Field IN ('image_url', 'video_url')")->fetchAll();
-        $needsAlter = false;
+        $needsModify = false;
         foreach ($rows as $row) {
             $type = strtolower((string) ($row['Type'] ?? ''));
             if ($type !== '' && !str_contains($type, 'longtext') && !str_contains($type, 'mediumtext')) {
-                $needsAlter = true;
+                $needsModify = true;
             }
         }
-        if ($needsAlter) {
+        if ($needsModify) {
             $pdo->exec('ALTER TABLE `news_pautas` MODIFY COLUMN `image_url` LONGTEXT DEFAULT NULL, MODIFY COLUMN `video_url` LONGTEXT DEFAULT NULL');
+            $altered = true;
+        }
+
+        if ($altered) {
+            getTableColumns($pdo, 'news_pautas', true);
         }
     } catch (Throwable) {
         // Ignora caso o usuário do banco não possua privilégio ALTER TABLE
@@ -1524,40 +1545,59 @@ if ($resource === 'pautas') {
 }
 
 // ----------------------------------------------------------------------------
-// 10B. Upload de Mídia de Matérias (/api/media/upload)
+// 10B. Upload de Mídia de Matérias — Fotos & Vídeos (/api/media/upload)
 // ----------------------------------------------------------------------------
 if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
     $pdo = getPdo($config);
     requireAuth($pdo);
 
-    $allowedExts = ['mp4', 'webm', 'mov', 'm4v', 'ogg'];
-    $maxBytes = 100 * 1024 * 1024; // 100 MB
-    $uploadDir = dirname(__DIR__) . '/uploads/videos';
+    $allowedVideoExts = ['mp4', 'webm', 'mov', 'm4v', 'ogg'];
+    $allowedImageExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'];
+    $rawKind = strtolower(trim((string) ($_GET['kind'] ?? '')));
+    $rawExt = strtolower(preg_replace('/[^a-z0-9]/i', '', (string) ($_GET['ext'] ?? '')) ?: '');
+    $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+    $isImage = $rawKind === 'image'
+        || str_starts_with($contentType, 'image/')
+        || in_array($rawExt, $allowedImageExts, true);
+
+    $allowedExts = $isImage ? $allowedImageExts : $allowedVideoExts;
+    $defaultExt = $isImage ? 'webp' : 'mp4';
+    $subDir = $isImage ? 'images' : 'videos';
+    $prefix = $isImage ? 'img-' : 'vid-';
+    $maxBytes = $isImage ? (15 * 1024 * 1024) : (100 * 1024 * 1024);
+
+    $uploadDir = dirname(__DIR__) . '/uploads/' . $subDir;
     if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
-        jsonResponse(500, ['error' => 'Não foi possível criar a pasta /uploads/videos no servidor.']);
+        jsonResponse(500, ['error' => "Não foi possível criar a pasta /uploads/{$subDir} no servidor."]);
     }
 
-    $rawExt = strtolower(preg_replace('/[^a-z0-9]/i', '', (string) ($_GET['ext'] ?? 'mp4')) ?: 'mp4');
-    $ext = in_array($rawExt, $allowedExts, true) ? $rawExt : 'mp4';
-    $fileName = 'vid-' . time() . '-' . bin2hex(random_bytes(5)) . '.' . $ext;
+    $ext = in_array($rawExt, $allowedExts, true) ? $rawExt : $defaultExt;
+    $fileName = $prefix . time() . '-' . bin2hex(random_bytes(5)) . '.' . $ext;
     $targetPath = $uploadDir . '/' . $fileName;
+
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $publicPath = '/uploads/' . $subDir . '/' . $fileName;
+    $publicUrl = $host !== '' ? ($scheme . '://' . $host . $publicPath) : $publicPath;
 
     if (!empty($_FILES['file']) && is_uploaded_file((string) ($_FILES['file']['tmp_name'] ?? ''))) {
         $origName = (string) ($_FILES['file']['name'] ?? '');
         $parsedExt = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
         if (in_array($parsedExt, $allowedExts, true)) {
             $ext = $parsedExt;
-            $fileName = 'vid-' . time() . '-' . bin2hex(random_bytes(5)) . '.' . $ext;
+            $fileName = $prefix . time() . '-' . bin2hex(random_bytes(5)) . '.' . $ext;
             $targetPath = $uploadDir . '/' . $fileName;
+            $publicPath = '/uploads/' . $subDir . '/' . $fileName;
+            $publicUrl = $host !== '' ? ($scheme . '://' . $host . $publicPath) : $publicPath;
         }
         $size = (int) ($_FILES['file']['size'] ?? 0);
         if ($size <= 0 || $size > $maxBytes) {
-            jsonResponse(413, ['error' => 'Arquivo de vídeo inválido ou acima de 100 MB.']);
+            jsonResponse(413, ['error' => $isImage ? 'Imagem inválida ou acima de 15 MB.' : 'Arquivo de vídeo inválido ou acima de 100 MB.']);
         }
         if (!move_uploaded_file((string) $_FILES['file']['tmp_name'], $targetPath)) {
-            jsonResponse(500, ['error' => 'Falha ao mover arquivo de vídeo para /uploads/videos.']);
+            jsonResponse(500, ['error' => "Falha ao mover arquivo para /uploads/{$subDir}."]);
         }
-        jsonResponse(201, ['ok' => true, 'url' => '/uploads/videos/' . $fileName, 'sizeBytes' => $size]);
+        jsonResponse(201, ['ok' => true, 'url' => $publicUrl, 'path' => $publicPath, 'sizeBytes' => $size]);
     }
 
     $in = fopen('php://input', 'rb');
@@ -1565,7 +1605,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
     if ($in === false || $out === false) {
         if (is_resource($in)) fclose($in);
         if (is_resource($out)) fclose($out);
-        jsonResponse(500, ['error' => 'Falha ao abrir fluxo de gravação de vídeo no servidor.']);
+        jsonResponse(500, ['error' => 'Falha ao abrir fluxo de gravação de mídia no servidor.']);
     }
 
     $totalBytes = 0;
@@ -1579,7 +1619,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
             fclose($in);
             fclose($out);
             @unlink($targetPath);
-            jsonResponse(413, ['error' => 'O vídeo excede o limite de 100 MB.']);
+            jsonResponse(413, ['error' => $isImage ? 'A imagem excede o limite de 15 MB.' : 'O vídeo excede o limite de 100 MB.']);
         }
         fwrite($out, $chunk);
     }
@@ -1588,10 +1628,10 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
 
     if ($totalBytes <= 0) {
         @unlink($targetPath);
-        jsonResponse(400, ['error' => 'Nenhum dado de vídeo recebido no upload.']);
+        jsonResponse(400, ['error' => 'Nenhum dado recebido no upload. Verifique post_max_size/upload_max_filesize no PHP.']);
     }
 
-    jsonResponse(201, ['ok' => true, 'url' => '/uploads/videos/' . $fileName, 'sizeBytes' => $totalBytes]);
+    jsonResponse(201, ['ok' => true, 'url' => $publicUrl, 'path' => $publicPath, 'sizeBytes' => $totalBytes]);
 }
 
 // ----------------------------------------------------------------------------
@@ -2154,7 +2194,7 @@ if ($resource === 'ai' && $method === 'POST') {
         $region = trim((string) ($body['territory'] ?? $body['region'] ?? 'Regional CIMBAJU'));
         $topics = trim((string) ($body['topics'] ?? $body['topic'] ?? 'infraestrutura, mobilidade, saúde, segurança, economia'));
         $count = max(1, min(4, (int) ($body['count'] ?? 2)));
-        $prompt = "Você é editor-chefe do Jornal FortNews (CIMBAJU). Pesquise notícias atuais sobre \"{$region}\" e temas \"{$topics}\". Retorne exclusivamente um JSON Array com {$count} objetos contendo: title, summary, body, suggestedSeal, city e socialCreative (headlineOverlay, instagramCaption, storyCta, hashtags, visualDirection). Sem emojis nas legendas.";
+        $prompt = "Você é editor-chefe do Jornal FortNews (CIMBAJU). Pesquise notícias atuais sobre \"{$region}\" e temas \"{$topics}\". Retorne exclusivamente um JSON Array com {$count} objetos contendo: title, summary, body, suggestedSeal (escolha exatamente um entre: Break News, Urgente, Cidades, Política, Cotidiano, Religião, Curiosidades, Tempo, Esporte, Entretenimento, Lazer, Fofoca, Horóscopo, Humor, Economia, Negócios, Segurança, Saúde, Educação, Geral), city e socialCreative (headlineOverlay, instagramCaption, storyCta, hashtags, visualDirection). Sem emojis nas legendas.";
         $geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
         $payload = [
             'contents' => [['parts' => [['text' => $prompt]]]],

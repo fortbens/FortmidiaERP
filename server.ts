@@ -20,7 +20,11 @@ const isProduction = process.env.NODE_ENV === 'production';
 const VALID_SEALS = [
   'Break News',
   'Urgente',
-  'Cidade & Política',
+  'Cidades',
+  'Política',
+  'Cotidiano',
+  'Religião',
+  'Curiosidades',
   'Tempo',
   'Esporte',
   'Entretenimento',
@@ -28,9 +32,11 @@ const VALID_SEALS = [
   'Fofoca',
   'Horóscopo',
   'Humor',
-  'Economia & Negócios',
+  'Economia',
+  'Negócios',
   'Segurança',
-  'Saúde & Educação',
+  'Saúde',
+  'Educação',
   'Geral',
 ];
 
@@ -263,14 +269,21 @@ function inferEditorialSeal(text: string): string {
   const lower = text.toLowerCase();
   if (/(urgente|alerta|emergência|acidente|interditad|incêndio)/.test(lower)) return 'Urgente';
   if (/(polícia|segurança|roubo|delegacia|gcm|pm|crime|operação)/.test(lower)) return 'Segurança';
-  if (/(saúde|hospital|ubs|vacina|educação|escola|creche|fatec)/.test(lower)) return 'Saúde & Educação';
-  if (/(economia|emprego|comércio|vaga|investimento|indústria|imposto|pib|dólar)/.test(lower))
-    return 'Economia & Negócios';
+  if (/(saúde|hospital|ubs|vacina|sus|médico|upa)/.test(lower)) return 'Saúde';
+  if (/(educação|escola|creche|fatec|universidade|enem|aluno|professor)/.test(lower)) return 'Educação';
+  if (/(igreja|missa|culto|religião|fé|paróquia|pastor|padre|evangélic|católic)/.test(lower)) return 'Religião';
+  if (/(curiosidade|descoberta|mistério|recorde|você sabia|bizarro)/.test(lower)) return 'Curiosidades';
+  if (/(negócio|empresa|empreendedor|startup|franquia|comércio)/.test(lower)) return 'Negócios';
+  if (/(economia|emprego|vaga|investimento|indústria|imposto|pib|dólar|inflação)/.test(lower))
+    return 'Economia';
   if (/(futebol|esporte|campeonato|copa|atleta|corrida|time)/.test(lower)) return 'Esporte';
   if (/(chuva|tempo|clima|previsão|temperatura|frente fria|defesa civil)/.test(lower)) return 'Tempo';
   if (/(show|festival|cultura|teatro|cinema|evento|lazer)/.test(lower)) return 'Entretenimento';
-  if (/(prefeitura|câmara|vereador|prefeito|obra|asfalto|cptm|rodovia|trânsito|ônibus)/.test(lower))
-    return 'Cidade & Política';
+  if (/(câmara|vereador|prefeito|deputado|eleição|partido|senado|congresso|política)/.test(lower))
+    return 'Política';
+  if (/(prefeitura|obra|asfalto|cptm|rodovia|trânsito|ônibus|bairro|município|cidade)/.test(lower))
+    return 'Cidades';
+  if (/(cotidiano|dia a dia|comunidade|morador|serviço|consumidor)/.test(lower)) return 'Cotidiano';
   return 'Break News';
 }
 
@@ -383,10 +396,12 @@ async function startServer() {
     });
   });
 
-  // Serve uploaded media files safely (videos uploaded from Portal News Editor)
+  // Serve uploaded media files safely (photos and videos uploaded from Portal News Editor)
   const uploadsRoot = path.resolve(process.cwd(), 'public', 'uploads');
   const uploadedVideosDir = path.join(uploadsRoot, 'videos');
+  const uploadedImagesDir = path.join(uploadsRoot, 'images');
   fs.mkdirSync(uploadedVideosDir, { recursive: true });
+  fs.mkdirSync(uploadedImagesDir, { recursive: true });
   app.use(
     '/uploads',
     express.static(uploadsRoot, {
@@ -397,14 +412,84 @@ async function startServer() {
   );
 
   const ALLOWED_VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogg']);
+  const ALLOWED_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']);
   const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
+  const MAX_IMAGE_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 
   app.post('/api/media/upload', (req, res) => {
-    const rawExt = String(req.query.ext || 'mp4')
+    const rawKind = String(req.query.kind || '').toLowerCase();
+    const rawExt = String(req.query.ext || '')
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '');
-    const ext = ALLOWED_VIDEO_EXTS.has(rawExt) ? rawExt : 'mp4';
     const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    const isImage =
+      rawKind === 'image' ||
+      contentType.startsWith('image/') ||
+      ALLOWED_IMAGE_EXTS.has(rawExt);
+
+    if (isImage) {
+      if (contentType && !contentType.startsWith('image/') && contentType !== 'application/octet-stream') {
+        res.status(415).json({ error: 'Tipo de imagem inválido. Envie JPG, PNG ou WebP.' });
+        return;
+      }
+      const ext = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : 'webp';
+      const randomHex = Math.random().toString(16).slice(2, 10);
+      const fileName = `img-${Date.now()}-${randomHex}.${ext}`;
+      const targetPath = path.join(uploadedImagesDir, fileName);
+
+      let totalBytes = 0;
+      let aborted = false;
+      const writeStream = fs.createWriteStream(targetPath);
+
+      const failUpload = (status: number, error: string) => {
+        if (aborted) return;
+        aborted = true;
+        writeStream.destroy();
+        fs.unlink(targetPath, () => {});
+        if (!res.headersSent) {
+          res.status(status).json({ error });
+        }
+      };
+
+      req.on('data', (chunk: Buffer) => {
+        if (aborted) return;
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_IMAGE_UPLOAD_BYTES) {
+          failUpload(413, 'A imagem excede o limite de 15 MB.');
+          req.resume();
+          return;
+        }
+        if (!writeStream.write(chunk)) {
+          req.pause();
+          writeStream.once('drain', () => {
+            if (!aborted) req.resume();
+          });
+        }
+      });
+
+      req.on('end', () => {
+        if (aborted) return;
+        writeStream.end(() => {
+          if (aborted) return;
+          if (totalBytes === 0) {
+            fs.unlink(targetPath, () => {});
+            res.status(400).json({ error: 'Arquivo de imagem vazio.' });
+            return;
+          }
+          res.status(201).json({
+            ok: true,
+            url: `/uploads/images/${fileName}`,
+            sizeBytes: totalBytes,
+          });
+        });
+      });
+
+      req.on('error', () => failUpload(500, 'Erro ao receber a imagem.'));
+      writeStream.on('error', () => failUpload(500, 'Erro ao gravar a imagem no servidor.'));
+      return;
+    }
+
+    const ext = ALLOWED_VIDEO_EXTS.has(rawExt) ? rawExt : 'mp4';
     if (contentType && !contentType.startsWith('video/') && contentType !== 'application/octet-stream') {
       res.status(415).json({ error: 'Tipo de mídia inválido. Envie um vídeo MP4, WebM ou MOV.' });
       return;

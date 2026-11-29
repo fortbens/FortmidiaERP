@@ -792,7 +792,7 @@ export const SocialCaptionStudio: React.FC<SocialCaptionStudioProps> = ({
                   type="text"
                   value={topicCategory}
                   onChange={(e) => setTopicCategory(stripEmojisLive(e.target.value))}
-                  placeholder="Ex: Cidade & Política, Podcast, Comercial"
+                  placeholder="Ex: Cidades, Política, Cotidiano, Podcast, Comercial"
                   className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
                 />
               </div>

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
   Check,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Film,
   Globe,
   Image as ImageIcon,
+  Info,
   Loader2,
   Newspaper,
   Palette,
@@ -38,7 +40,7 @@ import {
   getYouTubeThumbnailUrl,
   isVideoArticle,
 } from '../../utils/videoEmbed';
-import { processUploadedPhoto } from '../../utils/imageUpload';
+import { IDEAL_ARTICLE_PHOTO_SPEC, processUploadedPhoto } from '../../utils/imageUpload';
 import { isLocalVideoUri, uploadVideoFile } from '../../utils/videoUpload';
 import { AudioArticleTranscriber } from './AudioArticleTranscriber';
 
@@ -108,7 +110,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   const [editingPautaId, setEditingPautaId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [city, setCity] = useState<CimbajuCity>('Franco da Rocha');
-  const [seal, setSeal] = useState<NewsSeal>('Cidade & Política');
+  const [seal, setSeal] = useState<NewsSeal>('Cidades');
   const [reporter, setReporter] = useState('Redação Portal FortNews');
   const [summary, setSummary] = useState('');
   const [body, setBody] = useState('');
@@ -122,6 +124,8 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     width: number;
     height: number;
     sizeKb: number;
+    storage?: 'server' | 'embedded';
+    aspectWarning?: string;
   } | null>(null);
   const [videoUploading, setVideoUploading] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
@@ -129,6 +133,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     fileName: string;
     sizeMb: number;
     storage: 'server' | 'local';
+    serverError?: string;
   } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
@@ -190,7 +195,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setEditingPautaId(null);
     setTitle('');
     setCity('Franco da Rocha');
-    setSeal('Cidade & Política');
+    setSeal('Cidades');
     setReporter('Redação Portal FortNews');
     setSummary('');
     setBody('');
@@ -454,11 +459,13 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
         width: processed.width,
         height: processed.height,
         sizeKb: processed.sizeKb,
+        storage: processed.storage,
+        aspectWarning: processed.aspectWarning,
       });
       if (editingPautaId) {
         updatePautaContent(editingPautaId, { imageUrl: processed.dataUrl });
         flash(
-          `Foto "${processed.fileName}" (${processed.sizeKb} KB) aplicada e salva na matéria em edição!`
+          `Foto "${processed.fileName}" (${processed.width}×${processed.height} · ${processed.sizeKb} KB) aplicada e salva na matéria em edição!`
         );
       } else {
         flash(
@@ -507,6 +514,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
         fileName: uploaded.fileName,
         sizeMb: uploaded.sizeMb,
         storage: uploaded.storage,
+        serverError: uploaded.serverError,
       });
 
       const isPresetOrEmpty = !imageUrl.trim() || IMAGE_PRESETS.some((p) => p.url === imageUrl);
@@ -525,8 +533,8 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
 
       flash(
         uploaded.storage === 'server'
-          ? `Vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) enviado ao servidor e pronto na matéria!`
-          : `Vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) carregado com sucesso! Clique em "Enviar p/ Redator-Chefe" ou "Aprovar & Publicar".`
+          ? `Vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) enviado ao servidor e pronto para exibição em fortnews.com.br!`
+          : `Atenção: o vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) ficou salvo apenas neste navegador. Para aparecer para todos no portal, use um link YouTube/Vimeo ou atualize o limite de upload do servidor.`
       );
     } catch (err) {
       const msg =
@@ -846,6 +854,21 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                   </div>
                 )}
 
+                {(videoMeta?.storage === 'local' || isLocalVideoUri(videoUrl)) && (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <strong className="font-semibold text-amber-100">
+                        Vídeo salvo apenas localmente neste dispositivo:
+                      </strong>{' '}
+                      {videoMeta?.serverError
+                        ? `${videoMeta.serverError} `
+                        : 'O upload direto não foi gravado no servidor. '}
+                      Para que o vídeo apareça para todos os visitantes em <strong>fortnews.com.br</strong>, cole um link do <strong>YouTube, Vimeo ou Instagram Reels</strong> ou reenvie um MP4 menor.
+                    </div>
+                  </div>
+                )}
+
                 {videoError && (
                   <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
                     {videoError}
@@ -909,10 +932,32 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
               </div>
             )}
 
+            {/* Guia Visual de Dimensões Ideais para Evitar Matérias Sem Foto ou Vídeo */}
+            <div className="flex items-start gap-2.5 rounded-lg border border-[#FF6600]/30 bg-[#FF6600]/[0.07] px-3 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
+              <Info className="h-4 w-4 shrink-0 text-[#FF6600] mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-white">
+                  Dimensões recomendadas para exibição correta no Portal FortNews e FortMídia:
+                </div>
+                <div>
+                  • <strong className="text-zinc-100">Foto de Capa:</strong>{' '}
+                  <span className="font-mono text-[#FF6600] font-semibold">1200×630 px</span> ou{' '}
+                  <span className="font-mono text-[#FF6600] font-semibold">
+                    {IDEAL_ARTICLE_PHOTO_SPEC.width}×{IDEAL_ARTICLE_PHOTO_SPEC.height} px
+                  </span>{' '}
+                  (horizontal 16:9 · {IDEAL_ARTICLE_PHOTO_SPEC.formats} · até {IDEAL_ARTICLE_PHOTO_SPEC.maxRecommendedMb} MB · mínimo {IDEAL_ARTICLE_PHOTO_SPEC.minWidth}×{IDEAL_ARTICLE_PHOTO_SPEC.minHeight} px). Evite colar links externos bloqueados — faça upload direto.
+                </div>
+                <div>
+                  • <strong className="text-zinc-100">Matéria em Vídeo:</strong> prefira link do{' '}
+                  <strong className="text-zinc-100">YouTube, Vimeo ou Reels</strong> (carrega em qualquer aparelho) ou arquivo <strong className="text-zinc-100">MP4 (H.264)</strong> enviado ao servidor + foto de capa horizontal.
+                </div>
+              </div>
+            </div>
+
             <label className="block text-[11px] text-zinc-400">
               {mediaType === 'video'
-                ? 'Imagem de Capa / Poster do Vídeo (padroniza o card com as demais notícias)'
-                : 'Foto de Capa da Matéria (Upload, Arrastar & Soltar, URL ou Presets)'}
+                ? 'Imagem de Capa / Poster do Vídeo (1200×630 px ou 1280×720 px — padroniza o card no portal)'
+                : 'Foto de Capa da Matéria (Upload, Arrastar & Soltar, URL ou Presets · Ideal: 1200×630 px ou 1280×720 px)'}
             </label>
 
             {/* Hidden File Input controlled via explicit button/dropzone */}
@@ -1006,6 +1051,13 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                 </button>
               )}
             </div>
+
+            {photoMeta?.aspectWarning && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
+                <span>{photoMeta.aspectWarning}</span>
+              </div>
+            )}
 
             {photoError && (
               <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">

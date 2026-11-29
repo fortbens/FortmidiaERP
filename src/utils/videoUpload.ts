@@ -15,6 +15,7 @@ export interface UploadedVideoResult {
   fileName: string;
   sizeMb: number;
   storage: 'server' | 'local';
+  serverError?: string;
 }
 
 function openVideoDb(): Promise<IDBDatabase> {
@@ -193,7 +194,9 @@ export function captureVideoPosterDataUrl(file: File): Promise<string | undefine
   });
 }
 
-async function tryUploadVideoToServer(file: File): Promise<string | null> {
+async function tryUploadVideoToServer(
+  file: File
+): Promise<{ url: string | null; error?: string }> {
   const ext = getSafeVideoExtension(file);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 90000);
@@ -209,7 +212,7 @@ async function tryUploadVideoToServer(file: File): Promise<string | null> {
 
   try {
     const res = await fetch(
-      `${API_BASE_URL}/media/upload?ext=${encodeURIComponent(ext)}`,
+      `${API_BASE_URL}/media/upload?kind=video&ext=${encodeURIComponent(ext)}`,
       {
         method: 'POST',
         headers,
@@ -218,16 +221,46 @@ async function tryUploadVideoToServer(file: File): Promise<string | null> {
         signal: controller.signal,
       }
     );
-    if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) return null;
-    const data = (await res.json().catch(() => null)) as { ok?: boolean; url?: string } | null;
-    if (data?.ok && typeof data.url === 'string' && data.url.trim()) {
-      return data.url.trim();
+    const data = contentType.includes('application/json')
+      ? ((await res.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string } | null)
+      : null;
+
+    if (!res.ok) {
+      if (res.status === 413) {
+        return {
+          url: null,
+          error:
+            data?.error ||
+            'O servidor rejeitou o tamanho do vídeo (HTTP 413). Reduza o arquivo ou use link do YouTube/Vimeo.',
+        };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return {
+          url: null,
+          error: 'Sessão não autenticada na API para subir vídeo no servidor.',
+        };
+      }
+      return {
+        url: null,
+        error:
+          data?.error ||
+          `Servidor não aceitou o upload de vídeo (HTTP ${res.status}). Verifique /api/media/upload ou use YouTube/Vimeo.`,
+      };
     }
-    return null;
+
+    if (data?.ok && typeof data.url === 'string' && data.url.trim()) {
+      return { url: data.url.trim() };
+    }
+    return {
+      url: null,
+      error: 'O servidor não retornou uma URL pública para o vídeo.',
+    };
   } catch {
-    return null;
+    return {
+      url: null,
+      error: 'Não foi possível enviar o vídeo para o servidor (rede ou limite do PHP/hospedagem).',
+    };
   } finally {
     window.clearTimeout(timer);
   }
@@ -235,8 +268,7 @@ async function tryUploadVideoToServer(file: File): Promise<string | null> {
 
 /**
  * Uploads a video file to `/api/media/upload` when supported by the server,
- * or persists it safely in IndexedDB (`idb://video/...`) as a short URI so
- * saving the article to MySQL / localStorage never fails due to payload limits.
+ * or persists it safely in IndexedDB (`idb://video/...`) as a local fallback.
  */
 export async function uploadVideoFile(file: File): Promise<UploadedVideoResult> {
   if (!isLikelyVideoFile(file)) {
@@ -250,14 +282,14 @@ export async function uploadVideoFile(file: File): Promise<UploadedVideoResult> 
 
   const sizeMb = Math.max(0.1, Math.round((file.size / (1024 * 1024)) * 10) / 10);
 
-  const [posterDataUrl, serverUrl] = await Promise.all([
+  const [posterDataUrl, serverUpload] = await Promise.all([
     captureVideoPosterDataUrl(file),
     tryUploadVideoToServer(file),
   ]);
 
-  if (serverUrl) {
+  if (serverUpload.url) {
     return {
-      videoUrl: serverUrl,
+      videoUrl: serverUpload.url,
       posterDataUrl,
       fileName: file.name,
       sizeMb,
@@ -272,5 +304,6 @@ export async function uploadVideoFile(file: File): Promise<UploadedVideoResult> 
     fileName: file.name,
     sizeMb,
     storage: 'local',
+    serverError: serverUpload.error,
   };
 }

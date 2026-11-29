@@ -115,7 +115,14 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
 
   const sealTone = (seal: NewsSeal) => {
     if (seal === 'Break News' || seal === 'Urgente') return 'text-[#FF6600]';
-    if (seal === 'Tempo' || seal === 'Esporte' || seal === 'Entretenimento') return 'text-[#D4AF37]';
+    if (
+      seal === 'Tempo' ||
+      seal === 'Esporte' ||
+      seal === 'Entretenimento' ||
+      seal === 'Curiosidades' ||
+      seal === 'Religião'
+    )
+      return 'text-[#D4AF37]';
     return 'text-zinc-300';
   };
 

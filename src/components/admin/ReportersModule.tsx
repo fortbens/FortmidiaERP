@@ -79,7 +79,7 @@ export const ReportersModule: React.FC = () => {
   const [showQuickPauta, setShowQuickPauta] = useState(false);
   const [pautaTitle, setPautaTitle] = useState('');
   const [pautaCity, setPautaCity] = useState<CimbajuCity>('Franco da Rocha');
-  const [pautaSeal, setPautaSeal] = useState<NewsSeal>('Cidade & Política');
+  const [pautaSeal, setPautaSeal] = useState<NewsSeal>('Cidades');
   const [pautaFormat, setPautaFormat] = useState<EditorialPauta['format']>('Portal 24/7');
   const [pautaReporterId, setPautaReporterId] = useState<string>(reporters[0]?.id ?? '');
   const [pautaSummary, setPautaSummary] = useState('');

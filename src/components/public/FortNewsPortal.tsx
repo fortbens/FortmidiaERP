@@ -209,9 +209,10 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
 
   const sealAccentClass = (seal: NewsSeal) => {
     if (seal === 'Break News' || seal === 'Urgente') return 'text-[#fa6607]';
-    if (seal === 'Esporte') return 'text-emerald-700';
-    if (seal === 'Economia & Negócios') return 'text-sky-700';
-    if (seal === 'Entretenimento' || seal === 'Fofoca' || seal === 'Humor')
+    if (seal === 'Esporte' || seal === 'Saúde') return 'text-emerald-700';
+    if (seal === 'Economia' || seal === 'Negócios' || seal === 'Educação') return 'text-sky-700';
+    if (seal === 'Religião' || seal === 'Curiosidades') return 'text-violet-700';
+    if (seal === 'Entretenimento' || seal === 'Fofoca' || seal === 'Humor' || seal === 'Lazer')
       return 'text-[#D97706]';
     return 'text-zinc-700';
   };
@@ -774,7 +775,6 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                         {(() => {
                           const leadIsVideo = isVideoArticle(leadStory);
                           const leadPoster = getArticlePosterUrl(leadStory);
-                          if (!leadPoster && !leadIsVideo) return null;
                           return (
                             <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
                               {leadPoster ? (
@@ -783,13 +783,22 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                                   alt={leadStory.title}
                                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                                 />
-                              ) : (
+                              ) : leadIsVideo ? (
                                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-900 to-black text-white">
                                   <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#fa6607] text-white shadow-lg">
                                     <Play className="h-6 w-6 fill-white ml-0.5" aria-hidden="true" />
                                   </span>
                                   <span className="text-xs font-semibold text-zinc-300">
                                     Assista à Reportagem em Vídeo
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-900 via-zinc-950 to-black p-6 text-center">
+                                  <span className="rounded bg-[#fa6607] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                                    {leadStory.seal} · {leadStory.city}
+                                  </span>
+                                  <span className="font-display text-lg font-extrabold tracking-tight text-white">
+                                    JORNAL <span className="text-[#fa6607]">FORTNEWS</span>
                                   </span>
                                 </div>
                               )}

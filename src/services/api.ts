@@ -14,6 +14,7 @@ import {
   OutdoorPoint,
   TeamMember,
 } from '../types/fortmidia';
+import { normalizeNewsSeal } from '../utils/pautaCode';
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api';
 export const API_BASE_URL = RAW_API_BASE.replace(/\/+$/, '') || '/api';
@@ -230,7 +231,7 @@ export function normalizePauta(row: RawRow): EditorialPauta {
     internalCode: str(row.internalCode ?? row.internal_code) || undefined,
     title: str(row.title, 'Sem título'),
     city: (str(row.city, 'Regional CIMBAJU') as EditorialPauta['city']),
-    seal: (str(row.seal, 'Geral') as EditorialPauta['seal']),
+    seal: normalizeNewsSeal(str(row.seal, 'Geral')),
     format: (str(row.format, 'Portal 24/7') as EditorialPauta['format']),
     reporter: str(row.reporter, 'Redação FortNews'),
     assignedReporterId: str(row.assignedReporterId ?? row.assigned_reporter_id) || undefined,

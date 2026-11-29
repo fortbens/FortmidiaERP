@@ -15,7 +15,9 @@ import {
 import {
   getNextPautaInternalCode,
   hydratePautasWithInternalCodes,
+  migrateEnabledSeals,
   normalizeHeadlineUppercase,
+  normalizeNewsSeal,
 } from '../utils/pautaCode';
 import {
   ALL_ADMIN_TABS,
@@ -569,6 +571,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const mergedNews = {
           ...INITIAL_NEWS_PORTAL_SETTINGS,
           ...(parsed.newsPortalSettings ?? {}),
+          enabledSeals: migrateEnabledSeals(parsed.newsPortalSettings?.enabledSeals),
         };
         if (persistedFavicons.newsFaviconUrl?.trim()) {
           mergedNews.faviconUrl = persistedFavicons.newsFaviconUrl.trim();
@@ -850,6 +853,10 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             newsPortalSettings: {
               ...prev.newsPortalSettings,
               ...(publicSnapshot?.newsPortalSettings ?? {}),
+              enabledSeals: migrateEnabledSeals(
+                publicSnapshot?.newsPortalSettings?.enabledSeals ??
+                  prev.newsPortalSettings.enabledSeals
+              ),
               faviconUrl: resolvedPublicNewsFavicon,
             },
             // Remove mocks privados da memória enquanto não autenticado no MySQL
@@ -1059,6 +1066,10 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             newsPortalSettings: {
               ...prev.newsPortalSettings,
               ...(snapshot?.newsPortalSettings ?? {}),
+              enabledSeals: migrateEnabledSeals(
+                snapshot?.newsPortalSettings?.enabledSeals ??
+                  prev.newsPortalSettings.enabledSeals
+              ),
               faviconUrl: finalNewsFav,
             },
             marketingPresets: migrateMarketingPresets(snapshot?.marketingPresets ?? prev.marketingPresets),
@@ -1413,9 +1424,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       : {
           id: `pau-${Date.now()}`,
           internalCode: getNextPautaInternalCode(snapshot.pautas),
-          title: `${target.title} (${target.neighborhood})`,
+          title: normalizeHeadlineUppercase(`${target.title} (${target.neighborhood})`),
           city: target.city,
-          seal: (target.urgency === 'Crítica' ? 'Urgente' : 'Cidade & Política') as NewsSeal,
+          seal: (target.urgency === 'Crítica' ? 'Urgente' : 'Cidades') as NewsSeal,
           format,
           reporter:
             selectedReporter?.name || target.assignedEditor || 'Redação Central FortNews',
@@ -1574,6 +1585,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const created: EditorialPauta = {
       ...pauta,
       title: normalizeHeadlineUppercase(pauta.title.trim()),
+      seal: normalizeNewsSeal(pauta.seal),
       id: `pau-${Date.now()}-${Math.floor(Math.random() * 100)}`,
       internalCode: pauta.internalCode || getNextPautaInternalCode(prevPautas),
     };

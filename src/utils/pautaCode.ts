@@ -1,6 +1,57 @@
-import { EditorialPauta } from '../types/fortmidia';
+import { EditorialPauta, NewsSeal } from '../types/fortmidia';
+import { NEWS_SEALS } from '../data/initialData';
 
 const CODE_PREFIX = 'FN-';
+
+const VALID_NEWS_SEALS = new Set<string>(NEWS_SEALS);
+
+const LEGACY_SEAL_MAP: Record<string, NewsSeal> = {
+  'Cidade & Política': 'Política',
+  'Economia & Negócios': 'Economia',
+  'Saúde & Educação': 'Saúde',
+};
+
+const LEGACY_SEAL_EXPANSION: Record<string, NewsSeal[]> = {
+  'Cidade & Política': ['Cidades', 'Política'],
+  'Economia & Negócios': ['Economia', 'Negócios'],
+  'Saúde & Educação': ['Saúde', 'Educação'],
+};
+
+const NEW_STANDARD_SEALS: NewsSeal[] = ['Religião', 'Cotidiano', 'Curiosidades'];
+
+export function normalizeNewsSeal(rawSeal?: string | null): NewsSeal {
+  const cleaned = String(rawSeal ?? '').trim();
+  if (VALID_NEWS_SEALS.has(cleaned)) {
+    return cleaned as NewsSeal;
+  }
+  if (cleaned in LEGACY_SEAL_MAP) {
+    return LEGACY_SEAL_MAP[cleaned];
+  }
+  return 'Geral';
+}
+
+export function migrateEnabledSeals(rawSeals?: readonly string[] | null): NewsSeal[] {
+  if (!Array.isArray(rawSeals) || rawSeals.length === 0) {
+    return [...NEWS_SEALS];
+  }
+  const hasLegacy = rawSeals.some((s) => s in LEGACY_SEAL_EXPANSION);
+  const nextSet = new Set<NewsSeal>();
+  for (const item of rawSeals) {
+    const cleaned = String(item ?? '').trim();
+    if (cleaned in LEGACY_SEAL_EXPANSION) {
+      LEGACY_SEAL_EXPANSION[cleaned].forEach((mapped) => nextSet.add(mapped));
+    } else if (VALID_NEWS_SEALS.has(cleaned)) {
+      nextSet.add(cleaned as NewsSeal);
+    }
+  }
+  if (hasLegacy) {
+    NEW_STANDARD_SEALS.forEach((s) => nextSet.add(s));
+  }
+  if (nextSet.size === 0) {
+    return [...NEWS_SEALS];
+  }
+  return NEWS_SEALS.filter((seal) => nextSet.has(seal));
+}
 
 export function formatPautaCode(seq: number): string {
   const safe = Math.max(1, Math.floor(seq));
@@ -20,8 +71,8 @@ export function normalizeHeadlineUppercase(value?: string | null): string {
 }
 
 /**
- * Ensures every article has a persistent, sequential internal control code (e.g. FN-0001)
- * and a standardized uppercase headline across the entire platform.
+ * Ensures every article has a persistent, sequential internal control code (e.g. FN-0001),
+ * a valid separated editorial seal, and a standardized uppercase headline across the entire platform.
  * Internal codes are never displayed on public websites — strictly for internal newsroom & marketing workflows.
  */
 export function hydratePautasWithInternalCodes(pautas: EditorialPauta[]): EditorialPauta[] {
@@ -30,10 +81,11 @@ export function hydratePautasWithInternalCodes(pautas: EditorialPauta[]): Editor
   let maxNum = pautas.reduce((max, p) => Math.max(max, parsePautaCodeNumber(p.internalCode)), 0);
 
   // Assign codes from oldest (bottom of array) to newest (top of array) for items missing a code
-  // and normalize every headline to uppercase (pt-BR) for visual consistency across both sites.
+  // and normalize every headline to uppercase (pt-BR) and every legacy combined seal.
   const result = pautas.map((item) => ({
     ...item,
     title: normalizeHeadlineUppercase(item.title),
+    seal: normalizeNewsSeal(item.seal),
   }));
   for (let i = result.length - 1; i >= 0; i--) {
     if (!result[i].internalCode || !result[i].internalCode?.trim()) {

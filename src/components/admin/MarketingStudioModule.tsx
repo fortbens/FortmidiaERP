@@ -922,13 +922,8 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
             const catLabel = badgeText.trim().toUpperCase();
             ctx.font = `900 ${Math.round(metaFontPx * 0.96)}px "Plus Jakarta Sans", Inter, sans-serif`;
             const pillTextW = ctx.measureText(catLabel).width;
-            const pillW = Math.min(W - edPadX - rowX - 18, pillTextW + Math.round(44 * (W / 1080)));
+            const pillW = Math.min(W - edPadX - rowX, pillTextW + Math.round(44 * (W / 1080)));
             const pillRadius = Math.round(pillH * 0.34);
-
-            // Subtle stacked right accent cap matching official FortNews reference
-            ctx.fillStyle = hexToRgba(badgeBgColor || accent, 0.88);
-            drawRoundedPill(ctx, rowX + 16, cursorY + 2, pillW, pillH - 4, pillRadius);
-            ctx.fill();
 
             ctx.fillStyle = badgeBgColor || accent;
             drawRoundedPill(ctx, rowX, cursorY, pillW, pillH, pillRadius);

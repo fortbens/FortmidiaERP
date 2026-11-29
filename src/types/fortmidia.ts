@@ -143,7 +143,11 @@ export type PautaStatus =
 export type NewsSeal =
   | 'Break News'
   | 'Urgente'
-  | 'Cidade & Política'
+  | 'Cidades'
+  | 'Política'
+  | 'Cotidiano'
+  | 'Religião'
+  | 'Curiosidades'
   | 'Tempo'
   | 'Esporte'
   | 'Entretenimento'
@@ -151,9 +155,11 @@ export type NewsSeal =
   | 'Fofoca'
   | 'Horóscopo'
   | 'Humor'
-  | 'Economia & Negócios'
+  | 'Economia'
+  | 'Negócios'
   | 'Segurança'
-  | 'Saúde & Educação'
+  | 'Saúde'
+  | 'Educação'
   | 'Geral';
 
 export type ChiefApprovalStatus =

@@ -307,7 +307,9 @@ export const JournalismModule: React.FC = () => {
       const uploaded = await uploadVideoFile(file);
       cb(uploaded.videoUrl, uploaded.posterDataUrl);
       setTriageFeedback(
-        `Vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) carregado e pronto na matéria.`
+        uploaded.storage === 'server'
+          ? `Vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) enviado ao servidor e pronto para exibição no portal.`
+          : `Atenção: o vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) ficou salvo apenas neste navegador (${uploaded.serverError || 'limite do servidor'}). Para aparecer a todos em fortnews.com.br, use um link do YouTube/Vimeo ou MP4 menor.`
       );
     } catch (err) {
       setTriageFeedback(
@@ -754,6 +756,15 @@ export const JournalismModule: React.FC = () => {
                   Matéria em Vídeo
                 </button>
               </div>
+            </div>
+
+            {/* Helper visual de dimensões recomendadas */}
+            <div className="rounded-lg border border-[#FF6600]/30 bg-[#FF6600]/[0.07] px-3 py-2 text-[11px] text-zinc-300 leading-relaxed">
+              <strong className="text-white">Padrão recomendado para o portal:</strong>{' '}
+              Foto de capa horizontal{' '}
+              <span className="font-mono font-semibold text-[#FF6600]">1200×630 px</span> ou{' '}
+              <span className="font-mono font-semibold text-[#FF6600]">1280×720 px</span> (16:9 · JPG, PNG ou WebP · até 2 MB). Para matérias em vídeo, prefira link do{' '}
+              <strong className="text-zinc-100">YouTube / Vimeo / Reels</strong> ou MP4 enviado ao servidor + capa horizontal.
             </div>
 
             {newMediaType === 'video' && (
