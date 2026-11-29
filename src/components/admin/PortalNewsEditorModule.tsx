@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { NEWS_SEALS, NEWS_TERRITORIES } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
-import { aiApi } from '../../services/api';
+import { aiApi, isApiOnlineStatus } from '../../services/api';
 import {
   ChiefApprovalStatus,
   CimbajuCity,
@@ -41,7 +41,7 @@ import {
   isVideoArticle,
 } from '../../utils/videoEmbed';
 import { IDEAL_ARTICLE_PHOTO_SPEC, processUploadedPhoto } from '../../utils/imageUpload';
-import { isLocalVideoUri, uploadVideoFile } from '../../utils/videoUpload';
+import { isLocalVideoUri, reuploadLocalVideoToServer, uploadVideoFile } from '../../utils/videoUpload';
 import { AudioArticleTranscriber } from './AudioArticleTranscriber';
 
 interface PortalNewsEditorModuleProps {
@@ -130,6 +130,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     aspectWarning?: string;
   } | null>(null);
   const [videoUploading, setVideoUploading] = useState(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [videoMeta, setVideoMeta] = useState<{
     fileName: string;
@@ -355,6 +356,19 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
       return;
     }
 
+    if (
+      resolvedMediaType === 'video' &&
+      isLocalVideoUri(trimmedVideo) &&
+      targetMode === 'publish_now' &&
+      isApiOnlineStatus()
+    ) {
+      const msg =
+        'Este vídeo está salvo apenas localmente neste dispositivo e apareceria como tela preta em fortnews.com.br. Clique em "Reenviar ao Servidor", envie o MP4 novamente ou use um link YouTube/Vimeo antes de publicar.';
+      setEditorError(msg);
+      flash(msg);
+      return;
+    }
+
     const resolvedSummary = summary.trim() || title.trim();
     const resolvedBody = body.trim() || resolvedSummary;
 
@@ -515,10 +529,11 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     if (!file) return;
 
     setVideoUploading(true);
+    setVideoUploadProgress(0);
     setVideoError(null);
     setEditorError(null);
     try {
-      const uploaded = await uploadVideoFile(file);
+      const uploaded = await uploadVideoFile(file, (pct) => setVideoUploadProgress(pct));
       setVideoUrl(uploaded.videoUrl);
       setMediaType('video');
       setVideoMeta({
@@ -545,7 +560,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
       flash(
         uploaded.storage === 'server'
           ? `Vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) enviado ao servidor e pronto para exibição em fortnews.com.br!`
-          : `Atenção: o vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) ficou salvo apenas neste navegador. Para aparecer para todos no portal, use um link YouTube/Vimeo ou atualize o limite de upload do servidor.`
+          : `Atenção: o vídeo "${uploaded.fileName}" (${uploaded.sizeMb} MB) ficou salvo apenas neste navegador. Clique em "Reenviar ao Servidor" ou cole um link YouTube/Vimeo para reproduzir em fortnews.com.br.`
       );
     } catch (err) {
       const msg =
@@ -554,6 +569,60 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
       flash(msg);
     } finally {
       setVideoUploading(false);
+      setVideoUploadProgress(null);
+    }
+  };
+
+  const handleReuploadLocalVideo = async () => {
+    if (!isLocalVideoUri(videoUrl) || videoUploading) return;
+
+    setVideoUploading(true);
+    setVideoUploadProgress(0);
+    setVideoError(null);
+    setEditorError(null);
+    try {
+      const result = await reuploadLocalVideoToServer(videoUrl, (pct) =>
+        setVideoUploadProgress(pct)
+      );
+      if (!result.url) {
+        const msg = result.error || 'Não foi possível reenviar este vídeo ao servidor.';
+        setVideoError(msg);
+        flash(msg);
+        return;
+      }
+
+      setVideoUrl(result.url);
+      setMediaType('video');
+      setVideoMeta((prev) =>
+        prev
+          ? {
+              ...prev,
+              storage: 'server',
+              serverError: undefined,
+            }
+          : null
+      );
+
+      if (editingPautaId) {
+        updatePautaContent(editingPautaId, {
+          mediaType: 'video',
+          videoUrl: result.url,
+        });
+      }
+
+      flash(
+        'Vídeo reenviado ao servidor com sucesso! Agora ele já reproduz normalmente em fortnews.com.br.'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível reenviar este vídeo ao servidor.';
+      setVideoError(msg);
+      flash(msg);
+    } finally {
+      setVideoUploading(false);
+      setVideoUploadProgress(null);
     }
   };
 
@@ -830,15 +899,25 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121215] px-3 py-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium min-w-0 truncate">
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-medium min-w-0 truncate ${
+                          isLocalVideoUri(videoUrl) ? 'text-amber-300' : 'text-emerald-300'
+                        }`}
+                      >
+                        {isLocalVideoUri(videoUrl) ? (
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        )}
                         {videoMeta
                           ? `${videoMeta.fileName} (${videoMeta.sizeMb} MB · ${
-                              videoMeta.storage === 'server' ? 'Servidor' : 'Carregado'
+                              videoMeta.storage === 'server' ? 'Servidor' : 'Somente local'
                             })`
                           : isLocalVideoUri(videoUrl)
-                            ? 'Vídeo anexado e pronto para enviar'
-                            : 'Vídeo vinculado à matéria'}
+                            ? 'Vídeo salvo apenas localmente (reenvie ao servidor)'
+                            : videoUrl.includes('/uploads/videos/')
+                              ? 'Vídeo hospedado no servidor e pronto no portal'
+                              : 'Vídeo vinculado à matéria'}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -866,16 +945,45 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                 )}
 
                 {(videoMeta?.storage === 'local' || isLocalVideoUri(videoUrl)) && (
-                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[11px] text-amber-200 leading-relaxed">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
-                    <div>
-                      <strong className="font-semibold text-amber-100">
-                        Vídeo salvo apenas localmente neste dispositivo:
-                      </strong>{' '}
-                      {videoMeta?.serverError
-                        ? `${videoMeta.serverError} `
-                        : 'O upload direto não foi gravado no servidor. '}
-                      Para que o vídeo apareça para todos os visitantes em <strong>fortnews.com.br</strong>, cole um link do <strong>YouTube, Vimeo ou Instagram Reels</strong> ou reenvie um MP4 menor.
+                    <div className="space-y-2">
+                      <div>
+                        <strong className="font-semibold text-amber-100">
+                          Vídeo salvo apenas localmente neste dispositivo:
+                        </strong>{' '}
+                        {videoMeta?.serverError
+                          ? `${videoMeta.serverError} `
+                          : 'O upload direto não foi gravado no servidor. '}
+                        Para que o vídeo apareça para todos os visitantes em <strong>fortnews.com.br</strong> sem tela preta, reenvie ao servidor ou informe um link do <strong>YouTube, Vimeo ou Instagram Reels</strong>.
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isLocalVideoUri(videoUrl) && (
+                          <button
+                            type="button"
+                            onClick={handleReuploadLocalVideo}
+                            disabled={videoUploading}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-black hover:bg-amber-400 cursor-pointer disabled:opacity-60"
+                          >
+                            {videoUploading ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Upload className="h-3 w-3" />
+                            )}
+                            {videoUploading && videoUploadProgress !== null
+                              ? `Reenviando (${videoUploadProgress}%)...`
+                              : 'Reenviar ao Servidor'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => videoInputRef.current?.click()}
+                          disabled={videoUploading}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/15 cursor-pointer disabled:opacity-60"
+                        >
+                          Selecionar Arquivo MP4
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -887,12 +995,22 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                 )}
 
                 <div className="flex gap-2">
-                  {videoUrl.startsWith('data:video/') || isLocalVideoUri(videoUrl) || videoUrl.startsWith('/uploads/videos/') ? (
-                    <div className="flex flex-1 items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200 min-w-0">
+                  {videoUrl.startsWith('data:video/') ||
+                  isLocalVideoUri(videoUrl) ||
+                  videoUrl.includes('/uploads/videos/') ? (
+                    <div
+                      className={`flex flex-1 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs min-w-0 ${
+                        isLocalVideoUri(videoUrl)
+                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                          : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                      }`}
+                    >
                       <span className="truncate">
                         {videoMeta
-                          ? `Vídeo pronto: ${videoMeta.fileName} (${videoMeta.sizeMb} MB)`
-                          : 'Arquivo de vídeo carregado na matéria'}
+                          ? `${videoMeta.storage === 'server' ? 'Vídeo no servidor' : 'Vídeo local'}: ${videoMeta.fileName} (${videoMeta.sizeMb} MB)`
+                          : isLocalVideoUri(videoUrl)
+                            ? 'Vídeo local (clique em Reenviar ao Servidor ou troque o MP4)'
+                            : 'Vídeo pronto no servidor para fortnews.com.br'}
                       </span>
                       <button
                         type="button"
@@ -937,7 +1055,11 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                     ) : (
                       <Upload className="h-3.5 w-3.5" />
                     )}
-                    {videoUploading ? 'Subindo Vídeo...' : 'Subir Vídeo'}
+                    {videoUploading
+                      ? videoUploadProgress !== null
+                        ? `Enviando (${videoUploadProgress}%)...`
+                        : 'Subindo Vídeo...'
+                      : 'Subir Vídeo'}
                   </button>
                 </div>
               </div>
@@ -1272,6 +1394,12 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                         {art.title}
                       </h3>
                       <p className="mt-1 text-xs text-zinc-400 line-clamp-2">{art.summary}</p>
+                      {isLocalVideoUri(art.videoUrl) && (
+                        <p className="mt-1.5 inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          Vídeo salvo só localmente — clique em Editar para reenviar ao servidor
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1320,6 +1448,14 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            if (isLocalVideoUri(art.videoUrl) && isApiOnlineStatus()) {
+                              loadExistingIntoEditor(art);
+                              const msg =
+                                'Esta matéria usa um vídeo salvo apenas localmente. Clique em "Reenviar ao Servidor" ou selecione o MP4 novamente antes de publicar.';
+                              setEditorError(msg);
+                              flash(msg);
+                              return;
+                            }
                             publishPautaToSite(art.id);
                             flash(`"${art.title.slice(0, 35)}..." publicada no Portal FortNews!`);
                           }}
@@ -1332,6 +1468,14 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            if (isLocalVideoUri(art.videoUrl) && isApiOnlineStatus()) {
+                              loadExistingIntoEditor(art);
+                              const msg =
+                                'Esta matéria usa um vídeo salvo apenas localmente. Clique em "Reenviar ao Servidor" ou selecione o MP4 novamente antes de publicar.';
+                              setEditorError(msg);
+                              flash(msg);
+                              return;
+                            }
                             chiefEditorApprovePauta(art.id, chiefName, true);
                             flash(`Aprovada por ${chiefName} e publicada no Portal FortNews!`);
                           }}

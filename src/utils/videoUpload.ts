@@ -194,15 +194,19 @@ export function captureVideoPosterDataUrl(file: File): Promise<string | undefine
   });
 }
 
-async function tryUploadVideoToServer(
-  file: File
-): Promise<{ url: string | null; error?: string }> {
-  const ext = getSafeVideoExtension(file);
+const VIDEO_CHUNK_BYTES = 1.5 * 1024 * 1024; // 1.5 MB por bloco (compatível com limites PHP/cPanel)
+
+async function postVideoPayload(
+  url: string,
+  body: Blob,
+  contentType: string,
+  timeoutMs: number
+): Promise<{ ok: boolean; status: number; data: { ok?: boolean; partial?: boolean; url?: string; error?: string } | null }> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 90000);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    'Content-Type': file.type || 'video/mp4',
+    'Content-Type': contentType || 'application/octet-stream',
     'X-Requested-With': 'XMLHttpRequest',
   };
   const token = getApiAuthToken();
@@ -211,66 +215,165 @@ async function tryUploadVideoToServer(
   }
 
   try {
-    const res = await fetch(
-      `${API_BASE_URL}/media/upload?kind=video&ext=${encodeURIComponent(ext)}`,
-      {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: file,
-        signal: controller.signal,
-      }
-    );
-    const contentType = res.headers.get('content-type') || '';
-    const data = contentType.includes('application/json')
-      ? ((await res.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string } | null)
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body,
+      signal: controller.signal,
+    });
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('application/json')
+      ? ((await res.json().catch(() => null)) as { ok?: boolean; partial?: boolean; url?: string; error?: string } | null)
       : null;
-
-    if (!res.ok) {
-      if (res.status === 413) {
-        return {
-          url: null,
-          error:
-            data?.error ||
-            'O servidor rejeitou o tamanho do vídeo (HTTP 413). Reduza o arquivo ou use link do YouTube/Vimeo.',
-        };
-      }
-      if (res.status === 401 || res.status === 403) {
-        return {
-          url: null,
-          error: 'Sessão não autenticada na API para subir vídeo no servidor.',
-        };
-      }
-      return {
-        url: null,
-        error:
-          data?.error ||
-          `Servidor não aceitou o upload de vídeo (HTTP ${res.status}). Verifique /api/media/upload ou use YouTube/Vimeo.`,
-      };
-    }
-
-    if (data?.ok && typeof data.url === 'string' && data.url.trim()) {
-      return { url: data.url.trim() };
-    }
-    return {
-      url: null,
-      error: 'O servidor não retornou uma URL pública para o vídeo.',
-    };
-  } catch {
-    return {
-      url: null,
-      error: 'Não foi possível enviar o vídeo para o servidor (rede ou limite do PHP/hospedagem).',
-    };
+    return { ok: res.ok, status: res.status, data };
   } finally {
     window.clearTimeout(timer);
   }
 }
 
+function formatUploadHttpError(status: number, serverError?: string): string {
+  if (status === 413) {
+    return (
+      serverError ||
+      'O servidor rejeitou o tamanho do vídeo (HTTP 413). Reduza o arquivo ou use link do YouTube/Vimeo.'
+    );
+  }
+  if (status === 401 || status === 403) {
+    return 'Sessão não autenticada na API para subir vídeo no servidor. Faça login novamente no CRM.';
+  }
+  return (
+    serverError ||
+    `Servidor não aceitou o upload de vídeo (HTTP ${status}). Verifique /api/media/upload ou use YouTube/Vimeo.`
+  );
+}
+
+async function tryUploadVideoToServer(
+  file: Blob,
+  ext: string,
+  onProgress?: (percent: number) => void
+): Promise<{ url: string | null; error?: string }> {
+  const mime = file.type && file.type.startsWith('video/') ? file.type : 'video/mp4';
+
+  // Arquivos pequenos (<= 1.5 MB): envio direto único
+  if (file.size <= VIDEO_CHUNK_BYTES) {
+    try {
+      onProgress?.(20);
+      const result = await postVideoPayload(
+        `${API_BASE_URL}/media/upload?kind=video&ext=${encodeURIComponent(ext)}`,
+        file,
+        mime,
+        60000
+      );
+      if (!result.ok) {
+        return { url: null, error: formatUploadHttpError(result.status, result.data?.error) };
+      }
+      if (result.data?.ok && typeof result.data.url === 'string' && result.data.url.trim()) {
+        onProgress?.(100);
+        return { url: result.data.url.trim() };
+      }
+      return { url: null, error: 'O servidor não retornou uma URL pública para o vídeo.' };
+    } catch {
+      return {
+        url: null,
+        error: 'Não foi possível enviar o vídeo para o servidor (rede ou limite do PHP/hospedagem).',
+      };
+    }
+  }
+
+  // Arquivos maiores (> 1.5 MB): envio em blocos de 1.5 MB para nunca bater em post_max_size do cPanel
+  const totalChunks = Math.ceil(file.size / VIDEO_CHUNK_BYTES);
+  const uploadId = `v${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
+  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+    const start = chunkIndex * VIDEO_CHUNK_BYTES;
+    const end = Math.min(file.size, start + VIDEO_CHUNK_BYTES);
+    const slice = file.slice(start, end);
+    const chunkUrl =
+      `${API_BASE_URL}/media/upload?kind=video&ext=${encodeURIComponent(ext)}` +
+      `&uploadId=${encodeURIComponent(uploadId)}&chunkIndex=${chunkIndex}&totalChunks=${totalChunks}`;
+
+    let lastResult: Awaited<ReturnType<typeof postVideoPayload>> | null = null;
+    let lastThrown = false;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      lastThrown = false;
+      try {
+        lastResult = await postVideoPayload(chunkUrl, slice, 'application/octet-stream', 60000);
+        if (lastResult.ok) break;
+        if (lastResult.status === 400 || lastResult.status === 401 || lastResult.status === 403 || lastResult.status === 413) {
+          break;
+        }
+      } catch {
+        lastThrown = true;
+      }
+    }
+
+    if (lastThrown || !lastResult) {
+      return {
+        url: null,
+        error: `Falha de conexão ao enviar bloco ${chunkIndex + 1}/${totalChunks} do vídeo ao servidor.`,
+      };
+    }
+    if (!lastResult.ok) {
+      return {
+        url: null,
+        error: formatUploadHttpError(lastResult.status, lastResult.data?.error),
+      };
+    }
+
+    onProgress?.(Math.min(99, Math.round(((chunkIndex + 1) / totalChunks) * 100)));
+
+    if (chunkIndex === totalChunks - 1) {
+      if (lastResult.data?.ok && typeof lastResult.data.url === 'string' && lastResult.data.url.trim()) {
+        onProgress?.(100);
+        return { url: lastResult.data.url.trim() };
+      }
+      return {
+        url: null,
+        error: 'O servidor concluiu o upload mas não retornou a URL pública do vídeo.',
+      };
+    }
+  }
+
+  return { url: null, error: 'Falha inesperada ao finalizar upload do vídeo.' };
+}
+
 /**
- * Uploads a video file to `/api/media/upload` when supported by the server,
+ * Re-uploads an existing local IndexedDB video (`idb://video/...`) to `/api/media/upload`
+ * so it becomes publicly playable on fortnews.com.br across all devices.
+ */
+export async function reuploadLocalVideoToServer(
+  localUri: string,
+  onProgress?: (percent: number) => void
+): Promise<{ url: string | null; error?: string }> {
+  if (!isLocalVideoUri(localUri)) {
+    return { url: localUri };
+  }
+  const id = localUri.trim().slice(IDB_PREFIX.length);
+  const blob = await getLocalVideoBlob(id);
+  if (!blob) {
+    return {
+      url: null,
+      error: 'O arquivo original não está mais armazenado neste navegador. Selecione o vídeo novamente.',
+    };
+  }
+  const ext = blob.type.includes('webm')
+    ? 'webm'
+    : blob.type.includes('quicktime')
+      ? 'mov'
+      : 'mp4';
+  return tryUploadVideoToServer(blob, ext, onProgress);
+}
+
+/**
+ * Uploads a video file to `/api/media/upload` (using 1.5 MB chunks for files > 1.5 MB),
  * or persists it safely in IndexedDB (`idb://video/...`) as a local fallback.
  */
-export async function uploadVideoFile(file: File): Promise<UploadedVideoResult> {
+export async function uploadVideoFile(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<UploadedVideoResult> {
   if (!isLikelyVideoFile(file)) {
     throw new Error('Selecione um arquivo de vídeo válido (MP4, WebM ou MOV).');
   }
@@ -281,10 +384,11 @@ export async function uploadVideoFile(file: File): Promise<UploadedVideoResult> 
   }
 
   const sizeMb = Math.max(0.1, Math.round((file.size / (1024 * 1024)) * 10) / 10);
+  const ext = getSafeVideoExtension(file);
 
   const [posterDataUrl, serverUpload] = await Promise.all([
     captureVideoPosterDataUrl(file),
-    tryUploadVideoToServer(file),
+    tryUploadVideoToServer(file, ext, onProgress),
   ]);
 
   if (serverUpload.url) {

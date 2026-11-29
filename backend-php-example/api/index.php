@@ -1551,14 +1551,15 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
     $pdo = getPdo($config);
     requireAuth($pdo);
 
+    @set_time_limit(120);
+
     $allowedVideoExts = ['mp4', 'webm', 'mov', 'm4v', 'ogg'];
     $allowedImageExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'];
     $rawKind = strtolower(trim((string) ($_GET['kind'] ?? '')));
     $rawExt = strtolower(preg_replace('/[^a-z0-9]/i', '', (string) ($_GET['ext'] ?? '')) ?: '');
     $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
     $isImage = $rawKind === 'image'
-        || str_starts_with($contentType, 'image/')
-        || in_array($rawExt, $allowedImageExts, true);
+        || ($rawKind !== 'video' && (str_starts_with($contentType, 'image/') || in_array($rawExt, $allowedImageExts, true)));
 
     $allowedExts = $isImage ? $allowedImageExts : $allowedVideoExts;
     $defaultExt = $isImage ? 'webp' : 'mp4';
@@ -1572,11 +1573,81 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
     }
 
     $ext = in_array($rawExt, $allowedExts, true) ? $rawExt : $defaultExt;
+    $scheme = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') ? 'https' : 'http';
+    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+
+    // Suporte a upload em blocos (chunked) — evita limites baixos de post_max_size no PHP/cPanel
+    $rawUploadId = trim((string) ($_GET['uploadId'] ?? ''));
+    $chunkIndex = isset($_GET['chunkIndex']) ? (int) $_GET['chunkIndex'] : -1;
+    $totalChunks = isset($_GET['totalChunks']) ? (int) $_GET['totalChunks'] : 0;
+
+    if ($rawUploadId !== '' && $totalChunks > 1 && $chunkIndex >= 0 && $chunkIndex < $totalChunks) {
+        if (!preg_match('/^[a-zA-Z0-9_-]{8,48}$/', $rawUploadId) || $totalChunks > 120) {
+            jsonResponse(400, ['error' => 'Parâmetros de upload em blocos inválidos.']);
+        }
+
+        $tmpPath = $uploadDir . '/.tmp-' . $rawUploadId . '.' . $ext;
+        $openMode = $chunkIndex === 0 ? 'wb' : 'ab';
+        if ($chunkIndex > 0 && !file_exists($tmpPath)) {
+            jsonResponse(400, ['error' => 'Sessão de upload em blocos expirada ou incompleta. Reenvie o arquivo.']);
+        }
+
+        $in = fopen('php://input', 'rb');
+        $out = fopen($tmpPath, $openMode);
+        if ($in === false || $out === false) {
+            if (is_resource($in)) fclose($in);
+            if (is_resource($out)) fclose($out);
+            jsonResponse(500, ['error' => 'Falha ao gravar bloco de mídia no servidor.']);
+        }
+
+        $chunkBytes = 0;
+        while (!feof($in)) {
+            $buf = fread($in, 65536);
+            if ($buf === false) {
+                break;
+            }
+            $chunkBytes += strlen($buf);
+            fwrite($out, $buf);
+        }
+        fclose($in);
+        fclose($out);
+
+        clearstatcache(true, $tmpPath);
+        $accumulatedBytes = file_exists($tmpPath) ? (int) filesize($tmpPath) : 0;
+        if ($chunkBytes <= 0) {
+            @unlink($tmpPath);
+            jsonResponse(400, ['error' => 'Bloco de upload vazio recebido pelo servidor.']);
+        }
+        if ($accumulatedBytes > $maxBytes) {
+            @unlink($tmpPath);
+            jsonResponse(413, ['error' => $isImage ? 'A imagem excede o limite de 15 MB.' : 'O vídeo excede o limite de 100 MB.']);
+        }
+
+        if ($chunkIndex < $totalChunks - 1) {
+            jsonResponse(200, [
+                'ok' => true,
+                'partial' => true,
+                'chunkIndex' => $chunkIndex,
+                'totalChunks' => $totalChunks,
+                'receivedBytes' => $accumulatedBytes,
+            ]);
+        }
+
+        $fileName = $prefix . time() . '-' . bin2hex(random_bytes(5)) . '.' . $ext;
+        $targetPath = $uploadDir . '/' . $fileName;
+        if (!@rename($tmpPath, $targetPath)) {
+            @unlink($tmpPath);
+            jsonResponse(500, ['error' => "Falha ao finalizar arquivo em /uploads/{$subDir}."]);
+        }
+        @chmod($targetPath, 0644);
+
+        $publicPath = '/uploads/' . $subDir . '/' . $fileName;
+        $publicUrl = $host !== '' ? ($scheme . '://' . $host . $publicPath) : $publicPath;
+        jsonResponse(201, ['ok' => true, 'url' => $publicUrl, 'path' => $publicPath, 'sizeBytes' => $accumulatedBytes]);
+    }
+
     $fileName = $prefix . time() . '-' . bin2hex(random_bytes(5)) . '.' . $ext;
     $targetPath = $uploadDir . '/' . $fileName;
-
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
     $publicPath = '/uploads/' . $subDir . '/' . $fileName;
     $publicUrl = $host !== '' ? ($scheme . '://' . $host . $publicPath) : $publicPath;
 
@@ -1597,6 +1668,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
         if (!move_uploaded_file((string) $_FILES['file']['tmp_name'], $targetPath)) {
             jsonResponse(500, ['error' => "Falha ao mover arquivo para /uploads/{$subDir}."]);
         }
+        @chmod($targetPath, 0644);
         jsonResponse(201, ['ok' => true, 'url' => $publicUrl, 'path' => $publicPath, 'sizeBytes' => $size]);
     }
 
@@ -1631,6 +1703,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
         jsonResponse(400, ['error' => 'Nenhum dado recebido no upload. Verifique post_max_size/upload_max_filesize no PHP.']);
     }
 
+    @chmod($targetPath, 0644);
     jsonResponse(201, ['ok' => true, 'url' => $publicUrl, 'path' => $publicPath, 'sizeBytes' => $totalBytes]);
 }
 

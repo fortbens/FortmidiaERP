@@ -828,6 +828,96 @@ async function startServer() {
       return;
     }
 
+    const rawUploadId = String(req.query.uploadId || '').trim();
+    const chunkIndex = req.query.chunkIndex !== undefined ? Number(req.query.chunkIndex) : -1;
+    const totalChunks = req.query.totalChunks !== undefined ? Number(req.query.totalChunks) : 0;
+    const isChunked =
+      rawUploadId !== '' &&
+      Number.isInteger(chunkIndex) &&
+      Number.isInteger(totalChunks) &&
+      totalChunks > 1 &&
+      chunkIndex >= 0 &&
+      chunkIndex < totalChunks;
+
+    if (isChunked) {
+      if (!/^[a-zA-Z0-9_-]{8,48}$/.test(rawUploadId) || totalChunks > 120) {
+        res.status(400).json({ error: 'Parâmetros de upload em blocos inválidos.' });
+        return;
+      }
+      const tmpPath = path.join(uploadedVideosDir, `.tmp-${rawUploadId}.${ext}`);
+      if (chunkIndex > 0 && !fs.existsSync(tmpPath)) {
+        res.status(400).json({ error: 'Sessão de upload em blocos incompleta. Reenvie o vídeo.' });
+        return;
+      }
+
+      const writeStream = fs.createWriteStream(tmpPath, { flags: chunkIndex === 0 ? 'w' : 'a' });
+      let chunkBytes = 0;
+      let aborted = false;
+
+      const failChunk = (status: number, error: string) => {
+        if (aborted) return;
+        aborted = true;
+        writeStream.destroy();
+        fs.unlink(tmpPath, () => {});
+        if (!res.headersSent) res.status(status).json({ error });
+      };
+
+      req.on('data', (chunk: Buffer) => {
+        if (aborted) return;
+        chunkBytes += chunk.length;
+        if (!writeStream.write(chunk)) {
+          req.pause();
+          writeStream.once('drain', () => {
+            if (!aborted) req.resume();
+          });
+        }
+      });
+
+      req.on('end', () => {
+        if (aborted) return;
+        writeStream.end(() => {
+          if (aborted) return;
+          if (chunkBytes <= 0) {
+            failChunk(400, 'Bloco de vídeo vazio.');
+            return;
+          }
+          const statSize = fs.existsSync(tmpPath) ? fs.statSync(tmpPath).size : 0;
+          if (statSize > MAX_VIDEO_UPLOAD_BYTES) {
+            failChunk(413, 'O vídeo excede o limite de 100 MB.');
+            return;
+          }
+          if (chunkIndex < totalChunks - 1) {
+            res.status(200).json({
+              ok: true,
+              partial: true,
+              chunkIndex,
+              totalChunks,
+              receivedBytes: statSize,
+            });
+            return;
+          }
+          const randomHex = Math.random().toString(16).slice(2, 10);
+          const fileName = `vid-${Date.now()}-${randomHex}.${ext}`;
+          const finalPath = path.join(uploadedVideosDir, fileName);
+          fs.rename(tmpPath, finalPath, (renameErr) => {
+            if (renameErr) {
+              failChunk(500, 'Erro ao finalizar vídeo no servidor.');
+              return;
+            }
+            res.status(201).json({
+              ok: true,
+              url: `/uploads/videos/${fileName}`,
+              sizeBytes: statSize,
+            });
+          });
+        });
+      });
+
+      req.on('error', () => failChunk(500, 'Erro ao receber bloco do vídeo.'));
+      writeStream.on('error', () => failChunk(500, 'Erro ao gravar bloco do vídeo.'));
+      return;
+    }
+
     const randomHex = Math.random().toString(16).slice(2, 10);
     const fileName = `vid-${Date.now()}-${randomHex}.${ext}`;
     const targetPath = path.join(uploadedVideosDir, fileName);

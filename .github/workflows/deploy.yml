@@ -143,6 +143,7 @@ jobs:
           rsync -avz --delete \
             --exclude='.well-known/' \
             --exclude='api/' \
+            --exclude='uploads/' \
             --exclude='cgi-bin/' \
             --exclude='.git/' \
             -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o StrictHostKeyChecking=no" \
@@ -176,6 +177,7 @@ jobs:
             **/.well-known/**
             **/node_modules/**
             **/api/**
+            **/uploads/**
             **/cgi-bin/**
 
       - name: Enviar api/index.php via FTPS para fortmidia.com.br (preserva config.php e uploads)
@@ -270,6 +272,7 @@ jobs:
           rsync -avz --delete \
             --exclude='.well-known/' \
             --exclude='api/' \
+            --exclude='uploads/' \
             --exclude='cgi-bin/' \
             --exclude='.git/' \
             -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o StrictHostKeyChecking=no" \
@@ -299,6 +302,7 @@ jobs:
             **/.well-known/**
             **/node_modules/**
             **/api/**
+            **/uploads/**
             **/cgi-bin/**
 
       - name: Enviar api/index.php via FTPS para fortnews.com.br (preserva config.php e uploads)
