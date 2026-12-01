@@ -70,38 +70,82 @@ interface AdminDashboardProps {
   onOpenFortNewsPortal?: () => void;
 }
 
-const NAV_ITEMS: { id: AdminTabId; label: string; icon: React.ComponentType<{ className?: string }> }[] =
-  [
-    { id: 'cockpit', label: 'Cockpit Executivo', icon: LayoutDashboard },
-    { id: 'financeiro', label: 'Financeiro & Fluxo', icon: DollarSign },
-    { id: 'orcamento', label: 'Orçamentos & Mídia', icon: FileText },
-    { id: 'catalogo', label: 'Preços & Outdoors', icon: Package },
-    { id: 'publicidade', label: 'Publicidade & Anúncios', icon: Megaphone },
-    { id: 'comercial', label: 'Contratos & Leads', icon: Briefcase },
-    { id: 'cartas', label: 'Cartas & Convites PDF', icon: ScrollText },
-    { id: 'clientes', label: 'Pipeline', icon: Kanban },
-    { id: 'portal_noticias', label: 'Portal · Matérias', icon: Globe },
-    { id: 'classificados', label: 'Classificados & Rolo', icon: Store },
-    { id: 'jornalismo', label: 'Redação & Cidadão', icon: Newspaper },
-    { id: 'reporteres', label: 'Repórteres', icon: UserCheck },
-    { id: 'fontes', label: 'Fontes', icon: BookUser },
-    { id: 'marketing', label: 'Marketing & Artes', icon: Palette },
-    { id: 'estudio', label: 'Estúdio Podcast', icon: Calendar },
-    { id: 'agenda', label: 'Agenda Corporativa', icon: CalendarClock },
-    { id: 'notificacoes', label: 'Notificações', icon: Bell },
-    { id: 'relatorios', label: 'Relatórios & Checking', icon: BarChart3 },
-    { id: 'institucional', label: 'Apresentação Empresa', icon: Building2 },
-    { id: 'equipe', label: 'Equipe & Permissões', icon: Users },
-    { id: 'presets', label: 'Presets & Layout Global', icon: Layers },
-    { id: 'auditoria', label: 'Log de Auditoria', icon: History },
-    { id: 'cms', label: 'CMS Portais & Deploy', icon: Sliders },
-  ];
+type NavSectionKey = 'editorial_top' | 'portal_producao' | 'comercial_financeiro' | 'sistema_gestao';
+
+interface NavItemConfig {
+  id: AdminTabId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  section: NavSectionKey;
+  featured?: boolean;
+}
+
+const NAV_SECTION_LABELS: Record<NavSectionKey, string> = {
+  editorial_top: 'Mais Usados · Editorial',
+  portal_producao: 'Portal & Produção',
+  comercial_financeiro: 'Comercial & Financeiro',
+  sistema_gestao: 'Operação & Sistema',
+};
+
+const NAV_SECTION_ORDER: NavSectionKey[] = [
+  'editorial_top',
+  'portal_producao',
+  'comercial_financeiro',
+  'sistema_gestao',
+];
+
+const NAV_ITEMS: NavItemConfig[] = [
+  // Destaque principal no topo (os mais usados no dia a dia)
+  {
+    id: 'portal_noticias',
+    label: 'Portal · Matérias',
+    icon: Globe,
+    section: 'editorial_top',
+    featured: true,
+  },
+  {
+    id: 'jornalismo',
+    label: 'Redação & Cidadão',
+    icon: Newspaper,
+    section: 'editorial_top',
+    featured: true,
+  },
+
+  // Fluxo editorial, classificados e produção
+  { id: 'classificados', label: 'Classificados & Rolo', icon: Store, section: 'portal_producao' },
+  { id: 'marketing', label: 'Marketing & Artes', icon: Palette, section: 'portal_producao' },
+  { id: 'reporteres', label: 'Repórteres', icon: UserCheck, section: 'portal_producao' },
+  { id: 'fontes', label: 'Fontes', icon: BookUser, section: 'portal_producao' },
+  { id: 'estudio', label: 'Estúdio Podcast', icon: Calendar, section: 'portal_producao' },
+
+  // Gestão executiva, comercial e financeiro
+  { id: 'cockpit', label: 'Cockpit Executivo', icon: LayoutDashboard, section: 'comercial_financeiro' },
+  { id: 'comercial', label: 'Contratos & Leads', icon: Briefcase, section: 'comercial_financeiro' },
+  { id: 'clientes', label: 'Pipeline', icon: Kanban, section: 'comercial_financeiro' },
+  { id: 'publicidade', label: 'Publicidade & Anúncios', icon: Megaphone, section: 'comercial_financeiro' },
+  { id: 'catalogo', label: 'Preços & Outdoors', icon: Package, section: 'comercial_financeiro' },
+  { id: 'orcamento', label: 'Orçamentos & Mídia', icon: FileText, section: 'comercial_financeiro' },
+  { id: 'financeiro', label: 'Financeiro & Fluxo', icon: DollarSign, section: 'comercial_financeiro' },
+  { id: 'cartas', label: 'Cartas & Convites PDF', icon: ScrollText, section: 'comercial_financeiro' },
+
+  // Operação corporativa e configurações do sistema
+  { id: 'agenda', label: 'Agenda Corporativa', icon: CalendarClock, section: 'sistema_gestao' },
+  { id: 'notificacoes', label: 'Notificações', icon: Bell, section: 'sistema_gestao' },
+  { id: 'relatorios', label: 'Relatórios & Checking', icon: BarChart3, section: 'sistema_gestao' },
+  { id: 'institucional', label: 'Apresentação Empresa', icon: Building2, section: 'sistema_gestao' },
+  { id: 'equipe', label: 'Equipe & Permissões', icon: Users, section: 'sistema_gestao' },
+  { id: 'presets', label: 'Presets & Layout Global', icon: Layers, section: 'sistema_gestao' },
+  { id: 'auditoria', label: 'Log de Auditoria', icon: History, section: 'sistema_gestao' },
+  { id: 'cms', label: 'CMS Portais & Deploy', icon: Sliders, section: 'sistema_gestao' },
+];
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBackToPortal,
   onOpenFortNewsPortal,
 }) => {
   const {
+    pautas,
+    classifiedListings,
     citizenReports,
     leads,
     clientTasks,
@@ -296,6 +340,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const pendingPautasCount = pautas.filter(
+    (p) => p.approvalStatus === 'Aguardando Redator-Chefe'
+  ).length;
+  const pendingClassifiedsCount = classifiedListings.filter(
+    (c) => c.status === 'Aguardando Moderação' || c.status === 'Quarentena Anti-Golpe'
+  ).length;
   const pendingCitizenCount = citizenReports.filter(
     (r) => r.status === 'Aguardando Triagem'
   ).length;
@@ -482,46 +532,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          <nav aria-label="Módulos administrativos" className="mt-5 space-y-1">
-            {visibleNavItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = resolvedTab === item.id;
-              const badgeCount =
-                item.id === 'jornalismo'
-                  ? pendingCitizenCount
-                  : item.id === 'comercial'
-                    ? newLeadsCount
-                    : item.id === 'clientes'
-                      ? awaitingClientApprovalCount
-                      : item.id === 'notificacoes'
-                        ? unreadNotificationsCount
-                        : 0;
+          <nav aria-label="Módulos administrativos" className="mt-4 space-y-3">
+            {NAV_SECTION_ORDER.map((sectionKey) => {
+              const sectionItems = visibleNavItems.filter((i) => i.section === sectionKey);
+              if (sectionItems.length === 0) return null;
+
+              const isFeaturedBlock = sectionKey === 'editorial_top';
 
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-[#fa6607] text-white'
-                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
-                  }`}
+                <div
+                  key={sectionKey}
+                  className={
+                    isFeaturedBlock
+                      ? 'rounded-xl border border-[#fa6607]/35 bg-[#fa6607]/[0.07] p-2 space-y-1.5'
+                      : 'space-y-0.5'
+                  }
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {badgeCount > 0 && (
-                    <span
-                      className={`font-mono text-[11px] tabular-nums shrink-0 ${
-                        isActive ? 'text-white' : 'text-[#fa6607]'
-                      }`}
-                    >
-                      {badgeCount}
-                    </span>
-                  )}
-                </button>
+                  <div
+                    className={`px-2 text-[10px] font-bold uppercase tracking-wider ${
+                      isFeaturedBlock ? 'text-[#fa6607] pt-0.5' : 'text-zinc-500 pt-1 pb-0.5'
+                    }`}
+                  >
+                    {NAV_SECTION_LABELS[sectionKey]}
+                  </div>
+                  {sectionItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = resolvedTab === item.id;
+                    const badgeCount =
+                      item.id === 'portal_noticias'
+                        ? pendingPautasCount
+                        : item.id === 'jornalismo'
+                          ? pendingCitizenCount
+                          : item.id === 'classificados'
+                            ? pendingClassifiedsCount
+                            : item.id === 'comercial'
+                              ? newLeadsCount
+                              : item.id === 'clientes'
+                                ? awaitingClientApprovalCount
+                                : item.id === 'notificacoes'
+                                  ? unreadNotificationsCount
+                                  : 0;
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg transition-colors cursor-pointer ${
+                          item.featured ? 'px-3 py-2.5 text-xs font-semibold' : 'px-3 py-2 text-xs font-medium'
+                        } ${
+                          isActive
+                            ? 'bg-[#fa6607] text-white shadow-sm'
+                            : item.featured
+                              ? 'border border-white/10 bg-[#141418] text-white hover:border-[#fa6607]/60 hover:bg-[#1a1614]'
+                              : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              !isActive && item.featured ? 'text-[#fa6607]' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {badgeCount > 0 && (
+                          <span
+                            className={`font-mono text-[11px] font-semibold tabular-nums shrink-0 ${
+                              isActive ? 'text-white' : 'text-[#fa6607]'
+                            }`}
+                          >
+                            {badgeCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
@@ -763,47 +851,88 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              {visibleNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = resolvedTab === item.id;
-                const badgeCount =
-                  item.id === 'jornalismo'
-                    ? pendingCitizenCount
-                    : item.id === 'comercial'
-                      ? newLeadsCount
-                      : item.id === 'clientes'
-                        ? awaitingClientApprovalCount
-                        : item.id === 'notificacoes'
-                          ? unreadNotificationsCount
-                          : 0;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium cursor-pointer ${
-                      isActive ? 'bg-[#fa6607] text-white' : 'text-zinc-300 hover:bg-white/5'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {badgeCount > 0 && (
-                      <span
-                        className={`font-mono text-[11px] tabular-nums ${
-                          isActive ? 'text-white' : 'text-[#fa6607]'
+              <div className="space-y-3">
+                {NAV_SECTION_ORDER.map((sectionKey) => {
+                  const sectionItems = visibleNavItems.filter((i) => i.section === sectionKey);
+                  if (sectionItems.length === 0) return null;
+
+                  const isFeaturedBlock = sectionKey === 'editorial_top';
+
+                  return (
+                    <div
+                      key={`mob-${sectionKey}`}
+                      className={
+                        isFeaturedBlock
+                          ? 'rounded-xl border border-[#fa6607]/35 bg-[#fa6607]/[0.07] p-2 space-y-1.5'
+                          : 'space-y-1'
+                      }
+                    >
+                      <div
+                        className={`px-2 text-[10px] font-bold uppercase tracking-wider ${
+                          isFeaturedBlock ? 'text-[#fa6607] pt-0.5' : 'text-zinc-500 pt-1'
                         }`}
                       >
-                        {badgeCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                        {NAV_SECTION_LABELS[sectionKey]}
+                      </div>
+                      {sectionItems.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = resolvedTab === item.id;
+                        const badgeCount =
+                          item.id === 'portal_noticias'
+                            ? pendingPautasCount
+                            : item.id === 'jornalismo'
+                              ? pendingCitizenCount
+                              : item.id === 'classificados'
+                                ? pendingClassifiedsCount
+                                : item.id === 'comercial'
+                                  ? newLeadsCount
+                                  : item.id === 'clientes'
+                                    ? awaitingClientApprovalCount
+                                    : item.id === 'notificacoes'
+                                      ? unreadNotificationsCount
+                                      : 0;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(item.id);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs cursor-pointer ${
+                              item.featured ? 'font-semibold' : 'font-medium'
+                            } ${
+                              isActive
+                                ? 'bg-[#fa6607] text-white'
+                                : item.featured
+                                  ? 'border border-white/10 bg-[#141418] text-white hover:border-[#fa6607]/60'
+                                  : 'text-zinc-300 hover:bg-white/5'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <Icon
+                                className={`h-4 w-4 shrink-0 ${
+                                  !isActive && item.featured ? 'text-[#fa6607]' : ''
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {badgeCount > 0 && (
+                              <span
+                                className={`font-mono text-[11px] font-semibold tabular-nums ${
+                                  isActive ? 'text-white' : 'text-[#fa6607]'
+                                }`}
+                              >
+                                {badgeCount}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
 
               <div className="pt-3 mt-3 border-t border-white/10 space-y-1.5">
                 {onOpenFortNewsPortal && (
