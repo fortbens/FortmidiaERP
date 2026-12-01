@@ -186,12 +186,16 @@ interface FortMidiaContextValue extends FortMidiaState {
   publishPautaToSite: (id: string) => void;
   unpublishPauta: (id: string) => void;
   addStudioBooking: (booking: Omit<StudioBooking, 'id'>) => { ok: boolean; error?: string };
+  addStudioBookingsBulk: (
+    bookings: Omit<StudioBooking, 'id'>[]
+  ) => { addedCount: number; skippedConflicts: number };
   updateStudioBooking: (
     id: string,
     patch: Partial<Omit<StudioBooking, 'id'>>
   ) => { ok: boolean; error?: string };
   updateStudioBookingStatus: (id: string, status: StudioBooking['status']) => void;
   deleteStudioBooking: (id: string) => void;
+  deleteStudioBookingsBulk: (ids?: string[]) => void;
 
   /* Gestão de Publicidade */
   addAdvertisingCampaign: (campaign: Omit<AdvertisingCampaign, 'id'>) => void;
@@ -686,7 +690,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           contracts: parsed.contracts ?? INITIAL_CONTRACTS,
           leads: parsed.leads ?? INITIAL_LEADS,
           pautas: hydratePautasWithInternalCodes(parsed.pautas ?? INITIAL_PAUTAS),
-          studioBookings: parsed.studioBookings ?? INITIAL_STUDIO_BOOKINGS,
+          studioBookings: Array.isArray(parsed.studioBookings)
+            ? parsed.studioBookings
+            : INITIAL_STUDIO_BOOKINGS,
           financialEntries: parsed.financialEntries ?? INITIAL_FINANCIAL_ENTRIES,
           advertisingCampaigns: parsed.advertisingCampaigns ?? INITIAL_ADVERTISING_CAMPAIGNS,
           mediaBudgets: parsed.mediaBudgets ?? INITIAL_MEDIA_BUDGETS,
@@ -723,10 +729,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               : INITIAL_GLOBAL_LAYOUT_PRESETS[0].id,
           onlySuperAdminCreatesGlobalPresets:
             parsed.onlySuperAdminCreatesGlobalPresets ?? false,
-          podcastShows:
-            parsed.podcastShows && parsed.podcastShows.length > 0
-              ? parsed.podcastShows
-              : OFFICIAL_PODCASTS,
+          podcastShows: Array.isArray(parsed.podcastShows)
+            ? parsed.podcastShows
+            : OFFICIAL_PODCASTS,
           officialLetters: hydrateOfficialLetters(parsed.officialLetters),
           presetAuditLogs:
             parsed.presetAuditLogs && parsed.presetAuditLogs.length > 0
@@ -1854,6 +1859,41 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return { ok: true };
   };
 
+  const addStudioBookingsBulk: FortMidiaContextValue['addStudioBookingsBulk'] = (bookings) => {
+    const existing = [...stateRef.current.studioBookings];
+    const created: StudioBooking[] = [];
+    let skippedConflicts = 0;
+    const baseTs = Date.now();
+
+    bookings.forEach((booking, idx) => {
+      const startH = parseHourDecimal(booking.startHour);
+      const endH = startH + booking.durationHours;
+      const hasConflict = [...existing, ...created].some((b) => {
+        if (b.date !== booking.date) return false;
+        const bStart = parseHourDecimal(b.startHour);
+        const bEnd = bStart + b.durationHours;
+        return startH < bEnd && endH > bStart;
+      });
+      if (hasConflict) {
+        skippedConflicts += 1;
+        return;
+      }
+      created.push({
+        ...booking,
+        id: `stb-${baseTs}-${idx}-${Math.floor(Math.random() * 1000)}`,
+      });
+    });
+
+    if (created.length > 0) {
+      setState((prev) => ({
+        ...prev,
+        studioBookings: [...created, ...prev.studioBookings],
+      }));
+    }
+
+    return { addedCount: created.length, skippedConflicts };
+  };
+
   const updateStudioBooking: FortMidiaContextValue['updateStudioBooking'] = (id, patch) => {
     const current = state.studioBookings.find((b) => b.id === id);
     if (!current) {
@@ -1894,10 +1934,43 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteStudioBooking = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      studioBookings: prev.studioBookings.filter((b) => b.id !== id),
-    }));
+    if (!isStrictSuperAdminOperator()) {
+      setApiSyncError('Apenas o Super Admin pode excluir agendamentos do Estúdio.');
+      return;
+    }
+    setState((prev) => {
+      const next: FortMidiaState = {
+        ...prev,
+        studioBookings: prev.studioBookings.filter((b) => b.id !== id),
+      };
+      if (apiModeRef.current !== 'online') {
+        persistStateSafely(next);
+      }
+      return next;
+    });
+  };
+
+  const deleteStudioBookingsBulk = (ids?: string[]) => {
+    if (!isStrictSuperAdminOperator()) {
+      setApiSyncError('Apenas o Super Admin pode excluir agendamentos do Estúdio.');
+      return;
+    }
+    const targetIds = Array.isArray(ids) ? ids.filter(Boolean) : undefined;
+    const isDeleteAll = !targetIds || targetIds.length === 0;
+    const targetSet = targetIds ? new Set(targetIds) : null;
+
+    setState((prev) => {
+      const next: FortMidiaState = {
+        ...prev,
+        studioBookings: isDeleteAll
+          ? []
+          : prev.studioBookings.filter((b) => !targetSet?.has(b.id)),
+      };
+      if (apiModeRef.current !== 'online') {
+        persistStateSafely(next);
+      }
+      return next;
+    });
   };
 
   /* Gestão de Publicidade */
@@ -3329,10 +3402,20 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deletePodcastShow = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      podcastShows: prev.podcastShows.filter((s) => s.id !== id),
-    }));
+    if (!isStrictSuperAdminOperator()) {
+      setApiSyncError('Apenas o Super Admin pode excluir programas da Grade Oficial do Estúdio.');
+      return;
+    }
+    setState((prev) => {
+      const next: FortMidiaState = {
+        ...prev,
+        podcastShows: prev.podcastShows.filter((s) => s.id !== id),
+      };
+      if (apiModeRef.current !== 'online') {
+        persistStateSafely(next);
+      }
+      return next;
+    });
   };
 
   /* Cartas Oficiais, Convites & Propostas PDF */
@@ -3977,9 +4060,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         publishPautaToSite,
         unpublishPauta,
         addStudioBooking,
+        addStudioBookingsBulk,
         updateStudioBooking,
         updateStudioBookingStatus,
         deleteStudioBooking,
+        deleteStudioBookingsBulk,
         addAdvertisingCampaign,
         updateAdvertisingStatus,
         updateArtworkStatus,

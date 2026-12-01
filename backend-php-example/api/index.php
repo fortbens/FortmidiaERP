@@ -1347,6 +1347,52 @@ if ($resource === 'state') {
         if (!isset($body['state']) || !is_array($body['state'])) {
             jsonResponse(400, ['error' => 'Payload "state" inválido.']);
         }
+
+        // Proteção server-side: apenas Super Admin (Nível 1) pode excluir agendamentos de estúdio ou programas da grade oficial
+        if ((int) ($user['hierarchyLevel'] ?? 99) !== 1) {
+            $existingStmt = $pdo->prepare(
+                'SELECT payload_json FROM app_state_snapshots WHERE snapshot_key = :k LIMIT 1'
+            );
+            $existingStmt->execute([':k' => 'fortmidia_portal_state']);
+            $existingRow = $existingStmt->fetch();
+            if ($existingRow && !empty($existingRow['payload_json'])) {
+                $existingState = json_decode((string) $existingRow['payload_json'], true);
+                if (is_array($existingState)) {
+                    $extractIds = static function (array $source, string $key): array {
+                        if (!isset($source[$key]) || !is_array($source[$key])) {
+                            return [];
+                        }
+                        $ids = [];
+                        foreach ($source[$key] as $item) {
+                            if (is_array($item) && isset($item['id']) && (is_string($item['id']) || is_int($item['id']))) {
+                                $id = trim((string) $item['id']);
+                                if ($id !== '') {
+                                    $ids[$id] = true;
+                                }
+                            }
+                        }
+                        return $ids;
+                    };
+
+                    $prevBookingIds = $extractIds($existingState, 'studioBookings');
+                    $nextBookingIds = $extractIds($body['state'], 'studioBookings');
+                    foreach (array_keys($prevBookingIds) as $bkId) {
+                        if (!isset($nextBookingIds[$bkId])) {
+                            jsonResponse(403, ['error' => 'Apenas o Super Admin pode excluir agendamentos do Estúdio.']);
+                        }
+                    }
+
+                    $prevShowIds = $extractIds($existingState, 'podcastShows');
+                    $nextShowIds = $extractIds($body['state'], 'podcastShows');
+                    foreach (array_keys($prevShowIds) as $showId) {
+                        if (!isset($nextShowIds[$showId])) {
+                            jsonResponse(403, ['error' => 'Apenas o Super Admin pode excluir programas da Grade Oficial do Estúdio.']);
+                        }
+                    }
+                }
+            }
+        }
+
         $encoded = json_encode($body['state'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $stmt = $pdo->prepare(
             'INSERT INTO app_state_snapshots (snapshot_key, payload_json, updated_by)

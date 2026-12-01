@@ -1133,7 +1133,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {resolvedTab === 'reporteres' && <ReportersModule />}
           {resolvedTab === 'fontes' && <SourcesModule />}
           {resolvedTab === 'marketing' && <MarketingStudioModule initialPautaId={studioPautaId} />}
-          {resolvedTab === 'estudio' && <StudioScheduleModule />}
+          {resolvedTab === 'estudio' && <StudioScheduleModule isSuperAdmin={isSuperAdmin} />}
           {resolvedTab === 'agenda' && <AgendaModule />}
           {resolvedTab === 'notificacoes' && (
             <NotificationsModule onNavigateTab={(tab) => setActiveTab(tab)} />
