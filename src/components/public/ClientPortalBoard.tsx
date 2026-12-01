@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -24,6 +25,7 @@ import { OFFICIAL_FORTMIDIA_LOGO_URL } from '../FortMidiaLogo';
 interface ClientPortalBoardProps {
   onBackToPortal?: () => void;
   adminMode?: boolean;
+  isSuperAdmin?: boolean;
   lockedClientName?: string;
 }
 
@@ -62,18 +64,37 @@ const KANBAN_COLUMNS: {
 export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
   onBackToPortal,
   adminMode = false,
+  isSuperAdmin,
   lockedClientName,
 }) => {
   const {
     clientTasks,
     siteSettings,
     teamMembers,
+    activeAdminUserId,
     addClientTask,
     updateClientTask,
     moveClientTaskStage,
     toggleClientChecklistItem,
     deleteClientTask,
+    deleteClientTasksBulk,
   } = useFortMidia();
+
+  const activeOperator = useMemo(
+    () => teamMembers.find((m) => m.id === activeAdminUserId),
+    [teamMembers, activeAdminUserId]
+  );
+
+  const effectiveSuperAdmin =
+    typeof isSuperAdmin === 'boolean'
+      ? isSuperAdmin
+      : Boolean(
+          activeOperator &&
+            (activeOperator.hierarchyLevel === 1 ||
+              activeOperator.role === 'Super Admin / Diretoria')
+        );
+
+  const canDeleteProjects = adminMode && !lockedClientName && effectiveSuperAdmin;
 
   const distinctClients = useMemo(
     () => Array.from(new Set(clientTasks.map((t) => t.clientName))),
@@ -87,6 +108,9 @@ export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
   const [activeCard, setActiveCard] = useState<ClientServiceTask | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
+  const [confirmModalDelete, setConfirmModalDelete] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   // Admin Create Card State
   const [showNewCardForm, setShowNewCardForm] = useState(false);
@@ -176,6 +200,38 @@ export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
         : 'Arte/serviço aprovado pelo cliente para veiculação.',
     });
     showTempNotice('Aprovação registrada! Cartão avançou para Em Veiculação / No Ar.');
+  };
+
+  const handleConfirmDeleteSingle = (task: ClientServiceTask) => {
+    if (!canDeleteProjects) return;
+    deleteClientTask(task.id);
+    setConfirmDeleteTaskId(null);
+    setConfirmModalDelete(false);
+    if (activeCard?.id === task.id) {
+      setActiveCard(null);
+    }
+    showTempNotice(`Projeto "${task.title}" excluído do Pipeline.`);
+  };
+
+  const handleConfirmBulkDelete = () => {
+    if (!canDeleteProjects || visibleTasks.length === 0) return;
+    const isAllPipeline =
+      selectedClient === 'Todos' && !accessCodeInput.trim();
+    const count = visibleTasks.length;
+    if (isAllPipeline) {
+      deleteClientTasksBulk();
+    } else {
+      deleteClientTasksBulk(visibleTasks.map((t) => t.id));
+      setSelectedClient('Todos');
+    }
+    setConfirmBulkDelete(false);
+    setConfirmDeleteTaskId(null);
+    setActiveCard(null);
+    showTempNotice(
+      isAllPipeline
+        ? `Todos os ${count} projetos do Pipeline foram excluídos.`
+        : `${count} projetos filtrados foram excluídos do Pipeline.`
+    );
   };
 
   return (
@@ -280,6 +336,18 @@ export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   {showNewCardForm ? 'Fechar Cartão' : 'Novo Cartão no Pipeline'}
                 </button>
+                {canDeleteProjects && visibleTasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkDelete((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {selectedClient === 'Todos'
+                      ? `Excluir Projetos (${visibleTasks.length})`
+                      : `Excluir de ${selectedClient} (${visibleTasks.length})`}
+                  </button>
+                )}
               </>
             )}
 
@@ -313,6 +381,45 @@ export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
           <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-300">
             <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{notice}</span>
+          </div>
+        )}
+
+        {/* Inline Bulk Delete Confirmation (Super Admin Only) */}
+        {canDeleteProjects && confirmBulkDelete && visibleTasks.length > 0 && (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-xl border border-red-500/45 bg-red-950/40 p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2.5 text-xs text-red-100">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-400 mt-0.5" aria-hidden="true" />
+              <div>
+                <div className="font-semibold text-red-200">
+                  Confirmar exclusão em massa do Pipeline (Super Admin)
+                </div>
+                <p className="mt-0.5 text-red-100/85">
+                  {selectedClient === 'Todos'
+                    ? `Todos os ${visibleTasks.length} projetos do Pipeline serão removidos permanentemente do banco de produção.`
+                    : `Os ${visibleTasks.length} projetos do cliente "${selectedClient}" serão removidos permanentemente do banco de produção.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/5 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkDelete}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Confirmar Exclusão ({visibleTasks.length})
+              </button>
+            </div>
           </div>
         )}
 
@@ -488,22 +595,75 @@ export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
                             <span className="font-semibold text-[#FF6600] truncate">
                               {task.serviceType}
                             </span>
-                            <span
-                              className={`font-semibold px-1.5 py-0.5 rounded ${
-                                task.priority === 'Urgente'
-                                  ? 'bg-red-500/20 text-red-300'
-                                  : task.priority === 'Alta'
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : 'bg-zinc-700/40 text-zinc-300'
-                              }`}
-                            >
-                              {task.priority}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span
+                                className={`font-semibold px-1.5 py-0.5 rounded ${
+                                  task.priority === 'Urgente'
+                                    ? 'bg-red-500/20 text-red-300'
+                                    : task.priority === 'Alta'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-zinc-700/40 text-zinc-300'
+                                }`}
+                              >
+                                {task.priority}
+                              </span>
+                              {canDeleteProjects && (
+                                <button
+                                  type="button"
+                                  draggable={false}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteTaskId((prev) =>
+                                      prev === task.id ? null : task.id
+                                    );
+                                  }}
+                                  title="Excluir projeto do Pipeline (Super Admin)"
+                                  aria-label={`Excluir projeto ${task.title}`}
+                                  className={`inline-flex h-6 w-6 items-center justify-center rounded border transition-colors cursor-pointer ${
+                                    confirmDeleteTaskId === task.id
+                                      ? 'border-red-500/60 bg-red-500/20 text-red-200'
+                                      : 'border-white/10 text-zinc-400 hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300'
+                                  }`}
+                                >
+                                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
                           </div>
+
+                          {canDeleteProjects && confirmDeleteTaskId === task.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-red-500/45 bg-red-950/60 px-2.5 py-2 text-[11px]"
+                            >
+                              <span className="font-medium text-red-200">
+                                Excluir projeto?
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTaskId(null)}
+                                  className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                                >
+                                  Não
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleConfirmDeleteSingle(task)}
+                                  className="rounded bg-red-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-red-500 cursor-pointer"
+                                >
+                                  Sim, excluir
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           <button
                             type="button"
-                            onClick={() => setActiveCard(task)}
+                            onClick={() => {
+                              setConfirmModalDelete(false);
+                              setActiveCard(task);
+                            }}
                             className="block w-full text-left font-display text-xs font-bold leading-snug text-white hover:text-[#FF6600] cursor-pointer"
                           >
                             {task.title}
@@ -708,18 +868,37 @@ export const ClientPortalBoard: React.FC<ClientPortalBoardProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
-              {adminMode ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    deleteClientTask(syncedActiveCard.id);
-                    setActiveCard(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs text-red-300 hover:bg-red-500/10 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Excluir Cartão
-                </button>
+              {canDeleteProjects ? (
+                confirmModalDelete ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-red-500/45 bg-red-950/50 px-3 py-1.5">
+                    <span className="text-[11px] font-medium text-red-200">
+                      Confirmar exclusão?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmModalDelete(false)}
+                      className="rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmDeleteSingle(syncedActiveCard)}
+                      className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500 cursor-pointer"
+                    >
+                      Excluir Projeto
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmModalDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 px-3 py-2 text-xs text-red-300 hover:bg-red-500/15 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Excluir Projeto
+                  </button>
+                )
               ) : (
                 <span className="text-[11px] text-zinc-500">
                   Atualizado: {syncedActiveCard.updatedAt}

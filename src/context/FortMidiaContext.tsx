@@ -247,6 +247,7 @@ interface FortMidiaContextValue extends FortMidiaState {
   moveClientTaskStage: (id: string, stage: ClientKanbanStage) => void;
   toggleClientChecklistItem: (taskId: string, checklistId: string) => void;
   deleteClientTask: (id: string) => void;
+  deleteClientTasksBulk: (ids?: string[]) => void;
 
   /* CMS Completo (FortMídia & Jornal FortNews) */
   updateSiteSettings: (patch: Partial<SiteSettings>) => void;
@@ -2503,15 +2504,70 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
+  const isStrictSuperAdminOperator = (): boolean => {
+    const active = stateRef.current.teamMembers.find(
+      (m) => m.id === stateRef.current.activeAdminUserId
+    );
+    if (!active) return false;
+    return active.hierarchyLevel === 1 || active.role === 'Super Admin / Diretoria';
+  };
+
   const deleteClientTask = (id: string) => {
+    if (!isStrictSuperAdminOperator()) {
+      setApiSyncError('Apenas o Super Admin pode excluir projetos do Pipeline.');
+      return;
+    }
     const prevTasks = stateRef.current.clientTasks;
-    setState((prev) => ({
-      ...prev,
-      clientTasks: prev.clientTasks.filter((t) => t.id !== id),
-    }));
-    runApiMutation('excluir tarefa do pipeline', () => crmApi.deleteTask(id), {
+    setState((prev) => {
+      const next: FortMidiaState = {
+        ...prev,
+        clientTasks: prev.clientTasks.filter((t) => t.id !== id),
+      };
+      if (apiModeRef.current !== 'online') {
+        persistStateSafely(next);
+      }
+      return next;
+    });
+    runApiMutation('excluir projeto do pipeline', () => crmApi.deleteTask(id), {
       onRollback: () => setState((prev) => ({ ...prev, clientTasks: prevTasks })),
     });
+  };
+
+  const deleteClientTasksBulk = (ids?: string[]) => {
+    if (!isStrictSuperAdminOperator()) {
+      setApiSyncError('Apenas o Super Admin pode excluir projetos do Pipeline.');
+      return;
+    }
+    const prevTasks = stateRef.current.clientTasks;
+    const targetIds = Array.isArray(ids) ? ids.filter(Boolean) : undefined;
+    const isDeleteAll = !targetIds || targetIds.length === 0;
+    const targetSet = targetIds ? new Set(targetIds) : null;
+
+    setState((prev) => {
+      const next: FortMidiaState = {
+        ...prev,
+        clientTasks: isDeleteAll
+          ? []
+          : prev.clientTasks.filter((t) => !targetSet?.has(t.id)),
+      };
+      if (apiModeRef.current !== 'online') {
+        persistStateSafely(next);
+      }
+      return next;
+    });
+
+    runApiMutation(
+      isDeleteAll
+        ? 'excluir todos os projetos do pipeline'
+        : `excluir ${targetIds.length} projetos do pipeline`,
+      () =>
+        crmApi.deleteTasksBulk(
+          isDeleteAll ? { all: true } : { ids: targetIds }
+        ),
+      {
+        onRollback: () => setState((prev) => ({ ...prev, clientTasks: prevTasks })),
+      }
+    );
   };
 
   /* CMS Completo */
@@ -3958,6 +4014,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         moveClientTaskStage,
         toggleClientChecklistItem,
         deleteClientTask,
+        deleteClientTasksBulk,
         updateSiteSettings,
         updateNewsPortalSettings,
         saveCmsChangesNow,

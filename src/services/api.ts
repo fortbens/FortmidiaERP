@@ -624,8 +624,16 @@ export const crmApi = {
       }
     ),
   deleteTask: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/clientes/tasks/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
+    apiRequest<{ ok: boolean; deletedCount?: number }>(
+      `/clientes/tasks/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+  deleteTasksBulk: (payload: { ids?: string[]; all?: boolean }) =>
+    apiRequest<{ ok: boolean; deletedCount?: number }>('/clientes/tasks/bulk-delete', {
+      method: 'POST',
+      body: payload,
     }),
 };
 

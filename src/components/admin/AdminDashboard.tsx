@@ -1107,6 +1107,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {resolvedTab === 'clientes' && (
             <ClientPortalBoard
               adminMode
+              isSuperAdmin={isSuperAdmin}
               lockedClientName={
                 activeOperator?.role === 'Cliente / Anunciante'
                   ? activeOperator.linkedClientName || activeOperator.name

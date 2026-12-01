@@ -483,11 +483,13 @@ function requireAdmin(PDO $pdo): array
     return $user;
 }
 
-function requireSuperAdmin(PDO $pdo): array
-{
+function requireSuperAdmin(
+    PDO $pdo,
+    string $errorMessage = 'Apenas o Super Admin pode criar usuários ou definir/alterar senhas de acesso.'
+): array {
     $user = requireAuth($pdo);
     if ((int) ($user['hierarchyLevel'] ?? 99) !== 1) {
-        jsonResponse(403, ['error' => 'Apenas o Super Admin pode criar usuários ou definir/alterar senhas de acesso.']);
+        jsonResponse(403, ['error' => $errorMessage]);
     }
     return $user;
 }
@@ -2298,7 +2300,34 @@ if ($resource === 'clientes') {
             jsonResponse(200, ['items' => array_map('formatTaskRow', $rows)]);
         }
 
-        if ($method === 'POST') {
+        if (($method === 'POST' && $itemId === 'bulk-delete') || ($method === 'DELETE' && $itemId === null)) {
+            requireSuperAdmin($pdo, 'Apenas o Super Admin pode excluir projetos do Pipeline.');
+            $b = readJsonBody();
+            $deleteAll = !empty($b['all']) && $b['all'] === true;
+            $rawIds = isset($b['ids']) && is_array($b['ids']) ? $b['ids'] : [];
+            $cleanIds = array_values(array_unique(array_filter(
+                array_map(static fn ($v): string => is_string($v) || is_int($v) ? trim((string) $v) : '', $rawIds),
+                static fn (string $v): bool => $v !== '' && strlen($v) <= 120
+            )));
+
+            if (count($cleanIds) > 0) {
+                $cleanIds = array_slice($cleanIds, 0, 500);
+                $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
+                $stmt = $pdo->prepare("DELETE FROM crm_client_tasks WHERE id IN ({$placeholders})");
+                $stmt->execute($cleanIds);
+                jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
+            }
+
+            if ($deleteAll) {
+                $stmt = $pdo->prepare('DELETE FROM crm_client_tasks');
+                $stmt->execute();
+                jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
+            }
+
+            jsonResponse(400, ['error' => 'Informe os IDs dos projetos ou confirme a exclusão total (all: true).']);
+        }
+
+        if ($method === 'POST' && $itemId === null) {
             $b = readJsonBody();
             $row = buildTaskDbRow($b, true);
             insertFilteredRow($pdo, 'crm_client_tasks', $row, false);
@@ -2319,9 +2348,10 @@ if ($resource === 'clientes') {
         }
 
         if ($method === 'DELETE' && $itemId) {
+            requireSuperAdmin($pdo, 'Apenas o Super Admin pode excluir projetos do Pipeline.');
             $stmt = $pdo->prepare('DELETE FROM crm_client_tasks WHERE id = :id');
             $stmt->execute([':id' => $itemId]);
-            jsonResponse(200, ['ok' => true]);
+            jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
         }
     }
 }
