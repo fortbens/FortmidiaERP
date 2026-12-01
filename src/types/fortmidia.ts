@@ -289,10 +289,17 @@ export interface SiteVideoItem {
   createdAt: string;
 }
 
+export interface BrandLogoPreset {
+  id?: string;
+  label: string;
+  url: string;
+}
+
 export interface SiteSettings {
   brandName: string;
   brandHighlight: string;
   logoUrl: string;
+  officialBrandLogos?: BrandLogoPreset[];
   faviconUrl?: string;
   logoMode: 'wordmark' | 'image';
   logoHeightPx?: number;
@@ -658,6 +665,7 @@ export interface MarketingArtPreset {
   bgImageUrl?: string;
   artFrameTemplate?: 'classic' | 'fortnews_editorial';
   showEditorialLogo?: boolean;
+  showPhotoOrangeGradient?: boolean;
   editorialLogoUrl?: string;
   editorialLogoScale?: number;
   editorialLogoAlign?: 'center' | 'left';

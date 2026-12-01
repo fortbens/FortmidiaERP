@@ -87,9 +87,63 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
   );
   const [newCmsPresetName, setNewCmsPresetName] = useState('');
   const [showNewCmsPresetForm, setShowNewCmsPresetForm] = useState(false);
+  const [newOfficialLogoLabel, setNewOfficialLogoLabel] = useState('');
   const [tickerRegion, setTickerRegion] = useState('CIMBAJU (Franco da Rocha, Caieiras, Morato, Cajamar, Mairiporã)');
   const [generatingTicker, setGeneratingTicker] = useState(false);
   const [tickerError, setTickerError] = useState('');
+
+  const officialBrandLogos = siteSettings.officialBrandLogos ?? OFFICIAL_BRAND_LOGOS;
+
+  const isSafeLogoSource = (rawUrl: string): boolean => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+    if (/^data:image\/(png|jpeg|jpg|webp|gif|avif|svg\+xml);base64,/i.test(trimmed)) return true;
+    return /^https?:\/\//i.test(trimmed);
+  };
+
+  const handleAddOfficialBrandLogo = (
+    url: string,
+    customLabel?: string,
+    applyImmediately = true
+  ) => {
+    const cleanUrl = url.trim();
+    if (!isSafeLogoSource(cleanUrl)) {
+      flashNotice('Informe uma imagem válida (upload PNG/JPG/WebP ou URL https://).');
+      return;
+    }
+    const cleanLabel =
+      (customLabel ?? newOfficialLogoLabel).trim() ||
+      `Logo Oficial ${officialBrandLogos.length + 1}`;
+    const alreadyExists = officialBrandLogos.some((item) => item.url === cleanUrl);
+    const nextList = alreadyExists
+      ? officialBrandLogos.map((item) =>
+          item.url === cleanUrl ? { ...item, label: cleanLabel } : item
+        )
+      : [
+          ...officialBrandLogos,
+          { id: `brand-logo-${Date.now()}`, label: cleanLabel, url: cleanUrl },
+        ];
+    updateSiteSettings({
+      officialBrandLogos: nextList,
+      ...(applyImmediately ? { logoUrl: cleanUrl, logoMode: 'image' } : {}),
+    });
+    setNewOfficialLogoLabel('');
+    flashNotice(`Novo modelo oficial "${cleanLabel}" salvo nos presets.`);
+  };
+
+  const handleDeleteOfficialBrandLogo = (indexToRemove: number) => {
+    const target = officialBrandLogos[indexToRemove];
+    if (!target) return;
+    const nextList = officialBrandLogos.filter((_, idx) => idx !== indexToRemove);
+    updateSiteSettings({ officialBrandLogos: nextList });
+    flashNotice(`Logotipo "${target.label}" removido dos presets.`);
+  };
+
+  const handleRestoreDefaultBrandLogos = () => {
+    updateSiteSettings({ officialBrandLogos: OFFICIAL_BRAND_LOGOS });
+    flashNotice('Logotipos padrão iniciais restaurados nos presets.');
+  };
 
   // New Service/Quota form
   const [qTitle, setQTitle] = useState('');
@@ -612,55 +666,125 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-zinc-400 mb-2">
-                Selecionar Logotipo Oficial ou Enviar Novo
-              </label>
-              <div className="grid grid-cols-3 gap-2 mb-3">
-                {OFFICIAL_BRAND_LOGOS.map((logo) => (
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label className="block text-[11px] font-medium text-zinc-400">
+                  Selecionar Logotipo Oficial ou Enviar Novo ({officialBrandLogos.length})
+                </label>
+                {officialBrandLogos.length === 0 && !brandLockedForOperator && (
                   <button
-                    key={logo.url}
                     type="button"
-                    disabled={brandLockedForOperator}
-                    onClick={() => {
-                      updateSiteSettings({ logoUrl: logo.url, logoMode: 'image' });
-                      flashNotice(`Logo alterado para: ${logo.label}`);
-                    }}
-                    className={`rounded-lg border p-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
-                      siteSettings.logoUrl === logo.url
-                        ? 'border-[#FF6600] bg-[#FF6600]/10'
-                        : 'border-white/10 bg-[#0A0A0A] hover:border-white/25'
-                    }`}
+                    onClick={handleRestoreDefaultBrandLogos}
+                    className="text-[11px] font-semibold text-[#FF6600] hover:underline cursor-pointer"
                   >
-                    <MediaFrame
-                      src={logo.url}
-                      alt={logo.label}
-                      className="h-12 w-full object-contain rounded"
-                    />
-                    <div className="mt-1 text-[10px] text-zinc-300 truncate">{logo.label}</div>
+                    Restaurar modelos iniciais
                   </button>
-                ))}
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <label
-                  className={`inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 ${
-                    brandLockedForOperator ? 'opacity-50 pointer-events-none' : 'hover:bg-white/5 cursor-pointer'
-                  }`}
-                >
-                  <Upload className="h-3.5 w-3.5 text-[#FF6600]" aria-hidden="true" />
-                  Fazer Upload de Novo Logo
+              {officialBrandLogos.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
+                  {officialBrandLogos.map((logo, idx) => {
+                    const isSelected = siteSettings.logoUrl === logo.url;
+                    return (
+                      <div
+                        key={logo.id || `${logo.url}-${idx}`}
+                        className={`group relative rounded-lg border p-2 transition-colors ${
+                          isSelected
+                            ? 'border-[#FF6600] bg-[#FF6600]/10'
+                            : 'border-white/10 bg-[#0A0A0A] hover:border-white/25'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={brandLockedForOperator}
+                          onClick={() => {
+                            updateSiteSettings({ logoUrl: logo.url, logoMode: 'image' });
+                            flashNotice(`Logo alterado para: ${logo.label}`);
+                          }}
+                          className="w-full text-left cursor-pointer disabled:opacity-50"
+                        >
+                          <MediaFrame
+                            src={logo.url}
+                            alt={logo.label}
+                            className="h-12 w-full object-contain rounded"
+                          />
+                          <div className="mt-1.5 pr-5 text-[10px] text-zinc-300 truncate">
+                            {logo.label}
+                          </div>
+                        </button>
+                        {!brandLockedForOperator && (
+                          <button
+                            type="button"
+                            title={`Excluir "${logo.label}" dos presets`}
+                            aria-label={`Excluir logotipo ${logo.label} dos presets`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteOfficialBrandLogo(idx);
+                            }}
+                            className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#121215]/90 text-zinc-400 hover:border-red-500/50 hover:bg-red-950/80 hover:text-red-300 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="mb-3 rounded-lg border border-dashed border-white/15 bg-[#0A0A0A] p-4 text-center text-[11px] text-zinc-400">
+                  Nenhum logotipo salvo nos presets. Suba abaixo seus novos modelos oficiais.
+                </div>
+              )}
+
+              {/* Subir Novo Modelo Oficial para os Presets */}
+              <div className="rounded-lg border border-[#FF6600]/25 bg-[#0A0A0A] p-3 mb-3 space-y-2.5">
+                <div className="text-[11px] font-semibold text-zinc-200">
+                  Subir Novo Modelo Oficial para os Presets
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <input
-                    type="file"
-                    accept="image/*"
+                    type="text"
                     disabled={brandLockedForOperator}
-                    className="hidden"
-                    onChange={(e) =>
-                      handleImageFileUpload(e, (url) =>
-                        updateSiteSettings({ logoUrl: url, logoMode: 'image' })
-                      )
-                    }
+                    value={newOfficialLogoLabel}
+                    onChange={(e) => setNewOfficialLogoLabel(e.target.value)}
+                    placeholder="Nome do modelo (ex: FortMídia Nova Marca 2026)"
+                    className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#121215] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FF6600] focus:outline-none disabled:opacity-50"
                   />
-                </label>
+                  <label
+                    className={`inline-flex items-center gap-1.5 rounded-lg bg-[#FF6600] px-3 py-1.5 text-xs font-semibold text-white ${
+                      brandLockedForOperator
+                        ? 'opacity-50 pointer-events-none'
+                        : 'hover:bg-[#e55a00] cursor-pointer'
+                    }`}
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    Subir Novo Modelo Oficial
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={brandLockedForOperator}
+                      className="hidden"
+                      onChange={(e) => {
+                        const rawName = e.target.files?.[0]?.name || '';
+                        const fallbackLabel = rawName
+                          .replace(/\.[^.]+$/, '')
+                          .replace(/[_-]+/g, ' ')
+                          .trim();
+                        handleImageFileUpload(e, (url) =>
+                          handleAddOfficialBrandLogo(
+                            url,
+                            newOfficialLogoLabel.trim() || fallbackLabel || undefined,
+                            true
+                          )
+                        );
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
                 <input
                   type="text"
                   disabled={brandLockedForOperator}
@@ -669,6 +793,21 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                   placeholder="Ou cole a URL da imagem do logo..."
                   className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none disabled:opacity-50"
                 />
+                <button
+                  type="button"
+                  disabled={brandLockedForOperator || !siteSettings.logoUrl.trim()}
+                  onClick={() =>
+                    handleAddOfficialBrandLogo(
+                      siteSettings.logoUrl,
+                      newOfficialLogoLabel.trim() || undefined,
+                      true
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-[#FF6600]/60 hover:text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5 text-[#FF6600]" aria-hidden="true" />
+                  Salvar URL nos Presets
+                </button>
               </div>
             </div>
 
@@ -1688,10 +1827,32 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-medium text-zinc-400 mb-1">
-                Logo do Jornal FortNews (Upload ou URL)
+            <div className="space-y-2">
+              <label className="block text-[11px] font-medium text-zinc-400">
+                Logo do Jornal FortNews (Modelos Oficiais, Upload ou URL)
               </label>
+              {officialBrandLogos.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {officialBrandLogos.map((logo, idx) => (
+                    <button
+                      key={logo.id || `fn-logo-${idx}`}
+                      type="button"
+                      disabled={brandLockedForOperator}
+                      onClick={() => {
+                        updateNewsPortalSettings({ logoUrl: logo.url });
+                        flashNotice(`Logo do FortNews alterado para: ${logo.label}`);
+                      }}
+                      className={`rounded-md border px-2 py-1 text-[10px] font-medium cursor-pointer disabled:opacity-50 ${
+                        newsPortalSettings.logoUrl === logo.url
+                          ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                          : 'border-white/10 bg-[#0A0A0A] text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {logo.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <input
                   type="text"

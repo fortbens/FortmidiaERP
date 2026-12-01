@@ -331,6 +331,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   const [formatId, setFormatId] = useState<FormatId>('feed_4_5');
   const [artFrameTemplate, setArtFrameTemplate] = useState<ArtFrameTemplate>('fortnews_editorial');
   const [showEditorialLogo, setShowEditorialLogo] = useState<boolean>(true);
+  const [showPhotoOrangeGradient, setShowPhotoOrangeGradient] = useState<boolean>(true);
   const [editorialLogoUrl, setEditorialLogoUrl] = useState<string>(OFFICIAL_FORTNEWS_VECTOR_LOGO);
   const [editorialLogoScale, setEditorialLogoScale] = useState<number>(100);
   const [editorialLogoAlign, setEditorialLogoAlign] = useState<'center' | 'left'>('center');
@@ -340,6 +341,11 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   const [newPresetName, setNewPresetName] = useState('');
   const [showNewPresetInput, setShowNewPresetInput] = useState(false);
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
+
+  const officialBrandLogos =
+    siteSettings.officialBrandLogos && siteSettings.officialBrandLogos.length > 0
+      ? siteSettings.officialBrandLogos
+      : OFFICIAL_BRAND_LOGOS;
 
   const activePresetObj = marketingPresets.find((p) => p.id === selectedPresetId);
   const presetLockedForOperator =
@@ -400,9 +406,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   // Watermark 100% Editable
   const [watermarkEnabled, setWatermarkEnabled] = useState(true);
   const [watermarkType, setWatermarkType] = useState<'text' | 'logo'>('logo');
-  const [watermarkText, setWatermarkText] = useState('@jornalfortnews');
+  const [watermarkText, setWatermarkText] = useState('@grupofortnews');
   const [watermarkLogoUrl, setWatermarkLogoUrl] = useState(
-    newsPortalSettings.logoUrl || OFFICIAL_BRAND_LOGOS[2].url
+    newsPortalSettings.logoUrl || officialBrandLogos[2]?.url || officialBrandLogos[0]?.url || ''
   );
   const [watermarkPos, setWatermarkPos] = useState<WatermarkPos>('top-right');
   const [watermarkOpacity, setWatermarkOpacity] = useState(85);
@@ -506,7 +512,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   );
   const [inviteDate, setInviteDate] = useState('QUINTA · 21 NOV');
   const [inviteTime, setInviteTime] = useState('17H00 AO VIVO');
-  const [inviteChannel, setInviteChannel] = useState('YouTube FortNews & @jornalfortnews');
+  const [inviteChannel, setInviteChannel] = useState('YouTube FortNews & @grupofortnews');
   const [guestPhotoScale, setGuestPhotoScale] = useState(100);
   const [hostPhotoScale, setHostPhotoScale] = useState(100);
   const [programLogoScale, setProgramLogoScale] = useState(100);
@@ -674,7 +680,12 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     setOuterBorderThickness(preset.outerBorderThickness);
     setWatermarkEnabled(preset.watermarkEnabled);
     setWatermarkType(preset.watermarkType);
-    setWatermarkText(preset.watermarkText);
+    setWatermarkText(
+      (preset.watermarkText || '@grupofortnews').replace(
+        /@fortnewsfr_|@fortnews_|@jornalfortnews/gi,
+        '@grupofortnews'
+      )
+    );
     setWatermarkLogoUrl(preset.watermarkLogoUrl);
     setWatermarkPos(preset.watermarkPos);
     setWatermarkOpacity(preset.watermarkOpacity);
@@ -695,6 +706,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     if (preset.artFrameTemplate) setArtFrameTemplate(preset.artFrameTemplate);
     if (typeof preset.showEditorialLogo === 'boolean') {
       setShowEditorialLogo(preset.showEditorialLogo);
+    }
+    if (typeof preset.showPhotoOrangeGradient === 'boolean') {
+      setShowPhotoOrangeGradient(preset.showPhotoOrangeGradient);
     }
     if (preset.editorialLogoUrl) {
       setEditorialLogoUrl(
@@ -760,6 +774,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       bgImageUrl: studioMode === 'convite' ? bgImageUrl : existing?.bgImageUrl,
       artFrameTemplate,
       showEditorialLogo,
+      showPhotoOrangeGradient,
       editorialLogoUrl,
       editorialLogoScale,
       editorialLogoAlign,
@@ -854,15 +869,17 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           ctx.drawImage(bgImg, dx, dy, dw, dh);
         }
 
-        // Smooth orange gradient along the bottom edge of the photo (matching official FortNews layout)
-        const orangeGradH = Math.round(photoH * 0.25);
-        const orangeGrad = ctx.createLinearGradient(0, photoBottomY - orangeGradH, 0, photoBottomY);
-        orangeGrad.addColorStop(0, hexToRgba(accent, 0));
-        orangeGrad.addColorStop(0.55, hexToRgba(accent, 0.52));
-        orangeGrad.addColorStop(0.85, hexToRgba(accent, 0.88));
-        orangeGrad.addColorStop(1, hexToRgba(accent, 0.96));
-        ctx.fillStyle = orangeGrad;
-        ctx.fillRect(0, photoBottomY - orangeGradH, W, orangeGradH);
+        // Smooth orange gradient along the bottom edge of the photo (toggleable by user)
+        if (showPhotoOrangeGradient) {
+          const orangeGradH = Math.round(photoH * 0.25);
+          const orangeGrad = ctx.createLinearGradient(0, photoBottomY - orangeGradH, 0, photoBottomY);
+          orangeGrad.addColorStop(0, hexToRgba(accent, 0));
+          orangeGrad.addColorStop(0.55, hexToRgba(accent, 0.52));
+          orangeGrad.addColorStop(0.85, hexToRgba(accent, 0.88));
+          orangeGrad.addColorStop(1, hexToRgba(accent, 0.96));
+          ctx.fillStyle = orangeGrad;
+          ctx.fillRect(0, photoBottomY - orangeGradH, W, orangeGradH);
+        }
         ctx.restore();
 
         // 4. Official Logo Straddling BETWEEN the Photo and the White Card (never buried inside the white card)
@@ -1427,7 +1444,10 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           const fontPx = Math.round((isCompactH ? 26 : 32) * scaleFactor);
           ctx.font = `800 ${fontPx}px Inter, sans-serif`;
           ctx.fillStyle = maskMode === 'light' ? '#111114' : '#FFFFFF';
-          const txt = watermarkText.trim() || '@jornalfortnews';
+          const txt = (watermarkText.trim() || '@grupofortnews').replace(
+            /@fortnewsfr_|@fortnews_|@jornalfortnews/gi,
+            '@grupofortnews'
+          );
           let wx = padX;
           let wy = (showTopBar ? topBarThickness : 0) + 56;
           ctx.textAlign = 'left';
@@ -1521,6 +1541,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     programLogoScale,
     artFrameTemplate,
     showEditorialLogo,
+    showPhotoOrangeGradient,
     editorialLogoUrl,
     editorialLogoScale,
     editorialLogoAlign,
@@ -2225,7 +2246,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                         />
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {OFFICIAL_BRAND_LOGOS.map((l) => (
+                        {officialBrandLogos.map((l) => (
                           <button
                             key={l.url}
                             type="button"
@@ -2428,6 +2449,22 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
 
                         {artFrameTemplate === 'fortnews_editorial' && (
                           <div className="space-y-3 pt-2 border-t border-white/10">
+                            {/* Toggle do degradê laranja na base da foto */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#121215] px-3 py-2">
+                              <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-zinc-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={showPhotoOrangeGradient}
+                                  onChange={(e) => setShowPhotoOrangeGradient(e.target.checked)}
+                                  className="h-3.5 w-3.5 accent-[#fa6607] cursor-pointer"
+                                />
+                                Exibir degradê laranja na base da foto
+                              </label>
+                              <span className="text-[10px] text-zinc-400">
+                                {showPhotoOrangeGradient ? 'Ativo' : 'Removido (foto limpa)'}
+                              </span>
+                            </div>
+
                             {/* Logo Controls between Photo and White Area */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-zinc-200 cursor-pointer">
@@ -2494,7 +2531,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                   >
                                     Logo FortNews (Padrão Oficial)
                                   </button>
-                                  {OFFICIAL_BRAND_LOGOS.slice(0, 3).map((l) => (
+                                  {officialBrandLogos.map((l) => (
                                     <button
                                       key={l.url}
                                       type="button"
@@ -3142,7 +3179,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                   {watermarkType === 'logo' ? (
                     <div className="space-y-2">
                       <div className="flex flex-wrap gap-1.5">
-                        {OFFICIAL_BRAND_LOGOS.map((l) => (
+                        {officialBrandLogos.map((l) => (
                           <button
                             key={l.url}
                             type="button"
@@ -3369,6 +3406,21 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                     Clássico
                   </button>
                 </div>
+              )}
+              {studioMode === 'artes' && artFrameTemplate === 'fortnews_editorial' && (
+                <button
+                  type="button"
+                  onClick={() => setShowPhotoOrangeGradient((prev) => !prev)}
+                  title="Ativar ou remover o degradê laranja na base da foto"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    showPhotoOrangeGradient
+                      ? 'border-[#fa6607]/60 bg-[#fa6607]/15 text-[#fa6607] hover:bg-[#fa6607]/25'
+                      : 'border-white/15 bg-[#0A0A0A] text-zinc-300 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                  {showPhotoOrangeGradient ? 'Degradê Laranja: Ativo' : 'Degradê Laranja: Oculto'}
+                </button>
               )}
               {studioMode === 'capas' && uploadedVideoUrl && (
                 <div className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]">

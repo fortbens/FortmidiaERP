@@ -485,6 +485,11 @@ function persistStateSafely(nextState: FortMidiaState): boolean {
   }
 }
 
+function normalizeMarketingHandle(value?: string): string {
+  if (!value) return '@grupofortnews';
+  return value.replace(/@fortnewsfr_|@fortnews_|@jornalfortnews/gi, '@grupofortnews');
+}
+
 function migrateMarketingPresets(presets?: MarketingArtPreset[]): MarketingArtPreset[] {
   if (!presets || presets.length === 0) return INITIAL_MARKETING_PRESETS;
   return presets.map((p) => {
@@ -492,19 +497,27 @@ function migrateMarketingPresets(presets?: MarketingArtPreset[]): MarketingArtPr
       p.editorialLogoUrl === LEGACY_FORTNEWS_GRAY_LOGO
         ? OFFICIAL_FORTNEWS_NEW_LOGO
         : p.editorialLogoUrl;
+    const normalizedWatermark = normalizeMarketingHandle(p.watermarkText);
     if (p.id === 'preset-fortnews' && !p.artFrameTemplate) {
       return {
         ...p,
+        watermarkText: normalizedWatermark,
         artFrameTemplate: 'fortnews_editorial',
         showEditorialLogo: p.showEditorialLogo ?? true,
+        showPhotoOrangeGradient: p.showPhotoOrangeGradient ?? true,
         editorialLogoUrl: updatedLogo || OFFICIAL_FORTNEWS_NEW_LOGO,
         editorialLogoScale: p.editorialLogoScale ?? 100,
         editorialLogoAlign: p.editorialLogoAlign ?? 'center',
       };
     }
-    return updatedLogo !== p.editorialLogoUrl
-      ? { ...p, editorialLogoUrl: updatedLogo }
-      : p;
+    if (updatedLogo !== p.editorialLogoUrl || normalizedWatermark !== p.watermarkText) {
+      return {
+        ...p,
+        editorialLogoUrl: updatedLogo,
+        watermarkText: normalizedWatermark,
+      };
+    }
+    return p;
   });
 }
 

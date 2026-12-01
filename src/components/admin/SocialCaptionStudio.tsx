@@ -255,7 +255,7 @@ export function buildEditorialSocialCopy(params: EditorialSocialCopyParams): {
     if (tone === 'Jornalístico / Direto') {
       paragraphs.push(`Assista completo e acesse todos os detalhes em ${ctaLink}.`);
     }
-    paragraphs.push(`Siga ${brand === 'Grupo FortMídia' ? '@grupofortmidia' : '@jornalfortnews'} para acompanhar as atualizações da região.`);
+    paragraphs.push(`Siga ${brand === 'Grupo FortMídia' ? '@grupofortmidia' : '@grupofortnews'} para acompanhar as atualizações da região.`);
   } else if (platform === 'LinkedIn') {
     if (tone === 'Jornalístico / Direto') {
       paragraphs.push(`Confira a análise e a cobertura completa no portal oficial: ${ctaLink}.`);
@@ -819,7 +819,7 @@ export const SocialCaptionStudio: React.FC<SocialCaptionStudioProps> = ({
                 type="text"
                 value={topicCtaLink}
                 onChange={(e) => setTopicCtaLink(stripEmojisLive(e.target.value))}
-                placeholder="Ex: jornalfortnews.com.br ou @jornalfortnews"
+                placeholder="Ex: jornalfortnews.com.br ou @grupofortnews"
                 className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
               />
             </div>

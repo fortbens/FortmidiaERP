@@ -87,7 +87,7 @@ const BUILTIN_VIDEO_FRAME_PRESETS: VideoFramePreset[] = [
       'A Polícia Militar do Estado de São Paulo, por meio da equipe de Força Tática do 26º BPM/M, desmantelou uma refinaria clandestina de entorpecentes na noite do último sábado...',
     groupLabel: 'Grupo FortNews',
     portalUrl: 'www.jornalfortnews.com.br',
-    socialHandle: '@fortnews_',
+    socialHandle: '@grupofortnews',
     sloganText: 'INFORMAÇÃO QUE CONECTA VOCÊ',
     showViewfinder: true,
     mediaFit: 'cover',
@@ -111,7 +111,7 @@ const BUILTIN_VIDEO_FRAME_PRESETS: VideoFramePreset[] = [
     leadText: 'Acompanhe os detalhes completos em tempo real no Portal Jornal FortNews.',
     groupLabel: 'Grupo FortNews',
     portalUrl: 'www.jornalfortnews.com.br',
-    socialHandle: '@fortnews_',
+    socialHandle: '@grupofortnews',
     sloganText: 'INFORMAÇÃO QUE CONECTA VOCÊ',
     showViewfinder: true,
     mediaFit: 'cover',
@@ -135,7 +135,7 @@ const BUILTIN_VIDEO_FRAME_PRESETS: VideoFramePreset[] = [
     leadText: 'Assista ao conteúdo completo nas plataformas oficiais do Grupo FortNews.',
     groupLabel: 'Grupo FortNews',
     portalUrl: 'www.jornalfortnews.com.br',
-    socialHandle: '@fortnews_',
+    socialHandle: '@grupofortnews',
     sloganText: 'INFORMAÇÃO QUE CONECTA VOCÊ',
     showViewfinder: true,
     mediaFit: 'cover',
@@ -161,7 +161,7 @@ const BUILTIN_VIDEO_FRAME_PRESETS: VideoFramePreset[] = [
       'A Polícia Militar do Estado de São Paulo, por meio da equipe de Força Tática do 26º BPM/M, desmantelou uma refinaria clandestina de entorpecentes na noite do último sábado...',
     groupLabel: 'Grupo FortNews',
     portalUrl: 'www.jornalfortnews.com.br',
-    socialHandle: '@fortnews_',
+    socialHandle: '@grupofortnews',
     sloganText: 'INFORMAÇÃO QUE CONECTA VOCÊ',
     showViewfinder: true,
     mediaFit: 'cover',
@@ -638,7 +638,11 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   externalPautaId,
   onSelectExternalPauta,
 }) => {
-  const { pautas } = useFortMidia();
+  const { pautas, siteSettings } = useFortMidia();
+  const officialBrandLogos =
+    siteSettings.officialBrandLogos && siteSettings.officialBrandLogos.length > 0
+      ? siteSettings.officialBrandLogos
+      : OFFICIAL_BRAND_LOGOS;
   const lastSyncedExternalPautaRef = useRef<string>('');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -665,11 +669,17 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      return parsed.map((p: VideoFramePreset) =>
-        p?.logoUrl === LEGACY_FORTNEWS_VECTOR_LOGO_URL
-          ? { ...p, logoUrl: OFFICIAL_FORTNEWS_VECTOR_LOGO_URL }
-          : p
-      );
+      return parsed.map((p: VideoFramePreset) => {
+        const nextLogo =
+          p?.logoUrl === LEGACY_FORTNEWS_VECTOR_LOGO_URL
+            ? OFFICIAL_FORTNEWS_VECTOR_LOGO_URL
+            : p?.logoUrl;
+        const nextHandle = (p?.socialHandle || '@grupofortnews').replace(
+          /@fortnewsfr_|@fortnews_|@jornalfortnews/gi,
+          '@grupofortnews'
+        );
+        return { ...p, logoUrl: nextLogo, socialHandle: nextHandle };
+      });
     } catch {
       return [];
     }
@@ -1444,7 +1454,10 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
         const rightZoneStart = slashTopX + slashW;
         const rightZoneW = W - rightZoneStart;
         ctx.fillText(
-          socialHandle || '@fortnews_',
+          (socialHandle || '@grupofortnews').replace(
+            /@fortnewsfr_|@fortnews_|@jornalfortnews/gi,
+            '@grupofortnews'
+          ),
           rightZoneStart + rightZoneW / 2 - 4,
           splitFooterY + splitFooterH / 2 + 1,
           rightZoneW - 32
@@ -2550,9 +2563,9 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
-                      {OFFICIAL_BRAND_LOGOS.slice(0, 4).map((item) => (
+                      {officialBrandLogos.map((item) => (
                         <button
-                          key={item.url}
+                          key={item.id || item.url}
                           type="button"
                           onClick={() => setLogoUrl(item.url)}
                           className={`rounded border px-2 py-1 text-[10px] cursor-pointer transition-colors ${

@@ -3,6 +3,7 @@ import {
   AdvertisingCampaign,
   AgendaEvent,
   AppNotification,
+  BrandLogoPreset,
   BudgetCatalogItem,
   CitizenReport,
   ClassifiedCategory,
@@ -208,7 +209,7 @@ export const INITIAL_ADVERTISING_CAMPAIGNS: AdvertisingCampaign[] = [
   },
 ];
 
-export const OFFICIAL_BRAND_LOGOS = [
+export const OFFICIAL_BRAND_LOGOS: BrandLogoPreset[] = [
   {
     label: 'Logo FortMídia Laranja (Oficial)',
     url: '/assets/aistudio/Logo_FortM_dia_ded2b7d7.png',
@@ -243,6 +244,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   brandName: 'Grupo',
   brandHighlight: 'FortMídia',
   logoUrl: '/assets/aistudio/Logo_FortM_dia_ded2b7d7.png',
+  officialBrandLogos: OFFICIAL_BRAND_LOGOS,
   faviconUrl: '/assets/aistudio/Favicon_FortM_dia_b7dbe0d0.png',
   logoMode: 'image',
   logoHeightPx: 52,
@@ -2107,7 +2109,7 @@ export const INITIAL_MARKETING_PRESETS: MarketingArtPreset[] = [
     outerBorderThickness: 8,
     watermarkEnabled: true,
     watermarkType: 'logo',
-    watermarkText: '@jornalfortnews',
+    watermarkText: '@grupofortnews',
     watermarkLogoUrl: '/assets/aistudio/Logo_FortNews_Vetorizado_Nova_Marca__Usar_Esse__9741accd.png',
     watermarkPos: 'top-right',
     watermarkOpacity: 92,
@@ -2126,6 +2128,7 @@ export const INITIAL_MARKETING_PRESETS: MarketingArtPreset[] = [
     programLogoUrl: '/assets/aistudio/Logo_FortNews_Vetorizado_Nova_Marca__Usar_Esse__9741accd.png',
     artFrameTemplate: 'fortnews_editorial',
     showEditorialLogo: true,
+    showPhotoOrangeGradient: true,
     editorialLogoUrl: '/assets/aistudio/Logo_FortNews_Vetorizado_Nova_Marca__Usar_Esse__26069d61.png',
     editorialLogoScale: 100,
     editorialLogoAlign: 'center',
