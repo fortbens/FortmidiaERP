@@ -65,6 +65,8 @@ export interface ApiResult<T> {
   code?: string;
   billingUrl?: string;
   networkUnavailable?: boolean;
+  isTimeout?: boolean;
+  isTransient?: boolean;
 }
 
 function buildUrl(path: string): string {
@@ -117,6 +119,12 @@ export async function apiRequest<T>(
       const isOfflineFallback =
         !apiKnownOnline &&
         (response.status === 404 || response.status === 502 || response.status === 503);
+      const isTransientStatus =
+        response.status === 408 ||
+        response.status === 429 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504;
 
       return {
         ok: false,
@@ -133,6 +141,8 @@ export async function apiRequest<T>(
         code: typeof payload?.code === 'string' ? payload.code : undefined,
         billingUrl: typeof payload?.billingUrl === 'string' ? payload.billingUrl : undefined,
         networkUnavailable: isOfflineFallback,
+        isTimeout: response.status === 408 || response.status === 504,
+        isTransient: isTransientStatus,
       };
     }
 
@@ -158,6 +168,8 @@ export async function apiRequest<T>(
       ok: false,
       status: 0,
       networkUnavailable: !isAbort && !apiKnownOnline,
+      isTimeout: isAbort,
+      isTransient: true,
       error: isAbort
         ? `Tempo limite esgotado (${Math.round(timeoutMs / 1000)}s) aguardando resposta de ${API_BASE_URL}${path}. Tente novamente.`
         : apiKnownOnline
@@ -468,10 +480,10 @@ export const stateApi = {
     return res;
   },
   fetchSnapshot: <TState>() =>
-    apiRequest<{ state?: Partial<TState>; updatedAt?: string }>('/state', { timeoutMs: 6000 }),
+    apiRequest<{ state?: Partial<TState>; updatedAt?: string }>('/state', { timeoutMs: 35000 }),
   fetchPublicState: async <TState>() => {
     const res = await apiRequest<{ state?: Record<string, unknown> }>('/public-state', {
-      timeoutMs: 6000,
+      timeoutMs: 20000,
       skipAuth: true,
     });
     if (res.ok && res.data?.state && typeof res.data.state === 'object') {
@@ -490,7 +502,7 @@ export const stateApi = {
     apiRequest<{ ok: boolean; updatedAt?: string }>('/state', {
       method: 'PUT',
       body: { state },
-      timeoutMs: 10000,
+      timeoutMs: 35000,
     }),
   seedInitialData: (payload: {
     contracts: CommercialContract[];

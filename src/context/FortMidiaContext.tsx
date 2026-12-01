@@ -804,6 +804,117 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const hasHydratedFromApi = useRef(false);
   const skipNextSnapshotSave = useRef(false);
+  const lastSyncedSnapshotJsonRef = useRef<string | null>(null);
+  const snapshotSyncInFlightRef = useRef(false);
+  const snapshotSyncPendingRef = useRef(false);
+  const snapshotRetryCountRef = useRef(0);
+  const snapshotRetryTimerRef = useRef<number | null>(null);
+
+  // Remove tabelas que já possuem endpoints/tabelas dedicados no MySQL e evita envio de blobs pesados
+  // (vídeos/áudios base64, blob: URLs locais e imagens inline gigantes) no snapshot de /api/state.
+  const sanitizeSnapshotValue = useCallback((value: unknown, maxDataUrlChars: number): unknown => {
+    if (typeof value === 'string') {
+      if (value.startsWith('blob:')) return '';
+      if (value.startsWith('data:')) {
+        if (/^data:(video|audio)\//i.test(value)) return '';
+        if (value.length > maxDataUrlChars) return '';
+      }
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizeSnapshotValue(item, maxDataUrlChars));
+    }
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = sanitizeSnapshotValue(v, maxDataUrlChars);
+      }
+      return out;
+    }
+    return value;
+  }, []);
+
+  const buildLightweightStateSnapshot = useCallback(
+    (source: FortMidiaState): Partial<FortMidiaState> => {
+      // Tabelas dedicadas no MySQL (pautas, contracts, leads, clientTasks, citizenReports,
+      // financialEntries, advertisingCampaigns, outdoorPoints, classifiedListings e teamMembers)
+      // são sincronizadas pelos seus próprios endpoints REST e NÃO precisam ser duplicadas em /api/state.
+      const MAX_ASSET_DATA_URL = 320_000;
+      const MAX_PRESET_DATA_URL = 140_000;
+
+      return {
+        siteSettings: sanitizeSnapshotValue(source.siteSettings, MAX_ASSET_DATA_URL) as SiteSettings,
+        newsPortalSettings: sanitizeSnapshotValue(
+          source.newsPortalSettings,
+          MAX_ASSET_DATA_URL
+        ) as NewsPortalSettings,
+        quotas: sanitizeSnapshotValue(source.quotas, MAX_ASSET_DATA_URL) as CommercialQuota[],
+        galleryItems: sanitizeSnapshotValue(source.galleryItems, MAX_ASSET_DATA_URL) as GalleryItem[],
+        popupConfig: sanitizeSnapshotValue(source.popupConfig, MAX_ASSET_DATA_URL) as CmsPopupConfig,
+        studioBookings: sanitizeSnapshotValue(
+          source.studioBookings,
+          MAX_ASSET_DATA_URL
+        ) as StudioBooking[],
+        podcastShows: sanitizeSnapshotValue(source.podcastShows, MAX_ASSET_DATA_URL) as PodcastShow[],
+        mediaBudgets: source.mediaBudgets,
+        budgetCatalog: source.budgetCatalog,
+        agendaEvents: source.agendaEvents,
+        notifications: source.notifications.slice(0, 80),
+        marketingPresets: sanitizeSnapshotValue(
+          source.marketingPresets,
+          MAX_PRESET_DATA_URL
+        ) as MarketingArtPreset[],
+        marketingPresetsLocked: source.marketingPresetsLocked,
+        siteCmsPresets: sanitizeSnapshotValue(
+          source.siteCmsPresets,
+          MAX_PRESET_DATA_URL
+        ) as SiteCmsPreset[],
+        siteCmsPresetsLocked: source.siteCmsPresetsLocked,
+        globalLayoutPresets: sanitizeSnapshotValue(
+          source.globalLayoutPresets,
+          MAX_PRESET_DATA_URL
+        ) as GlobalLayoutPreset[],
+        activeGlobalPresetId: source.activeGlobalPresetId,
+        onlySuperAdminCreatesGlobalPresets: source.onlySuperAdminCreatesGlobalPresets,
+        officialLetters: sanitizeSnapshotValue(
+          source.officialLetters,
+          MAX_PRESET_DATA_URL
+        ) as OfficialLetterDocument[],
+        presetAuditLogs: source.presetAuditLogs.slice(0, 100),
+        reporters: sanitizeSnapshotValue(source.reporters, MAX_PRESET_DATA_URL) as ReporterProfile[],
+        journalisticSources: source.journalisticSources,
+        siteAdBanners: sanitizeSnapshotValue(
+          source.siteAdBanners,
+          MAX_ASSET_DATA_URL
+        ) as SiteAdBanner[],
+        siteAdsConfig: source.siteAdsConfig,
+        activeAdminUserId: source.activeAdminUserId,
+      };
+    },
+    [sanitizeSnapshotValue]
+  );
+
+  const isTransientSyncFailure = (res: ApiResult<unknown>): boolean =>
+    Boolean(
+      res.isTransient ||
+        res.isTimeout ||
+        res.networkUnavailable ||
+        res.status === 0 ||
+        res.status === 408 ||
+        res.status === 429 ||
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504
+    );
+
+  useEffect(() => {
+    return () => {
+      if (snapshotRetryTimerRef.current !== null) {
+        window.clearTimeout(snapshotRetryTimerRef.current);
+        snapshotRetryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clearApiFeedback = useCallback(() => {
     setApiSyncError(null);
@@ -1280,7 +1391,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         outdoors: INITIAL_OUTDOOR_POINTS,
         citizenReports: INITIAL_CITIZEN_REPORTS,
         clientTasks: INITIAL_CLIENT_TASKS,
-        stateSnapshot: DEFAULT_STATE,
+        stateSnapshot: buildLightweightStateSnapshot(DEFAULT_STATE),
       };
 
       // 1. Tenta endpoint otimizado /api/sync/seed
@@ -1352,7 +1463,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (r.ok) counts.reports += 1;
       }
 
-      await stateApi.saveSnapshot(DEFAULT_STATE);
+      await stateApi.saveSnapshot(buildLightweightStateSnapshot(DEFAULT_STATE));
       await refreshFromMysql();
 
       const totalInserted = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -1372,7 +1483,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } finally {
       setApiSyncLoading(false);
     }
-  }, [refreshFromMysql]);
+  }, [refreshFromMysql, buildLightweightStateSnapshot]);
 
   // Verifica /api/health na inicialização e prioriza o MySQL sempre que a API estiver online
   useEffect(() => {
@@ -1394,6 +1505,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (skipNextSnapshotSave.current) {
       skipNextSnapshotSave.current = false;
+      try {
+        lastSyncedSnapshotJsonRef.current = JSON.stringify(buildLightweightStateSnapshot(state));
+      } catch {
+        // Ignora erro de serialização
+      }
       return;
     }
 
@@ -1401,21 +1517,101 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
 
-    const syncTimer = window.setTimeout(() => {
-      void (async () => {
-        const sanitizedSnapshot: FortMidiaState = {
-          ...state,
-          teamMembers: state.teamMembers.map((m) => ({ ...m, password: '' })),
-        };
-        const res = await stateApi.saveSnapshot(sanitizedSnapshot);
-        if (!res.ok && !res.networkUnavailable && res.status !== 404) {
-          reportApiError('sincronizar configurações CMS', res);
+    const lightweightSnapshot = buildLightweightStateSnapshot(state);
+    let serializedSnapshot = '';
+    try {
+      serializedSnapshot = JSON.stringify(lightweightSnapshot);
+    } catch {
+      return;
+    }
+
+    // Se a mudança foi apenas em tabelas dedicadas (pautas, contratos, leads, etc.), não dispara /api/state
+    if (serializedSnapshot === lastSyncedSnapshotJsonRef.current) {
+      return;
+    }
+
+    const executeBackgroundSnapshotSync = async () => {
+      if (apiModeRef.current !== 'online' || !hasApiSession()) return;
+
+      if (snapshotSyncInFlightRef.current) {
+        snapshotSyncPendingRef.current = true;
+        return;
+      }
+
+      const payload = buildLightweightStateSnapshot(stateRef.current);
+      let payloadJson = '';
+      try {
+        payloadJson = JSON.stringify(payload);
+      } catch {
+        return;
+      }
+      if (payloadJson === lastSyncedSnapshotJsonRef.current) {
+        return;
+      }
+
+      snapshotSyncInFlightRef.current = true;
+      snapshotSyncPendingRef.current = false;
+
+      try {
+        const res = await stateApi.saveSnapshot(payload);
+        if (res.ok) {
+          lastSyncedSnapshotJsonRef.current = payloadJson;
+          snapshotRetryCountRef.current = 0;
+          if (snapshotRetryTimerRef.current !== null) {
+            window.clearTimeout(snapshotRetryTimerRef.current);
+            snapshotRetryTimerRef.current = null;
+          }
+          setApiSyncError((prev) =>
+            prev && prev.includes('sincronizar configurações CMS') ? null : prev
+          );
+          return;
         }
-      })();
-    }, 900);
+
+        if (res.status === 404) {
+          return;
+        }
+
+        // Falhas transitórias (timeout, rede instável, 502/503/504): tenta novamente em segundo plano sem travar a UI
+        if (isTransientSyncFailure(res)) {
+          const nextAttempt = snapshotRetryCountRef.current + 1;
+          snapshotRetryCountRef.current = nextAttempt;
+          if (nextAttempt <= 2) {
+            const backoffMs = nextAttempt === 1 ? 3000 : 8000;
+            if (snapshotRetryTimerRef.current !== null) {
+              window.clearTimeout(snapshotRetryTimerRef.current);
+            }
+            snapshotRetryTimerRef.current = window.setTimeout(() => {
+              snapshotRetryTimerRef.current = null;
+              void executeBackgroundSnapshotSync();
+            }, backoffMs);
+            return;
+          }
+          // Após esgotar retentativas silenciosas, registra aviso leve sem travar o fluxo de trabalho
+          setApiSyncError(
+            'A sincronização em segundo plano do CMS demorou mais que o esperado. Suas alterações continuam na tela e serão reenviadas automaticamente.'
+          );
+          return;
+        }
+
+        // Erros definitivos (ex: 401 sessão expirada, 403 permissão Super Admin) continuam visíveis
+        reportApiError('sincronizar configurações CMS', res);
+      } catch {
+        // Nunca propaga exceção não tratada para a interface
+      } finally {
+        snapshotSyncInFlightRef.current = false;
+        if (snapshotSyncPendingRef.current) {
+          snapshotSyncPendingRef.current = false;
+          void executeBackgroundSnapshotSync();
+        }
+      }
+    };
+
+    const syncTimer = window.setTimeout(() => {
+      void executeBackgroundSnapshotSync();
+    }, 1400);
 
     return () => window.clearTimeout(syncTimer);
-  }, [state, apiMode, reportApiError]);
+  }, [state, apiMode, reportApiError, buildLightweightStateSnapshot]);
 
   const formatNow = () => {
     const now = new Date();
@@ -2689,18 +2885,33 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setApiSyncError(msg);
         return { ok: false, message: msg };
       }
-      const sanitizedSnapshot: FortMidiaState = {
-        ...current,
-        teamMembers: current.teamMembers.map((m) => ({ ...m, password: '' })),
-      };
-      const res = await stateApi.saveSnapshot(sanitizedSnapshot);
+      const lightweightSnapshot = buildLightweightStateSnapshot(current);
+      let res = await stateApi.saveSnapshot(lightweightSnapshot);
+      // Uma retentativa automática em caso de falha transitória de rede/timeout
+      if (!res.ok && isTransientSyncFailure(res)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        res = await stateApi.saveSnapshot(lightweightSnapshot);
+      }
       if (!res.ok) {
+        if (isTransientSyncFailure(res)) {
+          return {
+            ok: false,
+            message:
+              'O servidor demorou para responder ao salvar o CMS. Suas alterações seguem ativas na tela — tente salvar novamente em alguns segundos.',
+          };
+        }
         reportApiError('salvar personalizações do CMS', res);
         return {
           ok: false,
           message: res.error || 'Erro ao gravar personalizações do CMS no servidor.',
         };
       }
+      try {
+        lastSyncedSnapshotJsonRef.current = JSON.stringify(lightweightSnapshot);
+      } catch {
+        // Ignora
+      }
+      snapshotRetryCountRef.current = 0;
       setApiSyncError(null);
       return {
         ok: true,
