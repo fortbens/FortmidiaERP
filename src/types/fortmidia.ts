@@ -205,6 +205,43 @@ export interface EditorialPauta {
   socialCreative?: SocialCreativeDraft;
 }
 
+export type StudioOccurrenceType =
+  | 'Sem ocorrências (100% conforme previsto)'
+  | 'Atraso no início do programa'
+  | 'Atraso do convidado'
+  | 'Atraso do apresentador'
+  | 'Problema técnico (Áudio/Microfone)'
+  | 'Problema técnico (Vídeo/Câmera/Iluminação)'
+  | 'Problema técnico (Internet/Transmissão)'
+  | 'Ausência / No-show de convidado'
+  | 'Troca de pauta / convidado de última hora'
+  | 'Estouro de tempo de estúdio';
+
+export type StudioDelayOrigin =
+  | 'Nenhum'
+  | 'Convidado'
+  | 'Apresentador'
+  | 'Equipe Técnica'
+  | 'Programa Anterior';
+
+export interface StudioPostEventReport {
+  guestName?: string;
+  occurrences: StudioOccurrenceType[];
+  delayMinutes?: number;
+  delayOrigin?: StudioDelayOrigin;
+  technicalIssueDetail?: string;
+  guestReturning: boolean;
+  guestPreviousVisitsCount?: number;
+  guestPreviousPrograms?: string;
+  starRating: 1 | 2 | 3 | 4 | 5;
+  punctualityRating?: 1 | 2 | 3 | 4 | 5;
+  technicalRating?: 1 | 2 | 3 | 4 | 5;
+  feedbackNotes: string;
+  actionTaken?: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
 export interface StudioBooking {
   id: string;
   date: string;
@@ -213,10 +250,12 @@ export interface StudioBooking {
   programOrClient: string;
   bookingType: 'Grade Oficial (16h–20h)' | 'Locação Avulsa';
   hostOrResponsible: string;
+  guestName?: string;
   hourlyRate: number;
   status: 'Confirmado' | 'Gravado' | 'Reservado';
   podcastShowId?: string;
   programLogoUrl?: string;
+  postEventReport?: StudioPostEventReport;
 }
 
 /* ---------------- GESTÃO DE PUBLICIDADE ---------------- */
@@ -481,6 +520,7 @@ export type AdminTabId =
   | 'catalogo'
   | 'publicidade'
   | 'comercial'
+  | 'leads'
   | 'clientes'
   | 'portal_noticias'
   | 'classificados'

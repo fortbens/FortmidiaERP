@@ -31,6 +31,7 @@ import {
   Sliders,
   Store,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ import { CockpitModule } from './CockpitModule';
 import { CommercialModule } from './CommercialModule';
 import { FinanceModule } from './FinanceModule';
 import { JournalismModule } from './JournalismModule';
+import { LeadsModule } from './LeadsModule';
 import { LettersModule } from './LettersModule';
 import { MarketingStudioModule } from './MarketingStudioModule';
 import { NotificationsModule } from './NotificationsModule';
@@ -120,7 +122,8 @@ const NAV_ITEMS: NavItemConfig[] = [
 
   // Gestão executiva, comercial e financeiro
   { id: 'cockpit', label: 'Cockpit Executivo', icon: LayoutDashboard, section: 'comercial_financeiro' },
-  { id: 'comercial', label: 'Contratos & Leads', icon: Briefcase, section: 'comercial_financeiro' },
+  { id: 'leads', label: 'Leads', icon: UserPlus, section: 'comercial_financeiro' },
+  { id: 'comercial', label: 'Contratos', icon: Briefcase, section: 'comercial_financeiro' },
   { id: 'clientes', label: 'Pipeline', icon: Kanban, section: 'comercial_financeiro' },
   { id: 'publicidade', label: 'Publicidade & Anúncios', icon: Megaphone, section: 'comercial_financeiro' },
   { id: 'catalogo', label: 'Preços & Outdoors', icon: Package, section: 'comercial_financeiro' },
@@ -365,6 +368,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const allowedTabIds = useMemo<AdminTabId[]>(() => {
     if (isSuperAdmin) return ALL_ADMIN_TABS;
     if (activeOperator?.allowedModules && activeOperator.allowedModules.length > 0) {
+      // Compatibilidade retroativa: perfis antigos com acesso a 'comercial' também enxergam 'leads'
+      if (
+        activeOperator.allowedModules.includes('comercial') &&
+        !activeOperator.allowedModules.includes('leads')
+      ) {
+        return [...activeOperator.allowedModules, 'leads'];
+      }
       return activeOperator.allowedModules;
     }
     return activeOperator ? ROLE_PRESETS[activeOperator.role].allowedModules : ALL_ADMIN_TABS;
@@ -565,7 +575,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ? pendingCitizenCount
                           : item.id === 'classificados'
                             ? pendingClassifiedsCount
-                            : item.id === 'comercial'
+                            : item.id === 'leads'
                               ? newLeadsCount
                               : item.id === 'clientes'
                                 ? awaitingClientApprovalCount
@@ -884,7 +894,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               ? pendingCitizenCount
                               : item.id === 'classificados'
                                 ? pendingClassifiedsCount
-                                : item.id === 'comercial'
+                                : item.id === 'leads'
                                   ? newLeadsCount
                                   : item.id === 'clientes'
                                     ? awaitingClientApprovalCount
@@ -1102,7 +1112,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {resolvedTab === 'orcamento' && <BudgetMediaPlanModule />}
           {resolvedTab === 'catalogo' && <CatalogOutdoorModule />}
           {resolvedTab === 'publicidade' && <AdvertisingModule />}
-          {resolvedTab === 'comercial' && <CommercialModule />}
+          {resolvedTab === 'comercial' && <CommercialModule isSuperAdmin={isSuperAdmin} />}
+          {resolvedTab === 'leads' && (
+            <LeadsModule
+              isSuperAdmin={isSuperAdmin}
+              onNavigateContracts={() => setActiveTab('comercial')}
+            />
+          )}
           {resolvedTab === 'cartas' && <LettersModule />}
           {resolvedTab === 'clientes' && (
             <ClientPortalBoard

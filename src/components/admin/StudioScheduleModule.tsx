@@ -8,9 +8,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Copy,
   Edit3,
+  FileBarChart2,
   Image as ImageIcon,
   Layers,
   Mic2,
@@ -18,9 +20,11 @@ import {
   Plus,
   Repeat,
   Sparkles,
+  Star,
   Target,
   Trash2,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { useFortMidia } from '../../context/FortMidiaContext';
@@ -28,6 +32,8 @@ import { PodcastShow, StudioBooking } from '../../types/fortmidia';
 import { MediaFrame } from '../MediaFrame';
 import { FloatingHorizontalScroll } from '../FloatingHorizontalScroll';
 import { OFFICIAL_FORTMIDIA_LOGO_URL, OFFICIAL_FORTNEWS_LOGO_URL } from '../FortMidiaLogo';
+import { NO_OCCURRENCE_VALUE, StudioPostEventModal } from './StudioPostEventModal';
+import { StudioOccurrencesReport } from './StudioOccurrencesReport';
 
 const DEFAULT_GOAL = 2000;
 const DEFAULT_QUOTA_VALUE = 400;
@@ -535,7 +541,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
   const todayIso = useMemo(() => getTodayIso(), []);
 
   /* ---------------- Workspace Tabs & Real Calendar State ---------------- */
-  const [activeView, setActiveView] = useState<'schedule' | 'lineup'>('schedule');
+  const [activeView, setActiveView] = useState<'schedule' | 'lineup' | 'report'>('schedule');
   const [weekStartIso, setWeekStartIso] = useState<string>(() => getMondayOfIso(getTodayIso()));
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIso());
   const [tableScope, setTableScope] = useState<'week' | 'month' | 'all'>('week');
@@ -557,12 +563,14 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
   const [bookingType, setBookingType] =
     useState<StudioBooking['bookingType']>('Grade Oficial (16h–20h)');
   const [hostOrResponsible, setHostOrResponsible] = useState('');
+  const [guestName, setGuestName] = useState('');
   const [bookingLogoUrl, setBookingLogoUrl] = useState('');
   const [error, setError] = useState('');
 
-  /* ---------------- Edit Booking Modal State ---------------- */
+  /* ---------------- Edit & Post-Event Feedback Modal State ---------------- */
   const [editingBooking, setEditingBooking] = useState<StudioBooking | null>(null);
   const [editError, setEditError] = useState('');
+  const [feedbackBooking, setFeedbackBooking] = useState<StudioBooking | null>(null);
 
   /* ---------------- Add New Podcast Show Form State ---------------- */
   const [newShowTitle, setNewShowTitle] = useState('');
@@ -860,6 +868,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       programOrClient: programOrClient.trim(),
       bookingType,
       hostOrResponsible: hostOrResponsible.trim(),
+      guestName: guestName.trim() || undefined,
       hourlyRate: bookingType === 'Locação Avulsa' ? 300 : 0,
       status: 'Confirmado',
       podcastShowId: linkedShowId || undefined,
@@ -876,6 +885,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     setLinkedShowId('');
     setProgramOrClient('');
     setHostOrResponsible('');
+    setGuestName('');
     setBookingLogoUrl('');
     showTempNotice(`Reserva confirmada para ${formatIsoToBr(selectedDate)} às ${startHour}.`);
   };
@@ -906,6 +916,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       programOrClient: editingBooking.programOrClient.trim(),
       bookingType: editingBooking.bookingType,
       hostOrResponsible: editingBooking.hostOrResponsible.trim(),
+      guestName: editingBooking.guestName?.trim() || undefined,
       hourlyRate: editingBooking.bookingType === 'Locação Avulsa' ? 300 : 0,
       status: editingBooking.status,
       podcastShowId: editingBooking.podcastShowId || undefined,
@@ -923,6 +934,16 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     setEditError('');
     setConfirmModalDelete(false);
     showTempNotice('Agendamento atualizado com sucesso.');
+  };
+
+  const handleSavePostEventFeedback = (bookingId: string, patch: Partial<StudioBooking>) => {
+    updateStudioBooking(bookingId, patch);
+    setFeedbackBooking(null);
+    showTempNotice(
+      patch.postEventReport
+        ? `Ocorrências e avaliação (${patch.postEventReport.starRating}★) salvas com sucesso.`
+        : 'Avaliação pós-gravação removida do agendamento.'
+    );
   };
 
   const handleConfirmDeleteBooking = (bk: StudioBooking) => {
@@ -1042,6 +1063,16 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       ? Math.min(100, Math.round((sponsorshipTotals.raised / sponsorshipTotals.goal) * 100))
       : 0;
 
+  const evaluatedBookingsCount = useMemo(
+    () => studioBookings.filter((b) => Boolean(b.postEventReport)).length,
+    [studioBookings]
+  );
+
+  const pendingRecordedCount = useMemo(
+    () => studioBookings.filter((b) => b.status === 'Gravado' && !b.postEventReport).length,
+    [studioBookings]
+  );
+
   return (
     <div className="space-y-6">
       {/* Header & Production KPIs */}
@@ -1108,7 +1139,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
 
       {/* Workspace Sub-Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
-        <div className="inline-flex rounded-xl border border-white/10 bg-[#111114] p-1">
+        <div className="inline-flex flex-wrap rounded-xl border border-white/10 bg-[#111114] p-1 gap-1">
           <button
             type="button"
             onClick={() => setActiveView('schedule')}
@@ -1132,6 +1163,30 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
           >
             <Layers className="h-3.5 w-3.5" aria-hidden="true" />
             Modelo de Produção &amp; Patrocínios ({podcastShows.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('report')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeView === 'report'
+                ? 'bg-[#fa6607] text-white'
+                : 'text-zinc-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <FileBarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Ocorrências &amp; Relatório ({evaluatedBookingsCount})</span>
+            {pendingRecordedCount > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                  activeView === 'report'
+                    ? 'bg-black/25 text-white'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+                title={`${pendingRecordedCount} gravação(ões) marcada(s) como Gravado sem avaliação`}
+              >
+                {pendingRecordedCount} pend.
+              </span>
+            )}
           </button>
         </div>
 
@@ -1579,6 +1634,43 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                 <div className="mt-0.5 text-[10px] text-zinc-400 truncate">
                                   {bk.hostOrResponsible}
                                 </div>
+                                {(bk.postEventReport?.guestName || bk.guestName) && (
+                                  <div className="mt-0.5 flex items-center gap-1 text-[9px] text-sky-300 truncate">
+                                    <UserCheck className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">
+                                      {bk.postEventReport?.guestName || bk.guestName}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {bk.postEventReport && (
+                                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 rounded border border-amber-400/25 bg-black/40 px-1.5 py-1 text-[9px]">
+                                    <span className="inline-flex items-center gap-0.5 font-mono font-bold text-amber-300">
+                                      <Star
+                                        className="h-2.5 w-2.5"
+                                        fill="currentColor"
+                                        aria-hidden="true"
+                                      />
+                                      {bk.postEventReport.starRating}/5
+                                    </span>
+                                    {bk.postEventReport.occurrences.some(
+                                      (o) => o !== NO_OCCURRENCE_VALUE
+                                    ) ? (
+                                      <span className="text-amber-200 font-semibold">
+                                        {
+                                          bk.postEventReport.occurrences.filter(
+                                            (o) => o !== NO_OCCURRENCE_VALUE
+                                          ).length
+                                        }{' '}
+                                        ocorr.
+                                      </span>
+                                    ) : (
+                                      <span className="text-emerald-300 font-semibold">
+                                        100% OK
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
 
                                 {stats && (
                                   <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-white/10 pt-1 text-[9px]">
@@ -1594,17 +1686,39 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                   </div>
                                 )}
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openEditModal(bk);
-                                  }}
-                                  className="mt-1.5 w-full inline-flex items-center justify-center gap-1 rounded border border-white/15 bg-black/40 px-1.5 py-1 text-[10px] font-medium text-zinc-200 hover:border-[#fa6607] hover:text-white cursor-pointer"
-                                >
-                                  <Edit3 className="h-2.5 w-2.5 text-[#fa6607]" aria-hidden="true" />
-                                  Editar
-                                </button>
+                                <div className="mt-1.5 grid grid-cols-2 gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEditModal(bk);
+                                    }}
+                                    className="inline-flex items-center justify-center gap-1 rounded border border-white/15 bg-black/40 px-1.5 py-1 text-[10px] font-medium text-zinc-200 hover:border-[#fa6607] hover:text-white cursor-pointer"
+                                  >
+                                    <Edit3 className="h-2.5 w-2.5 text-[#fa6607]" aria-hidden="true" />
+                                    Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setFeedbackBooking(bk);
+                                    }}
+                                    title="Registrar ocorrências, convidado recorrente e estrelas"
+                                    className={`inline-flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium cursor-pointer ${
+                                      bk.postEventReport
+                                        ? 'border-amber-400/45 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                                        : 'border-white/15 bg-black/40 text-zinc-200 hover:border-amber-400 hover:text-amber-200'
+                                    }`}
+                                  >
+                                    <Star
+                                      className="h-2.5 w-2.5 text-amber-400"
+                                      fill={bk.postEventReport ? 'currentColor' : 'none'}
+                                      aria-hidden="true"
+                                    />
+                                    {bk.postEventReport ? `${bk.postEventReport.starRating}★` : 'Avaliar'}
+                                  </button>
+                                </div>
                               </div>
                             );
                           })
@@ -1765,6 +1879,19 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                   value={hostOrResponsible}
                   onChange={(e) => setHostOrResponsible(e.target.value)}
                   placeholder="Nome completo"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                  Convidado(s) Previsto(s) (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="Ex: Dr. Marcos Oliveira, Ana Paula..."
                   className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
                 />
               </div>
@@ -1936,6 +2063,44 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                   <div className="text-[11px] text-zinc-400">
                                     {b.hostOrResponsible}
                                   </div>
+                                  {(b.postEventReport?.guestName || b.guestName) && (
+                                    <div className="text-[10px] text-sky-300">
+                                      Convidado: {b.postEventReport?.guestName || b.guestName}
+                                      {b.postEventReport?.guestReturning && (
+                                        <span className="ml-1.5 rounded bg-sky-500/20 px-1 py-[1px] text-[9px] font-semibold text-sky-200">
+                                          Recorrente
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {b.postEventReport && (
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/15 px-1.5 py-[1px] font-mono font-bold text-amber-300">
+                                        <Star
+                                          className="h-2.5 w-2.5"
+                                          fill="currentColor"
+                                          aria-hidden="true"
+                                        />
+                                        {b.postEventReport.starRating}/5
+                                      </span>
+                                      {b.postEventReport.occurrences.some(
+                                        (o) => o !== NO_OCCURRENCE_VALUE
+                                      ) ? (
+                                        <span className="rounded bg-amber-500/15 px-1.5 py-[1px] text-amber-200">
+                                          {
+                                            b.postEventReport.occurrences.filter(
+                                              (o) => o !== NO_OCCURRENCE_VALUE
+                                            ).length
+                                          }{' '}
+                                          ocorrência(s)
+                                        </span>
+                                      ) : (
+                                        <span className="rounded bg-emerald-500/15 px-1.5 py-[1px] text-emerald-300">
+                                          Sem ocorrências
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                   {stats && (
                                     <div
                                       className="text-[10px] font-mono"
@@ -1961,12 +2126,13 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                               <select
                                 aria-label={`Status de reserva ${b.programOrClient}`}
                                 value={b.status}
-                                onChange={(e) =>
-                                  updateStudioBookingStatus(
-                                    b.id,
-                                    e.target.value as StudioBooking['status']
-                                  )
-                                }
+                                onChange={(e) => {
+                                  const nextStatus = e.target.value as StudioBooking['status'];
+                                  updateStudioBookingStatus(b.id, nextStatus);
+                                  if (nextStatus === 'Gravado' && !b.postEventReport) {
+                                    setFeedbackBooking({ ...b, status: 'Gravado' });
+                                  }
+                                }}
                                 className="rounded-md border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-xs text-zinc-200 focus:border-[#fa6607] focus:outline-none cursor-pointer"
                               >
                                 <option value="Confirmado">Confirmado</option>
@@ -1994,6 +2160,23 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                 </div>
                               ) : (
                                 <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setFeedbackBooking(b)}
+                                    title="Registrar ocorrências, convidado recorrente e avaliação em estrelas"
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                                      b.postEventReport
+                                        ? 'border-amber-400/45 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25'
+                                        : 'border-white/15 bg-white/5 text-zinc-200 hover:border-amber-400/50 hover:text-amber-200'
+                                    }`}
+                                  >
+                                    <Star
+                                      className="h-3 w-3 text-amber-400"
+                                      fill={b.postEventReport ? 'currentColor' : 'none'}
+                                      aria-hidden="true"
+                                    />
+                                    {b.postEventReport ? `${b.postEventReport.starRating}★` : 'Avaliar'}
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => openEditModal(b)}
@@ -2649,6 +2832,24 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
         </div>
       )}
 
+      {/* =====================================================================
+       * ABA 3: OCORRÊNCIAS PÓS-GRAVAÇÃO & RELATÓRIO DE DESEMPENHO (★)
+       * ===================================================================== */}
+      {activeView === 'report' && (
+        <StudioOccurrencesReport
+          bookings={studioBookings}
+          weekDateSet={weekDateSet}
+          activeMonthKey={activeMonthKey}
+          weekLabel={`${formatIsoDayMonth(weekStartIso)} a ${formatIsoDayMonth(weekEndIso)}`}
+          monthLabel={formatMonthKeyLabel(activeMonthKey)}
+          onOpenFeedback={(bk) => setFeedbackBooking(bk)}
+          onJumpToDate={(iso) => {
+            jumpToDate(iso);
+            setActiveView('schedule');
+          }}
+        />
+      )}
+
       {/* Edit Studio Booking Modal */}
       {editingBooking && (
         <div
@@ -2878,6 +3079,40 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
               />
             </div>
 
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                  Convidado(s) do Episódio (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={editingBooking.guestName || ''}
+                  onChange={(e) =>
+                    setEditingBooking((prev) =>
+                      prev ? { ...prev, guestName: e.target.value } : null
+                    )
+                  }
+                  placeholder="Nome do(s) convidado(s)..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = editingBooking;
+                  setEditingBooking(null);
+                  setConfirmModalDelete(false);
+                  setFeedbackBooking(target);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-400/25 cursor-pointer shrink-0"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                {editingBooking.postEventReport
+                  ? `Ver Ocorrências (${editingBooking.postEventReport.starRating}★)`
+                  : 'Ocorrências & ★'}
+              </button>
+            </div>
+
             <div>
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                 Logo do Programa no Agendamento
@@ -2982,6 +3217,18 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
             </div>
           </form>
         </div>
+      )}
+
+      {/* Post-Event Occurrences, Returning Guest & Star Rating Modal */}
+      {feedbackBooking && (
+        <StudioPostEventModal
+          booking={feedbackBooking}
+          allBookings={studioBookings}
+          operatorName={activeOperator?.name || 'Produção FortNews'}
+          canSuperAdminDelete={canSuperAdminDelete}
+          onClose={() => setFeedbackBooking(null)}
+          onSave={(patch) => handleSavePostEventFeedback(feedbackBooking.id, patch)}
+        />
       )}
     </div>
   );

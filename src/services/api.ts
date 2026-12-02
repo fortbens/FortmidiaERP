@@ -99,13 +99,29 @@ export async function apiRequest<T>(
   }
 
   try {
-    const response = await fetch(buildUrl(path), {
+    let response = await fetch(buildUrl(path), {
       method,
       headers,
       credentials: 'include',
+      cache: 'no-store',
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
+
+    // Compatibilidade cPanel/Apache/WAF: se HTTP DELETE for bloqueado (405/501), reenvia via POST + X-HTTP-Method-Override
+    if (method === 'DELETE' && (response.status === 405 || response.status === 501)) {
+      response = await fetch(buildUrl(path), {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'X-HTTP-Method-Override': 'DELETE',
+        },
+        credentials: 'include',
+        cache: 'no-store',
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+    }
 
     const contentType = response.headers.get('content-type') || '';
     const isJson = contentType.includes('application/json');
@@ -580,8 +596,16 @@ export const crmApi = {
       }
     ),
   deleteLead: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/clientes/leads/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
+    apiRequest<{ ok: boolean; deletedCount?: number }>(
+      `/clientes/leads/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+  deleteLeadsBulk: (payload: { ids?: string[]; all?: boolean }) =>
+    apiRequest<{ ok: boolean; deletedCount?: number }>('/clientes/leads/bulk-delete', {
+      method: 'POST',
+      body: payload,
     }),
 
   listContracts: async () => {
@@ -608,8 +632,16 @@ export const crmApi = {
       }
     ),
   deleteContract: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/clientes/contracts/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
+    apiRequest<{ ok: boolean; deletedCount?: number }>(
+      `/clientes/contracts/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+  deleteContractsBulk: (payload: { ids?: string[]; all?: boolean }) =>
+    apiRequest<{ ok: boolean; deletedCount?: number }>('/clientes/contracts/bulk-delete', {
+      method: 'POST',
+      body: payload,
     }),
 
   listTasks: async () => {

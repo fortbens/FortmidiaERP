@@ -55,18 +55,22 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
     markNotificationRead,
     markAllNotificationsRead,
     deleteNotification,
+    clearAllNotifications,
   } = useFortMidia();
 
   const activeUser =
     teamMembers.find((m) => m.id === activeAdminUserId) ?? teamMembers[0];
   const isSuperAdmin =
-    activeUser?.role === 'Super Admin / Diretoria' || activeUser?.hierarchyLevel === 1;
+    !activeUser ||
+    activeUser.role === 'Super Admin / Diretoria' ||
+    activeUser.hierarchyLevel === 1;
   const canEdit = isSuperAdmin || activeUser?.permissions?.canEdit !== false;
   const canDelete = isSuperAdmin || activeUser?.permissions?.canDelete === true;
 
   const [readFilter, setReadFilter] = useState<'Todas' | 'Não Lidas'>('Todas');
   const [typeFilter, setTypeFilter] = useState<'Todos' | AppNotificationType>('Todos');
   const [showComposer, setShowComposer] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Composer State
@@ -163,6 +167,43 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
             <CheckCheck className="h-3.5 w-3.5 text-emerald-400" />
             Marcar Todas Lidas
           </button>
+
+          {canDelete && notifications.length > 0 && (
+            confirmClearAll ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/45 bg-red-950/60 px-2.5 py-1.5 text-xs">
+                <span className="text-red-200 font-medium">
+                  Excluir todas ({notifications.length})?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAllNotifications();
+                    setConfirmClearAll(false);
+                    flash('Todas as notificações foram excluídas permanentemente.');
+                  }}
+                  className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500 cursor-pointer"
+                >
+                  Confirmar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Limpar Todas ({notifications.length})
+              </button>
+            )
+          )}
 
           {canEdit && (
             <button
@@ -263,6 +304,8 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                 className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
               >
                 <option value="">Sem atalho</option>
+                <option value="leads">Leads Comerciais</option>
+                <option value="comercial">Contratos</option>
                 <option value="clientes">Pipeline</option>
                 <option value="publicidade">Gestão de Publicidade</option>
                 <option value="portal_noticias">Portal · Matérias</option>

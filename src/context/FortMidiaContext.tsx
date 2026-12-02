@@ -173,10 +173,12 @@ interface FortMidiaContextValue extends FortMidiaState {
   updateLead: (id: string, patch: Partial<CommercialLead>) => void;
   updateLeadStatus: (id: string, status: CommercialLead['status']) => void;
   deleteLead: (id: string) => void;
+  deleteLeadsBulk: (ids?: string[]) => void;
   addContract: (contract: Omit<CommercialContract, 'id'>) => void;
   updateContract: (id: string, patch: Partial<CommercialContract>) => void;
   updateContractStatus: (id: string, status: ContractStatus) => void;
   deleteContract: (id: string) => void;
+  deleteContractsBulk: (ids?: string[]) => void;
   addPauta: (pauta: Omit<EditorialPauta, 'id'>) => void;
   updatePautaStatus: (id: string, status: PautaStatus) => void;
   updatePautaSeal: (id: string, seal: NewsSeal) => void;
@@ -244,6 +246,7 @@ interface FortMidiaContextValue extends FortMidiaState {
   markNotificationRead: (id: string, read?: boolean) => void;
   markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
+  clearAllNotifications: () => void;
 
   /* Painel do Cliente (Quadro Kanban) */
   addClientTask: (task: Omit<ClientServiceTask, 'id' | 'updatedAt'>) => void;
@@ -1091,6 +1094,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             financialEntries: [],
             citizenReports: [],
             clientTasks: [],
+            notifications: [],
           }));
           if (!publicNewsRes.ok) {
             setApiSyncError(
@@ -1286,8 +1290,8 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               nextOutdoors !== null
                 ? nextOutdoors
                 : (snapshot?.outdoorPoints ?? prev.outdoorPoints),
-            clientTasks:
-              nextTasks !== null ? nextTasks : (snapshot?.clientTasks ?? []),
+            clientTasks: nextTasks !== null ? nextTasks : [],
+            notifications: Array.isArray(snapshot?.notifications) ? snapshot.notifications : [],
             classifiedListings:
               nextClassifieds !== null && nextClassifieds.length > 0
                 ? nextClassifieds
@@ -1613,6 +1617,43 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => window.clearTimeout(syncTimer);
   }, [state, apiMode, reportApiError, buildLightweightStateSnapshot]);
 
+  const flushSnapshotNow = useCallback(
+    (nextState: FortMidiaState, operationLabel = 'salvar alterações no servidor') => {
+      if (apiModeRef.current !== 'online' || !hasApiSession()) {
+        return;
+      }
+      const payload = buildLightweightStateSnapshot(nextState);
+      let payloadJson = '';
+      try {
+        payloadJson = JSON.stringify(payload);
+      } catch {
+        return;
+      }
+      void (async () => {
+        snapshotSyncInFlightRef.current = true;
+        try {
+          const res = await stateApi.saveSnapshot(payload);
+          if (res.ok) {
+            lastSyncedSnapshotJsonRef.current = payloadJson;
+            snapshotRetryCountRef.current = 0;
+            setApiSyncError((prev) =>
+              prev && prev.includes(operationLabel) ? null : prev
+            );
+            return;
+          }
+          if (!isTransientSyncFailure(res) && res.status !== 404) {
+            reportApiError(operationLabel, res);
+          }
+        } catch {
+          // O efeito de background fará nova tentativa sem travar a interface
+        } finally {
+          snapshotSyncInFlightRef.current = false;
+        }
+      })();
+    },
+    [buildLightweightStateSnapshot, reportApiError]
+  );
+
   const formatNow = () => {
     const now = new Date();
     const d = now.toLocaleDateString('pt-BR');
@@ -1856,6 +1897,38 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   };
 
+  const deleteLeadsBulk = (ids?: string[]) => {
+    if (!isCurrentUserSuperAdmin()) {
+      setApiSyncError('Apenas o Super Admin pode excluir leads em massa.');
+      return;
+    }
+    const prevLeads = stateRef.current.leads;
+    const isAll = !ids || ids.length === 0;
+    const targetIds = isAll ? prevLeads.map((l) => l.id) : ids;
+    if (targetIds.length === 0) return;
+    const idSet = new Set(targetIds);
+
+    setState((prev) => ({
+      ...prev,
+      leads: isAll ? [] : prev.leads.filter((l) => !idSet.has(l.id)),
+    }));
+
+    runApiMutation(
+      isAll ? 'excluir todos os leads comerciais' : 'excluir leads selecionados',
+      () => crmApi.deleteLeadsBulk(isAll ? { all: true } : { ids: targetIds }),
+      {
+        onRollback: () => setState((prev) => ({ ...prev, leads: prevLeads })),
+        onSuccess: () => {
+          setApiSyncMessage(
+            isAll
+              ? 'Todos os leads comerciais foram excluídos permanentemente do MySQL.'
+              : `${targetIds.length} lead(s) excluído(s) permanentemente do MySQL.`
+          );
+        },
+      }
+    );
+  };
+
   const addContract = (contract: Omit<CommercialContract, 'id'>) => {
     const newContract: CommercialContract = {
       ...contract,
@@ -1903,6 +1976,38 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     runApiMutation('excluir contrato comercial', () => crmApi.deleteContract(id), {
       onRollback: () => setState((prev) => ({ ...prev, contracts: prevContracts })),
     });
+  };
+
+  const deleteContractsBulk = (ids?: string[]) => {
+    if (!isCurrentUserSuperAdmin()) {
+      setApiSyncError('Apenas o Super Admin pode excluir contratos em massa.');
+      return;
+    }
+    const prevContracts = stateRef.current.contracts;
+    const isAll = !ids || ids.length === 0;
+    const targetIds = isAll ? prevContracts.map((c) => c.id) : ids;
+    if (targetIds.length === 0) return;
+    const idSet = new Set(targetIds);
+
+    setState((prev) => ({
+      ...prev,
+      contracts: isAll ? [] : prev.contracts.filter((c) => !idSet.has(c.id)),
+    }));
+
+    runApiMutation(
+      isAll ? 'excluir todos os contratos' : 'excluir contratos selecionados',
+      () => crmApi.deleteContractsBulk(isAll ? { all: true } : { ids: targetIds }),
+      {
+        onRollback: () => setState((prev) => ({ ...prev, contracts: prevContracts })),
+        onSuccess: () => {
+          setApiSyncMessage(
+            isAll
+              ? 'Todos os contratos comerciais foram excluídos permanentemente do MySQL.'
+              : `${targetIds.length} contrato(s) excluído(s) permanentemente do MySQL.`
+          );
+        },
+      }
+    );
   };
 
   const addPauta = (pauta: Omit<EditorialPauta, 'id'>) => {
@@ -2091,7 +2196,8 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const updateStudioBooking: FortMidiaContextValue['updateStudioBooking'] = (id, patch) => {
-    const current = state.studioBookings.find((b) => b.id === id);
+    const currentBookings = stateRef.current.studioBookings;
+    const current = currentBookings.find((b) => b.id === id);
     if (!current) {
       return { ok: false, error: 'Agendamento não encontrado.' };
     }
@@ -2100,7 +2206,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const startH = parseHourDecimal(merged.startHour);
     const endH = startH + merged.durationHours;
 
-    const conflict = state.studioBookings.find((b) => {
+    const conflict = currentBookings.find((b) => {
       if (b.id === id) return false;
       if (b.date !== merged.date) return false;
       const bStart = parseHourDecimal(b.startHour);
@@ -2115,18 +2221,24 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
     }
 
-    setState((prev) => ({
-      ...prev,
-      studioBookings: prev.studioBookings.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-    }));
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      studioBookings: currentBookings.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    };
+    setState(nextState);
+    flushSnapshotNow(nextState, 'salvar atualização do agendamento de estúdio');
     return { ok: true };
   };
 
   const updateStudioBookingStatus = (id: string, status: StudioBooking['status']) => {
-    setState((prev) => ({
-      ...prev,
-      studioBookings: prev.studioBookings.map((b) => (b.id === id ? { ...b, status } : b)),
-    }));
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      studioBookings: stateRef.current.studioBookings.map((b) =>
+        b.id === id ? { ...b, status } : b
+      ),
+    };
+    setState(nextState);
+    flushSnapshotNow(nextState, 'atualizar status do agendamento de estúdio');
   };
 
   const deleteStudioBooking = (id: string) => {
@@ -2134,16 +2246,15 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setApiSyncError('Apenas o Super Admin pode excluir agendamentos do Estúdio.');
       return;
     }
-    setState((prev) => {
-      const next: FortMidiaState = {
-        ...prev,
-        studioBookings: prev.studioBookings.filter((b) => b.id !== id),
-      };
-      if (apiModeRef.current !== 'online') {
-        persistStateSafely(next);
-      }
-      return next;
-    });
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      studioBookings: stateRef.current.studioBookings.filter((b) => b.id !== id),
+    };
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    }
+    setState(nextState);
+    flushSnapshotNow(nextState, 'excluir agendamento do estúdio');
   };
 
   const deleteStudioBookingsBulk = (ids?: string[]) => {
@@ -2155,18 +2266,17 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const isDeleteAll = !targetIds || targetIds.length === 0;
     const targetSet = targetIds ? new Set(targetIds) : null;
 
-    setState((prev) => {
-      const next: FortMidiaState = {
-        ...prev,
-        studioBookings: isDeleteAll
-          ? []
-          : prev.studioBookings.filter((b) => !targetSet?.has(b.id)),
-      };
-      if (apiModeRef.current !== 'online') {
-        persistStateSafely(next);
-      }
-      return next;
-    });
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      studioBookings: isDeleteAll
+        ? []
+        : stateRef.current.studioBookings.filter((b) => !targetSet?.has(b.id)),
+    };
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    }
+    setState(nextState);
+    flushSnapshotNow(nextState, 'excluir agendamentos do estúdio em massa');
   };
 
   /* Gestão de Publicidade */
@@ -2675,17 +2785,30 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const markAllNotificationsRead = () => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
-    }));
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      notifications: stateRef.current.notifications.map((n) => ({ ...n, read: true })),
+    };
+    setState(nextState);
+    flushSnapshotNow(nextState, 'marcar notificações como lidas');
   };
 
   const deleteNotification = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.filter((n) => n.id !== id),
-    }));
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      notifications: stateRef.current.notifications.filter((n) => n.id !== id),
+    };
+    setState(nextState);
+    flushSnapshotNow(nextState, 'excluir notificação');
+  };
+
+  const clearAllNotifications = () => {
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      notifications: [],
+    };
+    setState(nextState);
+    flushSnapshotNow(nextState, 'limpar todas as notificações');
   };
 
   /* Painel do Cliente — Quadro Kanban */
@@ -4258,10 +4381,12 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         updateLead,
         updateLeadStatus,
         deleteLead,
+        deleteLeadsBulk,
         addContract,
         updateContract,
         updateContractStatus,
         deleteContract,
+        deleteContractsBulk,
         addPauta,
         updatePautaStatus,
         updatePautaSeal,
@@ -4305,6 +4430,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         markNotificationRead,
         markAllNotificationsRead,
         deleteNotification,
+        clearAllNotifications,
         addClientTask,
         updateClientTask,
         moveClientTaskStage,

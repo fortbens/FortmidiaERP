@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { Check, Edit3, Plus, Search, Trash2, X } from 'lucide-react';
+import { Briefcase, Check, Edit3, Plus, Search, Trash2, X } from 'lucide-react';
 import { NEWS_TERRITORIES } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import {
   CaptationOrigin,
   CimbajuCity,
   CommercialContract,
-  CommercialLead,
   ContractStatus,
 } from '../../types/fortmidia';
 import { FloatingHorizontalScroll } from '../FloatingHorizontalScroll';
+
+interface CommercialModuleProps {
+  isSuperAdmin?: boolean;
+}
 
 const STATUS_OPTIONS: ContractStatus[] = ['Ativo', 'Em Instalação', 'Em Renovação', 'Encerrado'];
 const PILLAR_OPTIONS = [
@@ -19,38 +22,39 @@ const PILLAR_OPTIONS = [
   'Agência & Consultoria 360°',
 ];
 
-export const CommercialModule: React.FC = () => {
+export const CommercialModule: React.FC<CommercialModuleProps> = ({
+  isSuperAdmin: isSuperAdminProp,
+}) => {
   const {
     contracts,
-    leads,
     addContract,
     updateContract,
     updateContractStatus,
     deleteContract,
-    updateLead,
-    updateLeadStatus,
-    deleteLead,
+    deleteContractsBulk,
     teamMembers,
     activeAdminUserId,
   } = useFortMidia();
   const activeOperator = teamMembers.find((m) => m.id === activeAdminUserId) ?? teamMembers[0];
+  const isSuperAdmin =
+    isSuperAdminProp ??
+    (!activeOperator ||
+      activeOperator.role === 'Super Admin / Diretoria' ||
+      activeOperator.hierarchyLevel === 1);
   const canEdit =
-    !activeOperator ||
-    activeOperator.role === 'Super Admin / Diretoria' ||
-    activeOperator.role === 'Administrador' ||
-    activeOperator.hierarchyLevel === 1 ||
-    activeOperator.hierarchyLevel === 2 ||
-    Boolean(activeOperator.permissions?.canEdit);
+    isSuperAdmin ||
+    activeOperator?.role === 'Administrador' ||
+    activeOperator?.hierarchyLevel === 2 ||
+    Boolean(activeOperator?.permissions?.canEdit);
   const canDelete =
-    !activeOperator ||
-    activeOperator.role === 'Super Admin / Diretoria' ||
-    activeOperator.hierarchyLevel === 1 ||
-    Boolean(activeOperator.permissions?.canDelete);
+    isSuperAdmin || Boolean(activeOperator?.permissions?.canDelete);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | ContractStatus>('Todos');
   const [showNewForm, setShowNewForm] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // New contract form state
   const [clientName, setClientName] = useState('');
@@ -62,9 +66,8 @@ export const CommercialModule: React.FC = () => {
   const [origin, setOrigin] = useState<CaptationOrigin>('Captação da Casa (100%)');
   const [oohPoint, setOohPoint] = useState('');
 
-  // Admin edit modals
+  // Admin edit modal
   const [editingContract, setEditingContract] = useState<CommercialContract | null>(null);
-  const [editingLead, setEditingLead] = useState<CommercialLead | null>(null);
 
   const flash = (msg: string) => {
     setFeedback(msg);
@@ -127,42 +130,75 @@ export const CommercialModule: React.FC = () => {
     setEditingContract(null);
   };
 
-  const handleSaveLeadEdit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingLead || !editingLead.companyOrName.trim()) return;
-    updateLead(editingLead.id, {
-      companyOrName: editingLead.companyOrName.trim(),
-      contact: editingLead.contact.trim(),
-      city: editingLead.city,
-      quotaTitle: editingLead.quotaTitle.trim(),
-      notes: editingLead.notes.trim(),
-      status: editingLead.status,
-    });
-    flash(`Lead "${editingLead.companyOrName}" atualizado.`);
-    setEditingLead(null);
+  const handleDeleteContract = (contract: CommercialContract) => {
+    deleteContract(contract.id);
+    setConfirmDeleteId(null);
+    flash(`Contrato "${contract.clientName}" excluído permanentemente.`);
+  };
+
+  const handleClearAllContracts = () => {
+    deleteContractsBulk();
+    setConfirmClearAll(false);
+    flash('Todos os contratos foram excluídos do banco de dados.');
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header Controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold text-white">
-            Gestão Comercial, Contratos &amp; Outdoors
+          <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+            <Briefcase className="h-5 w-5 text-[#fa6607]" aria-hidden="true" />
+            Contratos Comerciais &amp; Outdoors
           </h2>
           <p className="text-xs text-zinc-400">
-            Controle e edição administrativa de patrocinadores ativos, pontos OOH no CIMBAJU e leads recebidos pelo portal.
+            Controle e edição administrativa de patrocinadores ativos, vigências e pontos OOH no CIMBAJU.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowNewForm((prev) => !prev)}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          {showNewForm ? 'Fechar Cadastro' : 'Novo Contrato'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {isSuperAdmin && contracts.length > 0 && (
+            confirmClearAll ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/45 bg-red-950/60 px-2.5 py-1.5 text-xs">
+                <span className="text-red-200 font-medium">
+                  Excluir todos ({contracts.length})?
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearAllContracts}
+                  className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500 cursor-pointer"
+                >
+                  Confirmar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Limpar Todos ({contracts.length})
+              </button>
+            )
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowNewForm((prev) => !prev)}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {showNewForm ? 'Fechar Cadastro' : 'Novo Contrato'}
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -387,14 +423,34 @@ export const CommercialModule: React.FC = () => {
                           </button>
                         )}
                         {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => deleteContract(contract.id)}
-                            title="Excluir contrato"
-                            className="rounded-md border border-red-500/25 p-1.5 text-red-400 hover:bg-red-500/10 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                          confirmDeleteId === contract.id ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2 py-1">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteContract(contract)}
+                                className="text-[11px] font-semibold text-red-300 hover:text-white cursor-pointer"
+                              >
+                                Excluir
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                              >
+                                Não
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(contract.id)}
+                              title="Excluir contrato"
+                              aria-label={`Excluir contrato ${contract.clientName}`}
+                              className="rounded-md border border-red-500/25 p-1.5 text-red-400 hover:bg-red-500/10 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )
                         )}
                       </div>
                     </td>
@@ -405,96 +461,6 @@ export const CommercialModule: React.FC = () => {
           </tbody>
         </table>
       </FloatingHorizontalScroll>
-
-      {/* Incoming Leads from Public Portal */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-display text-base font-bold text-white">
-            Leads Comerciais Recebidos pelo Portal ({leads.length})
-          </h3>
-          <span className="text-xs text-zinc-400">Sincronizado com Vitrine de Cotas</span>
-        </div>
-
-        <FloatingHorizontalScroll
-          label="Rolagem lateral — Leads Comerciais"
-          scrollClassName="rounded-xl border border-white/10 bg-[#111114]"
-        >
-          <table className="w-full min-w-[780px] text-left text-xs">
-            <thead className="border-b border-white/10 bg-[#16161A] text-zinc-400">
-              <tr>
-                <th className="px-4 py-3 font-medium">Empresa / Contato</th>
-                <th className="px-4 py-3 font-medium">Cota Solicitada</th>
-                <th className="px-4 py-3 font-medium">Cidade</th>
-                <th className="px-4 py-3 font-medium">Recebido em</th>
-                <th className="px-4 py-3 font-medium">Funil</th>
-                {(canEdit || canDelete) && (
-                  <th className="px-4 py-3 font-medium text-right">Ações</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/10">
-              {leads.map((lead) => (
-                <tr key={lead.id} className="hover:bg-white/[0.02]">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-white">{lead.companyOrName}</div>
-                    <div className="text-[11px] text-zinc-400">{lead.contact}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="text-zinc-200">{lead.quotaTitle}</div>
-                    <div className="text-[11px] text-zinc-500 truncate max-w-xs">{lead.notes}</div>
-                  </td>
-                  <td className="px-4 py-3 text-zinc-300">{lead.city}</td>
-                  <td className="px-4 py-3 font-mono text-zinc-400 tabular-nums whitespace-nowrap">
-                    {lead.createdAt}
-                  </td>
-                  <td className="px-4 py-3">
-                    <select
-                      aria-label={`Status do lead ${lead.companyOrName}`}
-                      value={lead.status}
-                      onChange={(e) =>
-                        updateLeadStatus(lead.id, e.target.value as CommercialLead['status'])
-                      }
-                      className="rounded-md border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-xs text-zinc-200 focus:border-[#fa6607] focus:outline-none cursor-pointer"
-                    >
-                      <option value="Novo Lead">Novo Lead</option>
-                      <option value="Em Negociação">Em Negociação</option>
-                      <option value="Proposta Enviada">Proposta Enviada</option>
-                      <option value="Fechado">Fechado</option>
-                    </select>
-                  </td>
-                  {(canEdit || canDelete) && (
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingLead({ ...lead })}
-                            title="Editar lead (Admin)"
-                            className="inline-flex items-center gap-1 rounded-md border border-[#fa6607]/40 bg-[#fa6607]/10 px-2.5 py-1.5 text-[11px] font-medium text-[#fa6607] hover:bg-[#fa6607]/20 cursor-pointer"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Editar
-                          </button>
-                        )}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => deleteLead(lead.id)}
-                            title="Excluir lead"
-                            className="rounded-md border border-red-500/25 p-1.5 text-red-400 hover:bg-red-500/10 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </FloatingHorizontalScroll>
-      </div>
 
       {/* Admin Edit Contract Modal */}
       {editingContract && (
@@ -703,138 +669,6 @@ export const CommercialModule: React.FC = () => {
         </div>
       )}
 
-      {/* Admin Edit Lead Modal */}
-      {editingLead && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-lead-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-        >
-          <form
-            onSubmit={handleSaveLeadEdit}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/15 bg-[#121215] p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#fa6607]">
-                  Edição Administrativa de Lead
-                </div>
-                <h3 id="edit-lead-title" className="mt-0.5 font-display text-lg font-bold text-white">
-                  {editingLead.companyOrName}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingLead(null)}
-                aria-label="Fechar edição de lead"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 text-zinc-300 hover:bg-white/5 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Empresa / Nome *</label>
-                <input
-                  type="text"
-                  required
-                  value={editingLead.companyOrName}
-                  onChange={(e) =>
-                    setEditingLead({ ...editingLead, companyOrName: e.target.value })
-                  }
-                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Contato / WhatsApp / E-mail</label>
-                  <input
-                    type="text"
-                    value={editingLead.contact}
-                    onChange={(e) => setEditingLead({ ...editingLead, contact: e.target.value })}
-                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Cidade</label>
-                  <select
-                    value={editingLead.city}
-                    onChange={(e) =>
-                      setEditingLead({ ...editingLead, city: e.target.value as CimbajuCity })
-                    }
-                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
-                  >
-                    {NEWS_TERRITORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Cota Solicitada</label>
-                  <input
-                    type="text"
-                    value={editingLead.quotaTitle}
-                    onChange={(e) =>
-                      setEditingLead({ ...editingLead, quotaTitle: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Status no Funil</label>
-                  <select
-                    value={editingLead.status}
-                    onChange={(e) =>
-                      setEditingLead({
-                        ...editingLead,
-                        status: e.target.value as CommercialLead['status'],
-                      })
-                    }
-                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
-                  >
-                    <option value="Novo Lead">Novo Lead</option>
-                    <option value="Em Negociação">Em Negociação</option>
-                    <option value="Proposta Enviada">Proposta Enviada</option>
-                    <option value="Fechado">Fechado</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Observações Comerciais</label>
-                <textarea
-                  rows={3}
-                  value={editingLead.notes}
-                  onChange={(e) => setEditingLead({ ...editingLead, notes: e.target.value })}
-                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={() => setEditingLead(null)}
-                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-zinc-300 hover:bg-white/5 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Salvar Lead
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

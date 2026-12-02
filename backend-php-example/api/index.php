@@ -17,6 +17,9 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
 
 $configPath = __DIR__ . '/config.php';
 $config = file_exists($configPath)
@@ -41,7 +44,7 @@ if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Credentials: true');
     header('Vary: Origin');
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept, X-Requested-With');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept, X-Requested-With, X-HTTP-Method-Override');
     header('Access-Control-Max-Age: 86400');
 }
 
@@ -1087,6 +1090,13 @@ function buildCitizenReportDbRow(array $b, bool $isCreate = false): array
 // 5. Resolução da Rota (/api/...)
 // ----------------------------------------------------------------------------
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+// Suporte seguro a X-HTTP-Method-Override (somente POST -> PUT/PATCH/DELETE) para hospedagens cPanel/WAF que bloqueiam DELETE
+if ($method === 'POST') {
+    $override = strtoupper(trim((string) ($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? '')));
+    if (in_array($override, ['PUT', 'PATCH', 'DELETE'], true)) {
+        $method = $override;
+    }
+}
 $requestUriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/api/index.php')), '/');
 
@@ -1336,8 +1346,15 @@ if ($resource === 'state') {
         if (!$row) {
             jsonResponse(200, ['state' => null]);
         }
+        $decodedState = json_decode((string) $row['payload_json'], true);
+        if (is_array($decodedState)) {
+            // Nunca ressuscita tabelas SQL dedicadas a partir de snapshots antigos
+            foreach (['contracts', 'leads', 'clientTasks', 'pautas', 'citizenReports', 'teamMembers'] as $sqlKey) {
+                unset($decodedState[$sqlKey]);
+            }
+        }
         jsonResponse(200, [
-            'state' => json_decode((string) $row['payload_json'], true),
+            'state' => $decodedState,
             'updatedAt' => $row['updated_at'],
         ]);
     }
@@ -1346,6 +1363,9 @@ if ($resource === 'state') {
         $body = readJsonBody();
         if (!isset($body['state']) || !is_array($body['state'])) {
             jsonResponse(400, ['error' => 'Payload "state" inválido.']);
+        }
+        foreach (['contracts', 'leads', 'clientTasks', 'pautas', 'citizenReports', 'teamMembers'] as $sqlKey) {
+            unset($body['state'][$sqlKey]);
         }
 
         // Proteção server-side: apenas Super Admin (Nível 1) pode excluir agendamentos de estúdio ou programas da grade oficial
@@ -2265,8 +2285,36 @@ if ($resource === 'clientes') {
     $pdo = getPdo($config);
 
     if ($subResource === 'leads') {
+        // Exclusão em massa (Super Admin) — POST /api/clientes/leads/bulk-delete ou DELETE /api/clientes/leads
+        if (($method === 'POST' && $itemId === 'bulk-delete') || ($method === 'DELETE' && $itemId === null)) {
+            requireSuperAdmin($pdo, 'Apenas o Super Admin pode excluir leads em massa.');
+            $b = readJsonBody();
+            $deleteAll = !empty($b['all']) && $b['all'] === true;
+            $rawIds = isset($b['ids']) && is_array($b['ids']) ? $b['ids'] : [];
+            $cleanIds = array_values(array_unique(array_filter(
+                array_map(static fn ($v): string => is_string($v) || is_int($v) ? trim((string) $v) : '', $rawIds),
+                static fn (string $v): bool => $v !== '' && strlen($v) <= 120
+            )));
+
+            if (count($cleanIds) > 0) {
+                $cleanIds = array_slice($cleanIds, 0, 500);
+                $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
+                $stmt = $pdo->prepare("DELETE FROM crm_leads WHERE id IN ({$placeholders})");
+                $stmt->execute($cleanIds);
+                jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
+            }
+
+            if ($deleteAll) {
+                $stmt = $pdo->prepare('DELETE FROM crm_leads');
+                $stmt->execute();
+                jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
+            }
+
+            jsonResponse(400, ['error' => 'Informe os IDs dos leads ou confirme a exclusão total (all: true).']);
+        }
+
         // Envio público de lead pelo site FortMídia ou autenticado no painel
-        if ($method === 'POST') {
+        if ($method === 'POST' && $itemId === null) {
             $b = readJsonBody();
             $row = buildLeadDbRow($b, true);
             insertFilteredRow($pdo, 'crm_leads', $row, false);
@@ -2296,7 +2344,7 @@ if ($resource === 'clientes') {
         if ($method === 'DELETE' && $itemId) {
             $stmt = $pdo->prepare('DELETE FROM crm_leads WHERE id = :id');
             $stmt->execute([':id' => $itemId]);
-            jsonResponse(200, ['ok' => true]);
+            jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
         }
     }
 
@@ -2308,7 +2356,35 @@ if ($resource === 'clientes') {
             jsonResponse(200, ['items' => array_map('formatContractRow', $rows)]);
         }
 
-        if ($method === 'POST') {
+        // Exclusão em massa (Super Admin) — POST /api/clientes/contracts/bulk-delete ou DELETE /api/clientes/contracts
+        if (($method === 'POST' && $itemId === 'bulk-delete') || ($method === 'DELETE' && $itemId === null)) {
+            requireSuperAdmin($pdo, 'Apenas o Super Admin pode excluir contratos em massa.');
+            $b = readJsonBody();
+            $deleteAll = !empty($b['all']) && $b['all'] === true;
+            $rawIds = isset($b['ids']) && is_array($b['ids']) ? $b['ids'] : [];
+            $cleanIds = array_values(array_unique(array_filter(
+                array_map(static fn ($v): string => is_string($v) || is_int($v) ? trim((string) $v) : '', $rawIds),
+                static fn (string $v): bool => $v !== '' && strlen($v) <= 120
+            )));
+
+            if (count($cleanIds) > 0) {
+                $cleanIds = array_slice($cleanIds, 0, 500);
+                $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
+                $stmt = $pdo->prepare("DELETE FROM crm_contracts WHERE id IN ({$placeholders})");
+                $stmt->execute($cleanIds);
+                jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
+            }
+
+            if ($deleteAll) {
+                $stmt = $pdo->prepare('DELETE FROM crm_contracts');
+                $stmt->execute();
+                jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
+            }
+
+            jsonResponse(400, ['error' => 'Informe os IDs dos contratos ou confirme a exclusão total (all: true).']);
+        }
+
+        if ($method === 'POST' && $itemId === null) {
             $b = readJsonBody();
             $row = buildContractDbRow($b, true);
             if ($row['client'] === '') {
@@ -2334,7 +2410,7 @@ if ($resource === 'clientes') {
         if ($method === 'DELETE' && $itemId) {
             $stmt = $pdo->prepare('DELETE FROM crm_contracts WHERE id = :id');
             $stmt->execute([':id' => $itemId]);
-            jsonResponse(200, ['ok' => true]);
+            jsonResponse(200, ['ok' => true, 'deletedCount' => $stmt->rowCount()]);
         }
     }
 
