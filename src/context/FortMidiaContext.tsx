@@ -605,6 +605,20 @@ function hydrateTeamMembers(rawMembers?: TeamMember[], allowFallback = true): Te
       ) {
         if (!baseModules.includes('classificados')) baseModules.push('classificados');
       }
+      if (normalizedRole === 'Apresentador' || normalizedRole === 'Cliente / Anunciante') {
+        if (!baseModules.includes('estudio')) baseModules.push('estudio');
+      }
+
+      const mergedPermissions = m.permissions
+        ? {
+            ...preset.permissions,
+            ...m.permissions,
+            canReserveStudio:
+              typeof m.permissions.canReserveStudio === 'boolean'
+                ? m.permissions.canReserveStudio
+                : preset.permissions.canReserveStudio,
+          }
+        : { ...preset.permissions };
 
       return {
         ...m,
@@ -619,7 +633,7 @@ function hydrateTeamMembers(rawMembers?: TeamMember[], allowFallback = true): Te
         role: normalizedRole,
         hierarchyLevel: m.hierarchyLevel ?? preset.hierarchyLevel,
         allowedModules: baseModules,
-        permissions: m.permissions ?? { ...preset.permissions },
+        permissions: mergedPermissions,
       };
     });
   return migrated.length > 0 ? migrated : allowFallback ? INITIAL_TEAM_MEMBERS : [];
@@ -2138,8 +2152,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const addStudioBooking: FortMidiaContextValue['addStudioBooking'] = (booking) => {
     const startH = parseHourDecimal(booking.startHour);
     const endH = startH + booking.durationHours;
+    const currentBookings = stateRef.current.studioBookings;
 
-    const conflict = state.studioBookings.find((b) => {
+    const conflict = currentBookings.find((b) => {
       if (b.date !== booking.date) return false;
       const bStart = parseHourDecimal(b.startHour);
       const bEnd = bStart + b.durationHours;
@@ -2153,10 +2168,43 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
     }
 
-    setState((prev) => ({
-      ...prev,
-      studioBookings: [{ ...booking, id: `stb-${Date.now()}` }, ...prev.studioBookings],
-    }));
+    const createdBooking: StudioBooking = {
+      ...booking,
+      id: `stb-${Date.now()}`,
+      requestedAt: booking.requestedAt || new Date().toISOString(),
+    };
+
+    const shouldNotify =
+      booking.requesterType === 'Apresentador' || booking.requesterType === 'Cliente';
+    const nextNotifications = shouldNotify
+      ? [
+          {
+            id: `ntf-stb-${Date.now()}`,
+            title: `Nova Reserva de Estúdio (${booking.requesterType})`,
+            message: `${booking.programOrClient} em ${booking.date.split('-').reverse().join('/')} às ${booking.startHour}${
+              booking.guestName ? ` · Convidado: ${booking.guestName}` : ''
+            }${booking.episodeTheme ? ` · Tema: ${booking.episodeTheme}` : ''}`,
+            type: 'Agenda & Podcast' as const,
+            priority: 'Alta' as const,
+            targetAudience: 'Todos' as const,
+            createdAt: new Date().toLocaleTimeString('pt-BR', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            read: false,
+            actionTab: 'estudio' as const,
+          },
+          ...stateRef.current.notifications,
+        ]
+      : stateRef.current.notifications;
+
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      studioBookings: [createdBooking, ...currentBookings],
+      notifications: nextNotifications,
+    };
+    setState(nextState);
+    flushSnapshotNow(nextState, 'salvar nova reserva de estúdio');
     return { ok: true };
   };
 

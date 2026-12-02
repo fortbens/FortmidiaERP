@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  CalendarCheck2,
   CalendarDays,
   Camera,
   Check,
@@ -34,6 +35,12 @@ import { FloatingHorizontalScroll } from '../FloatingHorizontalScroll';
 import { OFFICIAL_FORTMIDIA_LOGO_URL, OFFICIAL_FORTNEWS_LOGO_URL } from '../FortMidiaLogo';
 import { NO_OCCURRENCE_VALUE, StudioPostEventModal } from './StudioPostEventModal';
 import { StudioOccurrencesReport } from './StudioOccurrencesReport';
+import {
+  MIN_STUDIO_RESERVATION_DAYS,
+  StudioSpaceReservationPanel,
+  compressStudioImageFile,
+  getDaysUntilIso,
+} from './StudioSpaceReservationPanel';
 
 const DEFAULT_GOAL = 2000;
 const DEFAULT_QUOTA_VALUE = 400;
@@ -538,10 +545,34 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
               activeOperator.role === 'Super Admin / Diretoria')
         );
 
+  const isHostProfile = activeOperator?.role === 'Apresentador';
+  const isClientProfile = activeOperator?.role === 'Cliente / Anunciante';
+  const isStudioManager =
+    canSuperAdminDelete ||
+    activeOperator?.role === 'Administrador' ||
+    activeOperator?.role === 'Redator-Chefe' ||
+    activeOperator?.role === 'Produtor Podcast';
+  const canReserveStudioSpace =
+    isStudioManager ||
+    isHostProfile ||
+    isClientProfile ||
+    Boolean(activeOperator?.permissions?.canReserveStudio);
+
   const todayIso = useMemo(() => getTodayIso(), []);
 
   /* ---------------- Workspace Tabs & Real Calendar State ---------------- */
-  const [activeView, setActiveView] = useState<'schedule' | 'lineup' | 'report'>('schedule');
+  const [activeView, setActiveView] = useState<'schedule' | 'reserve' | 'lineup' | 'report'>(() =>
+    isClientProfile ? 'reserve' : 'schedule'
+  );
+
+  useEffect(() => {
+    if (isClientProfile && activeView !== 'reserve') {
+      setActiveView('reserve');
+    } else if (!isStudioManager && activeView === 'lineup') {
+      setActiveView('schedule');
+    }
+  }, [isClientProfile, isStudioManager, activeView]);
+
   const [weekStartIso, setWeekStartIso] = useState<string>(() => getMondayOfIso(getTodayIso()));
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIso());
   const [tableScope, setTableScope] = useState<'week' | 'month' | 'all'>('week');
@@ -564,6 +595,9 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     useState<StudioBooking['bookingType']>('Grade Oficial (16h–20h)');
   const [hostOrResponsible, setHostOrResponsible] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [guestPhotoUrl, setGuestPhotoUrl] = useState('');
+  const [episodeTheme, setEpisodeTheme] = useState('');
+  const [episodeDescription, setEpisodeDescription] = useState('');
   const [bookingLogoUrl, setBookingLogoUrl] = useState('');
   const [error, setError] = useState('');
 
@@ -861,6 +895,16 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       return;
     }
 
+    if (!isStudioManager) {
+      const daysAhead = getDaysUntilIso(selectedDate, todayIso);
+      if (daysAhead < MIN_STUDIO_RESERVATION_DAYS) {
+        setError(
+          `A reserva pelo perfil de ${activeOperator?.role || 'Apresentador'} exige pelo menos ${MIN_STUDIO_RESERVATION_DAYS} dias de antecedência (até ${MIN_STUDIO_RESERVATION_DAYS} dias antes da gravação).`
+        );
+        return;
+      }
+    }
+
     const res = addStudioBooking({
       date: selectedDate,
       startHour,
@@ -869,8 +913,13 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       bookingType,
       hostOrResponsible: hostOrResponsible.trim(),
       guestName: guestName.trim() || undefined,
+      guestPhotoUrl: guestPhotoUrl.trim() || undefined,
+      episodeTheme: episodeTheme.trim() || undefined,
+      episodeDescription: episodeDescription.trim() || undefined,
+      requesterType: isHostProfile ? 'Apresentador' : isClientProfile ? 'Cliente' : 'Produção',
+      requesterName: activeOperator?.name || hostOrResponsible.trim(),
       hourlyRate: bookingType === 'Locação Avulsa' ? 300 : 0,
-      status: 'Confirmado',
+      status: isStudioManager ? 'Confirmado' : 'Reservado',
       podcastShowId: linkedShowId || undefined,
       programLogoUrl: bookingLogoUrl.trim() || undefined,
     });
@@ -886,6 +935,9 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     setProgramOrClient('');
     setHostOrResponsible('');
     setGuestName('');
+    setGuestPhotoUrl('');
+    setEpisodeTheme('');
+    setEpisodeDescription('');
     setBookingLogoUrl('');
     showTempNotice(`Reserva confirmada para ${formatIsoToBr(selectedDate)} às ${startHour}.`);
   };
@@ -917,6 +969,9 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       bookingType: editingBooking.bookingType,
       hostOrResponsible: editingBooking.hostOrResponsible.trim(),
       guestName: editingBooking.guestName?.trim() || undefined,
+      guestPhotoUrl: editingBooking.guestPhotoUrl?.trim() || undefined,
+      episodeTheme: editingBooking.episodeTheme?.trim() || undefined,
+      episodeDescription: editingBooking.episodeDescription?.trim() || undefined,
       hourlyRate: editingBooking.bookingType === 'Locação Avulsa' ? 300 : 0,
       status: editingBooking.status,
       podcastShowId: editingBooking.podcastShowId || undefined,
@@ -1073,6 +1128,11 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     [studioBookings]
   );
 
+  const pendingReservedSpacesCount = useMemo(
+    () => studioBookings.filter((b) => b.status === 'Reservado').length,
+    [studioBookings]
+  );
+
   return (
     <div className="space-y-6">
       {/* Header & Production KPIs */}
@@ -1080,114 +1140,172 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#fa6607]">
             <Mic2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Estúdio FortNews Podcast · Operação de Produção</span>
+            <span>
+              Estúdio FortNews Podcast ·{' '}
+              {isHostProfile
+                ? 'Acesso Apresentador (Reserva até 5 dias antes)'
+                : isClientProfile
+                  ? 'Reserva de Espaço para Clientes'
+                  : 'Operação de Produção'}
+            </span>
           </div>
           <h2 className="mt-0.5 font-display text-xl font-bold text-white">
-            Agendamento de Estúdio — Grade Real &amp; Modelo de Produção
+            {isClientProfile
+              ? 'Estúdio Podcast — Reserva de Espaço & Envio de Pauta'
+              : 'Agendamento de Estúdio — Grade Real & Modelo de Produção'}
           </h2>
           <p className="text-xs text-zinc-400">
-            Navegue livremente por qualquer semana ou mês, aplique a Grade Oficial em 1 clique e
-            gerencie locações avulsas e metas de patrocínio.
+            {isClientProfile
+              ? 'Reserve o estúdio com até 5 dias de antecedência enviando nome do convidado, foto, tema e descrição do programa.'
+              : isHostProfile
+                ? 'Perfil Apresentador ativo: consulte a grade semanal, reserve o espaço com até 5 dias de antecedência com convidado, foto, tema e descrição.'
+                : 'Navegue livremente por qualquer semana ou mês, gerencie reservas antecipadas de apresentadores/clientes e acompanhe metas e ocorrências.'}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-emerald-500/25 bg-[#141417] px-4 py-2.5">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
-              <span className="inline-flex items-center gap-1">
-                <Target className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                Patrocínio ({sponsorshipTotals.soldQuotas}/{sponsorshipTotals.totalQuotas})
-              </span>
-              <span className="font-mono font-bold text-emerald-400 tabular-nums">
-                {globalPct}%
-              </span>
+        {isClientProfile ? (
+          <div className="rounded-xl border border-[#fa6607]/35 bg-[#141417] px-4 py-3 text-xs">
+            <div className="font-semibold text-[#ff9d5c] flex items-center gap-1.5">
+              <CalendarCheck2 className="h-4 w-4" aria-hidden="true" />
+              <span>Antecedência Mínima: {MIN_STUDIO_RESERVATION_DAYS} dias</span>
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
-              R$ {sponsorshipTotals.raised.toLocaleString('pt-BR')}
-            </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#fa6607] via-amber-400 to-emerald-500 transition-all duration-300"
-                style={{ width: `${globalPct}%` }}
-              />
+            <div className="mt-0.5 text-[11px] text-zinc-400">
+              Envie convidado, foto, tema e descrição para agilizar a produção do seu episódio.
             </div>
           </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-emerald-500/25 bg-[#141417] px-4 py-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                <span className="inline-flex items-center gap-1">
+                  <Target className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  Patrocínio ({sponsorshipTotals.soldQuotas}/{sponsorshipTotals.totalQuotas})
+                </span>
+                <span className="font-mono font-bold text-emerald-400 tabular-nums">
+                  {globalPct}%
+                </span>
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                R$ {sponsorshipTotals.raised.toLocaleString('pt-BR')}
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#fa6607] via-amber-400 to-emerald-500 transition-all duration-300"
+                  style={{ width: `${globalPct}%` }}
+                />
+              </div>
+            </div>
 
-          <div className="rounded-xl border border-white/10 bg-[#141417] px-4 py-2.5">
-            <div className="text-[11px] text-zinc-400">Semana Exibida</div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
-              {weekBookings.length} gravação{weekBookings.length === 1 ? '' : 'ões'}
+            <div className="rounded-xl border border-white/10 bg-[#141417] px-4 py-2.5">
+              <div className="text-[11px] text-zinc-400">Semana Exibida</div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                {weekBookings.length} gravação{weekBookings.length === 1 ? '' : 'ões'}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                {formatIsoDayMonth(weekStartIso)} a {formatIsoDayMonth(weekEndIso)} · Total:{' '}
+                {studioBookings.length}
+              </div>
             </div>
-            <div className="text-[10px] text-zinc-500">
-              {formatIsoDayMonth(weekStartIso)} a {formatIsoDayMonth(weekEndIso)} · Total:{' '}
-              {studioBookings.length}
-            </div>
-          </div>
 
-          <div className="rounded-xl border border-white/10 bg-[#141417] px-4 py-2.5">
-            <div className="text-[11px] text-zinc-400">Locações Avulsas</div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-[#fa6607] tabular-nums">
-              R$ {monthRentalRevenue.toLocaleString('pt-BR')}
-            </div>
-            <div className="text-[10px] text-zinc-500">
-              Mês ({formatMonthKeyShort(activeMonthKey)}) · Semana: R${' '}
-              {weekRentalRevenue.toLocaleString('pt-BR')}
+            <div className="rounded-xl border border-white/10 bg-[#141417] px-4 py-2.5">
+              <div className="text-[11px] text-zinc-400">Locações Avulsas</div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-[#fa6607] tabular-nums">
+                R$ {monthRentalRevenue.toLocaleString('pt-BR')}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                Mês ({formatMonthKeyShort(activeMonthKey)}) · Semana: R${' '}
+                {weekRentalRevenue.toLocaleString('pt-BR')}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Workspace Sub-Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div className="inline-flex flex-wrap rounded-xl border border-white/10 bg-[#111114] p-1 gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveView('schedule')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              activeView === 'schedule'
-                ? 'bg-[#fa6607] text-white'
-                : 'text-zinc-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-            Agenda Semanal &amp; Reservas ({studioBookings.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('lineup')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              activeView === 'lineup'
-                ? 'bg-[#fa6607] text-white'
-                : 'text-zinc-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-            Modelo de Produção &amp; Patrocínios ({podcastShows.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('report')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              activeView === 'report'
-                ? 'bg-[#fa6607] text-white'
-                : 'text-zinc-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <FileBarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Ocorrências &amp; Relatório ({evaluatedBookingsCount})</span>
-            {pendingRecordedCount > 0 && (
-              <span
-                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                  activeView === 'report'
-                    ? 'bg-black/25 text-white'
-                    : 'bg-amber-500/20 text-amber-300'
-                }`}
-                title={`${pendingRecordedCount} gravação(ões) marcada(s) como Gravado sem avaliação`}
-              >
-                {pendingRecordedCount} pend.
-              </span>
-            )}
-          </button>
+          {!isClientProfile && (
+            <button
+              type="button"
+              onClick={() => setActiveView('schedule')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'schedule'
+                  ? 'bg-[#fa6607] text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+              Agenda Semanal &amp; Reservas ({studioBookings.length})
+            </button>
+          )}
+
+          {canReserveStudioSpace && (
+            <button
+              type="button"
+              onClick={() => setActiveView('reserve')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'reserve'
+                  ? 'bg-[#fa6607] text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <CalendarCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reservar Espaço (5 dias)</span>
+              {pendingReservedSpacesCount > 0 && !isClientProfile && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                    activeView === 'reserve'
+                      ? 'bg-black/25 text-white'
+                      : 'bg-[#fa6607]/20 text-[#ff9d5c]'
+                  }`}
+                >
+                  {pendingReservedSpacesCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {isStudioManager && (
+            <button
+              type="button"
+              onClick={() => setActiveView('lineup')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'lineup'
+                  ? 'bg-[#fa6607] text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              Modelo de Produção &amp; Patrocínios ({podcastShows.length})
+            </button>
+          )}
+
+          {!isClientProfile && (
+            <button
+              type="button"
+              onClick={() => setActiveView('report')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'report'
+                  ? 'bg-[#fa6607] text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <FileBarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ocorrências &amp; Relatório ({evaluatedBookingsCount})</span>
+              {pendingRecordedCount > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                    activeView === 'report'
+                      ? 'bg-black/25 text-white'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                  title={`${pendingRecordedCount} gravação(ões) marcada(s) como Gravado sem avaliação`}
+                >
+                  {pendingRecordedCount} pend.
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Super Admin Bulk Clear Trigger */}
@@ -1385,33 +1503,48 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
 
               {/* Production Model Actions */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleApplyOfficialToWeek}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
-                  title="Preenche automaticamente os dias desta semana com os programas da Grade Oficial"
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  Aplicar Grade na Semana
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmApplyMonth((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/45 bg-[#fa6607]/10 px-3 py-1.5 text-xs font-semibold text-[#ff9d5c] hover:bg-[#fa6607]/20 cursor-pointer"
-                  title="Aplica toda a Grade Oficial em todas as semanas do mês selecionado"
-                >
-                  <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
-                  Preencher {formatMonthKeyShort(activeMonthKey)}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyPreviousWeek}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/35 cursor-pointer"
-                  title="Duplica os agendamentos da semana anterior para esta semana"
-                >
-                  <Copy className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                  Copiar Semana Anterior
-                </button>
+                {isStudioManager ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleApplyOfficialToWeek}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+                      title="Preenche automaticamente os dias desta semana com os programas da Grade Oficial"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      Aplicar Grade na Semana
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmApplyMonth((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/45 bg-[#fa6607]/10 px-3 py-1.5 text-xs font-semibold text-[#ff9d5c] hover:bg-[#fa6607]/20 cursor-pointer"
+                      title="Aplica toda a Grade Oficial em todas as semanas do mês selecionado"
+                    >
+                      <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+                      Preencher {formatMonthKeyShort(activeMonthKey)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyPreviousWeek}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/35 cursor-pointer"
+                      title="Duplica os agendamentos da semana anterior para esta semana"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                      Copiar Semana Anterior
+                    </button>
+                  </>
+                ) : (
+                  canReserveStudioSpace && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('reserve')}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+                    >
+                      <CalendarCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Reservar Espaço (até 5 dias antes)
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
@@ -1635,11 +1768,27 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                   {bk.hostOrResponsible}
                                 </div>
                                 {(bk.postEventReport?.guestName || bk.guestName) && (
-                                  <div className="mt-0.5 flex items-center gap-1 text-[9px] text-sky-300 truncate">
-                                    <UserCheck className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                                    <span className="truncate">
+                                  <div className="mt-1 flex items-center gap-1.5 text-[9px] text-sky-300">
+                                    {bk.guestPhotoUrl ? (
+                                      <MediaFrame
+                                        src={bk.guestPhotoUrl}
+                                        alt={bk.postEventReport?.guestName || bk.guestName || 'Convidado'}
+                                        className="h-4 w-4 rounded-full object-cover border border-sky-400/50 shrink-0"
+                                      />
+                                    ) : (
+                                      <UserCheck className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                    )}
+                                    <span className="truncate font-medium">
                                       {bk.postEventReport?.guestName || bk.guestName}
                                     </span>
+                                  </div>
+                                )}
+                                {bk.episodeTheme && (
+                                  <div
+                                    className="mt-0.5 text-[9px] text-zinc-300 line-clamp-1"
+                                    title={bk.episodeTheme}
+                                  >
+                                    Tema: {bk.episodeTheme}
                                   </div>
                                 )}
 
@@ -1898,6 +2047,75 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
 
               <div>
                 <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                  Foto do Convidado (opcional)
+                </label>
+                <div className="flex items-center gap-2">
+                  {guestPhotoUrl && (
+                    <MediaFrame
+                      src={guestPhotoUrl}
+                      alt={guestName || 'Convidado'}
+                      className="h-8 w-8 rounded-lg object-cover border border-white/20 shrink-0"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    value={guestPhotoUrl.startsWith('data:') ? '' : guestPhotoUrl}
+                    onChange={(e) => setGuestPhotoUrl(e.target.value)}
+                    placeholder={
+                      guestPhotoUrl.startsWith('data:')
+                        ? 'Foto enviada do dispositivo'
+                        : 'URL da foto ou envie...'
+                    }
+                    className="flex-1 min-w-0 rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 focus:border-[#fa6607] focus:outline-none"
+                  />
+                  <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#18181B] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:border-[#fa6607]/60 cursor-pointer shrink-0">
+                    <Camera className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+                    <span>Foto</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f && f.type.startsWith('image/')) {
+                          const compressed = await compressStudioImageFile(f, 520);
+                          setGuestPhotoUrl(compressed);
+                        }
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                  Tema do Episódio (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={episodeTheme}
+                  onChange={(e) => setEpisodeTheme(e.target.value)}
+                  placeholder="Ex: Empreendedorismo e inovação na região"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                  Descrição / Sinopse (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={episodeDescription}
+                  onChange={(e) => setEpisodeDescription(e.target.value)}
+                  placeholder="Resumo da pauta e tópicos do programa..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none resize-y"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                   Logo do Programa / Cliente (opcional)
                 </label>
                 <div className="flex items-center gap-2">
@@ -2064,13 +2282,33 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                     {b.hostOrResponsible}
                                   </div>
                                   {(b.postEventReport?.guestName || b.guestName) && (
-                                    <div className="text-[10px] text-sky-300">
-                                      Convidado: {b.postEventReport?.guestName || b.guestName}
+                                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-sky-300">
+                                      {b.guestPhotoUrl && (
+                                        <MediaFrame
+                                          src={b.guestPhotoUrl}
+                                          alt={b.postEventReport?.guestName || b.guestName || 'Convidado'}
+                                          className="h-5 w-5 rounded-full object-cover border border-sky-400/50 shrink-0"
+                                        />
+                                      )}
+                                      <span>
+                                        Convidado: {b.postEventReport?.guestName || b.guestName}
+                                      </span>
                                       {b.postEventReport?.guestReturning && (
-                                        <span className="ml-1.5 rounded bg-sky-500/20 px-1 py-[1px] text-[9px] font-semibold text-sky-200">
+                                        <span className="rounded bg-sky-500/20 px-1 py-[1px] text-[9px] font-semibold text-sky-200">
                                           Recorrente
                                         </span>
                                       )}
+                                    </div>
+                                  )}
+                                  {b.episodeTheme && (
+                                    <div className="mt-0.5 text-[10px] text-zinc-300 line-clamp-1">
+                                      <span className="text-[#fa6607] font-semibold">Tema:</span>{' '}
+                                      {b.episodeTheme}
+                                    </div>
+                                  )}
+                                  {b.episodeDescription && (
+                                    <div className="text-[10px] text-zinc-500 line-clamp-1">
+                                      {b.episodeDescription}
                                     </div>
                                   )}
                                   {b.postEventReport && (
@@ -2833,9 +3071,35 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       )}
 
       {/* =====================================================================
+       * ABA 2B: RESERVA ANTECIPADA DE ESPAÇO (ATÉ 5 DIAS ANTES · APRESENTADOR / CLIENTE)
+       * ===================================================================== */}
+      {activeView === 'reserve' && canReserveStudioSpace && (
+        <StudioSpaceReservationPanel
+          studioBookings={studioBookings}
+          podcastShows={podcastShows}
+          activeOperator={activeOperator}
+          isStudioManager={isStudioManager}
+          lockedRequesterType={
+            isClientProfile ? 'Cliente' : isHostProfile ? 'Apresentador' : undefined
+          }
+          onAddBooking={addStudioBooking}
+          onUpdateBooking={updateStudioBooking}
+          onConfirmStatus={(id, status) => {
+            updateStudioBookingStatus(id, status);
+            showTempNotice('Reserva confirmada na grade oficial do estúdio.');
+          }}
+          onJumpToDate={(iso) => {
+            jumpToDate(iso);
+            setActiveView('schedule');
+          }}
+          onSuccess={(msg) => showTempNotice(msg)}
+        />
+      )}
+
+      {/* =====================================================================
        * ABA 3: OCORRÊNCIAS PÓS-GRAVAÇÃO & RELATÓRIO DE DESEMPENHO (★)
        * ===================================================================== */}
-      {activeView === 'report' && (
+      {activeView === 'report' && !isClientProfile && (
         <StudioOccurrencesReport
           bookings={studioBookings}
           weekDateSet={weekDateSet}
@@ -3111,6 +3375,113 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                   ? `Ver Ocorrências (${editingBooking.postEventReport.starRating}★)`
                   : 'Ocorrências & ★'}
               </button>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3 space-y-2.5">
+              <div className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
+                <Camera className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+                <span>Foto do Convidado, Tema &amp; Descrição do Episódio</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#121215] flex items-center justify-center">
+                  {editingBooking.guestPhotoUrl ? (
+                    <MediaFrame
+                      src={editingBooking.guestPhotoUrl}
+                      alt={editingBooking.guestName || 'Convidado'}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Camera className="h-5 w-5 text-zinc-600" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <input
+                    type="text"
+                    value={
+                      editingBooking.guestPhotoUrl?.startsWith('data:')
+                        ? ''
+                        : editingBooking.guestPhotoUrl || ''
+                    }
+                    onChange={(e) =>
+                      setEditingBooking((prev) =>
+                        prev ? { ...prev, guestPhotoUrl: e.target.value } : null
+                      )
+                    }
+                    placeholder={
+                      editingBooking.guestPhotoUrl?.startsWith('data:')
+                        ? 'Foto do convidado carregada'
+                        : 'URL da foto do convidado...'
+                    }
+                    className="w-full rounded-lg border border-white/15 bg-[#121215] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 focus:border-[#fa6607] focus:outline-none"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-[#18181B] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-[#fa6607] cursor-pointer">
+                      <Upload className="h-3 w-3 text-[#fa6607]" aria-hidden="true" />
+                      <span>Enviar Foto do Convidado</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f && f.type.startsWith('image/')) {
+                            const compressed = await compressStudioImageFile(f, 520);
+                            setEditingBooking((prev) =>
+                              prev ? { ...prev, guestPhotoUrl: compressed } : null
+                            );
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {editingBooking.guestPhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingBooking((prev) =>
+                            prev ? { ...prev, guestPhotoUrl: '' } : null
+                          )
+                        }
+                        className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/15 cursor-pointer"
+                      >
+                        Remover Foto
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-zinc-400 mb-1">
+                  Tema do Episódio / Pauta
+                </label>
+                <input
+                  type="text"
+                  value={editingBooking.episodeTheme || ''}
+                  onChange={(e) =>
+                    setEditingBooking((prev) =>
+                      prev ? { ...prev, episodeTheme: e.target.value } : null
+                    )
+                  }
+                  placeholder="Tema principal da gravação..."
+                  className="w-full rounded-lg border border-white/15 bg-[#121215] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-zinc-400 mb-1">
+                  Descrição / Sinopse do Programa
+                </label>
+                <textarea
+                  rows={2}
+                  value={editingBooking.episodeDescription || ''}
+                  onChange={(e) =>
+                    setEditingBooking((prev) =>
+                      prev ? { ...prev, episodeDescription: e.target.value } : null
+                    )
+                  }
+                  placeholder="Descrição, tópicos e observações para produção..."
+                  className="w-full rounded-lg border border-white/15 bg-[#121215] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none resize-y"
+                />
+              </div>
             </div>
 
             <div>

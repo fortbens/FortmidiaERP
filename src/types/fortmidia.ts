@@ -242,6 +242,8 @@ export interface StudioPostEventReport {
   recordedAt: string;
 }
 
+export type StudioBookingRequesterType = 'Apresentador' | 'Cliente' | 'Produção';
+
 export interface StudioBooking {
   id: string;
   date: string;
@@ -251,6 +253,13 @@ export interface StudioBooking {
   bookingType: 'Grade Oficial (16h–20h)' | 'Locação Avulsa';
   hostOrResponsible: string;
   guestName?: string;
+  guestPhotoUrl?: string;
+  episodeTheme?: string;
+  episodeDescription?: string;
+  requesterType?: StudioBookingRequesterType;
+  requesterName?: string;
+  requesterContact?: string;
+  requestedAt?: string;
   hourlyRate: number;
   status: 'Confirmado' | 'Gravado' | 'Reservado';
   podcastShowId?: string;
@@ -555,6 +564,7 @@ export interface UserPermissions {
   canEdit: boolean;
   canDelete: boolean;
   canApprove: boolean;
+  canReserveStudio?: boolean;
 }
 
 export interface TeamMember {

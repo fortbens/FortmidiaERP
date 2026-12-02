@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import { CalendarCheck2, Mic, Pause, Play, SkipBack, SkipForward, Volume2, X } from 'lucide-react';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { MediaFrame } from '../MediaFrame';
+import { StudioSpaceReservationPanel } from '../admin/StudioSpaceReservationPanel';
 
 function formatSeconds(totalSeconds: number) {
   const mins = Math.floor(totalSeconds / 60);
@@ -10,11 +11,12 @@ function formatSeconds(totalSeconds: number) {
 }
 
 export const PodcastSection: React.FC = () => {
-  const { podcastShows } = useFortMidia();
+  const { podcastShows, studioBookings, addStudioBooking } = useFortMidia();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(142);
   const [volume, setVolume] = useState(0.5);
+  const [showReserveModal, setShowReserveModal] = useState(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
@@ -114,16 +116,26 @@ export const PodcastSection: React.FC = () => {
   return (
     <section id="podcasts" className="border-b border-white/10 bg-[#0A0A0A] py-16 lg:py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
-          <p className="text-xs font-medium text-[#fa6607]">
-            FortNews Podcast · Grade Diária 16h às 20h
-          </p>
-          <h2 className="mt-1 font-display text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
-            Os 7 programas oficiais do nosso estúdio
-          </h2>
-          <p className="mt-3 text-sm sm:text-base leading-relaxed text-zinc-400">
-            Transmissão autônoma com corte inteligente de câmeras, participação ao vivo e distribuição imediata em Reels e Shorts para todo o CIMBAJU.
-          </p>
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <p className="text-xs font-medium text-[#fa6607]">
+              FortNews Podcast · Grade Diária 16h às 20h
+            </p>
+            <h2 className="mt-1 font-display text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
+              Os 7 programas oficiais do nosso estúdio
+            </h2>
+            <p className="mt-3 text-sm sm:text-base leading-relaxed text-zinc-400">
+              Transmissão autônoma com corte inteligente de câmeras, participação ao vivo e distribuição imediata em Reels e Shorts para todo o CIMBAJU.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowReserveModal(true)}
+            className="inline-flex items-center justify-center gap-2 self-start lg:self-end rounded-xl border border-[#fa6607]/60 bg-[#fa6607]/15 px-5 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#fa6607] transition-colors cursor-pointer shrink-0"
+          >
+            <CalendarCheck2 className="h-4 w-4 text-[#ff9d5c]" aria-hidden="true" />
+            <span>Reservar Espaço no Estúdio (até 5 dias antes)</span>
+          </button>
         </div>
 
         <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-stretch">
@@ -348,6 +360,42 @@ export const PodcastSection: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Modal Público de Reserva de Espaço no Estúdio Podcast (até 5 dias antes) */}
+      {showReserveModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reservar espaço no Estúdio Podcast"
+        >
+          <div className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0D0D10] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-white/10 bg-[#141418] px-5 py-3.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <CalendarCheck2 className="h-4 w-4 text-[#fa6607]" aria-hidden="true" />
+                <span>Reservar Espaço — Estúdio FortNews Podcast</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReserveModal(false)}
+                aria-label="Fechar reserva do estúdio"
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4 sm:p-5">
+              <StudioSpaceReservationPanel
+                studioBookings={studioBookings}
+                podcastShows={podcastShows}
+                lockedRequesterType="Cliente"
+                publicMode
+                onAddBooking={addStudioBooking}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

@@ -932,6 +932,11 @@ export const TeamUsersModule: React.FC = () => {
                 {perms.canDelete && (
                   <span className="rounded bg-red-500/15 px-2 py-0.5 text-red-300">Excluir</span>
                 )}
+                {(perms.canReserveStudio ?? ROLE_PRESETS[member.role].permissions.canReserveStudio) && (
+                  <span className="rounded bg-[#fa6607]/15 px-2 py-0.5 text-[#ff9d5c]">
+                    Reservar Estúdio (5d)
+                  </span>
+                )}
               </div>
 
               <div className="grid gap-2 border-t border-white/10 pt-3 text-[11px] text-zinc-300 sm:grid-cols-3">
@@ -1396,17 +1401,19 @@ export const TeamUsersModule: React.FC = () => {
             {/* Action Permissions */}
             <div className="space-y-2">
               <div className="text-xs font-semibold text-white">Ações Permitidas nos Módulos</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {(
                   [
                     ['canView', 'Visualizar Dados'],
                     ['canEdit', 'Criar & Editar'],
                     ['canApprove', 'Aprovar / Publicar'],
                     ['canDelete', 'Excluir Registros'],
+                    ['canReserveStudio', 'Reservar Estúdio (5d)'],
                   ] as const
                 ).map(([key, label]) => {
+                  const memberPerms = editingMember.permissions ?? ROLE_PRESETS[editingMember.role].permissions;
                   const checked = Boolean(
-                    (editingMember.permissions ?? ROLE_PRESETS[editingMember.role].permissions)[key]
+                    memberPerms[key] ?? ROLE_PRESETS[editingMember.role].permissions[key]
                   );
                   return (
                     <label
