@@ -312,3 +312,152 @@ export async function processUploadedPhoto(
     aspectWarning,
   };
 }
+
+/**
+ * Optimizes uploaded brand logos (PNG/WebP/SVG/JPG) while preserving alpha transparency
+ * and keeping the embedded Data URL compact (<= 110 KB by default) so it never gets
+ * stripped by `/api/state` or preset snapshot limits and persists across all domains.
+ */
+export async function processUploadedLogo(
+  file: File,
+  options: ProcessPhotoOptions = {}
+): Promise<ProcessedPhotoResult> {
+  const isSvg =
+    file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+
+  if (!isSvg && !isLikelyImageFile(file)) {
+    throw new Error('Selecione um arquivo de imagem válido (PNG, WebP, SVG ou JPG).');
+  }
+
+  const maxBytes = options.maxBytes ?? 110_000;
+  const initialMaxDim = options.maxDimension ?? 840;
+
+  if (isSvg) {
+    const svgDataUrl = await readFileAsDataUrl(file);
+    if (svgDataUrl.length <= maxBytes) {
+      return {
+        dataUrl: svgDataUrl,
+        width: 512,
+        height: 512,
+        sizeKb: Math.max(1, Math.round(svgDataUrl.length / 1024)),
+        fileName: file.name,
+        storage: 'embedded',
+      };
+    }
+  }
+
+  let objectUrl: string | null = null;
+  let img: HTMLImageElement;
+
+  try {
+    objectUrl = URL.createObjectURL(file);
+    img = await loadImageElement(objectUrl);
+  } catch {
+    const fallbackDataUrl = await readFileAsDataUrl(file);
+    try {
+      img = await loadImageElement(fallbackDataUrl);
+    } catch {
+      throw new Error(
+        'Não foi possível decodificar este logotipo. Tente enviar em PNG, WebP ou JPG.'
+      );
+    }
+  } finally {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  const natW = img.naturalWidth || img.width || 1;
+  const natH = img.naturalHeight || img.height || 1;
+  const supportsWebp = detectWebpEncodingSupport();
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    const raw = await readFileAsDataUrl(file);
+    if (raw.length > 280_000) {
+      throw new Error('Não foi possível otimizar este arquivo de logotipo neste navegador.');
+    }
+    return {
+      dataUrl: raw,
+      width: natW,
+      height: natH,
+      sizeKb: Math.max(1, Math.round(raw.length / 1024)),
+      fileName: file.name,
+      storage: 'embedded',
+    };
+  }
+
+  // Preserva canal alpha (fundo transparente) para logos PNG/WebP/SVG
+  const mimeCandidates: string[] = supportsWebp
+    ? ['image/webp', 'image/png']
+    : ['image/png'];
+
+  const dimensionSteps = [initialMaxDim, 680, 540, 420, 320, 240, 180].filter(
+    (d, i, arr) => d <= Math.max(natW, natH, 180) && arr.indexOf(d) === i
+  );
+  if (dimensionSteps.length === 0) {
+    dimensionSteps.push(Math.max(natW, natH));
+  }
+
+  const qualitySteps = [0.9, 0.82, 0.72, 0.62, 0.5];
+
+  let bestUrl = '';
+  let bestW = natW;
+  let bestH = natH;
+
+  for (const maxDim of dimensionSteps) {
+    const scale = Math.min(1, maxDim / Math.max(natW, natH));
+    const targetW = Math.max(1, Math.round(natW * scale));
+    const targetH = Math.max(1, Math.round(natH * scale));
+
+    canvas.width = targetW;
+    canvas.height = targetH;
+
+    for (const mime of mimeCandidates) {
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const qList = mime === 'image/png' ? [1] : qualitySteps;
+      for (const quality of qList) {
+        const encoded = canvas.toDataURL(mime, quality);
+        if (!encoded.startsWith('data:image/')) continue;
+
+        if (!bestUrl || encoded.length < bestUrl.length) {
+          bestUrl = encoded;
+          bestW = targetW;
+          bestH = targetH;
+        }
+
+        if (encoded.length <= maxBytes) {
+          return {
+            dataUrl: encoded,
+            width: targetW,
+            height: targetH,
+            sizeKb: Math.max(1, Math.round(encoded.length / 1024)),
+            fileName: file.name,
+            storage: 'embedded',
+          };
+        }
+      }
+    }
+  }
+
+  if (bestUrl && bestUrl.length <= 280_000) {
+    return {
+      dataUrl: bestUrl,
+      width: bestW,
+      height: bestH,
+      sizeKb: Math.max(1, Math.round(bestUrl.length / 1024)),
+      fileName: file.name,
+      storage: 'embedded',
+    };
+  }
+
+  throw new Error(
+    'O arquivo de logotipo é muito pesado mesmo após otimização. Reduza a resolução e tente novamente.'
+  );
+}
+

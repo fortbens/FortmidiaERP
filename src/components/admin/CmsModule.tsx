@@ -21,10 +21,11 @@ import {
   Unlock,
   Upload,
 } from 'lucide-react';
-import { INITIAL_NEWS_PORTAL_SETTINGS, NEWS_SEALS, OFFICIAL_BRAND_LOGOS } from '../../data/initialData';
+import { INITIAL_NEWS_PORTAL_SETTINGS, INITIAL_SITE_SETTINGS, NEWS_SEALS, OFFICIAL_BRAND_LOGOS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { aiApi } from '../../services/api';
 import { GalleryCategory, NewsSeal, QuotaCategory, SiteCmsPreset } from '../../types/fortmidia';
+import { processUploadedLogo, processUploadedPhoto } from '../../utils/imageUpload';
 import { MediaFrame } from '../MediaFrame';
 import { FortMidiaLogo } from '../FortMidiaLogo';
 import { CmsFaviconVideosTab } from './CmsFaviconVideosTab';
@@ -88,21 +89,26 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
   const [newCmsPresetName, setNewCmsPresetName] = useState('');
   const [showNewCmsPresetForm, setShowNewCmsPresetForm] = useState(false);
   const [newOfficialLogoLabel, setNewOfficialLogoLabel] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [tickerRegion, setTickerRegion] = useState('CIMBAJU (Franco da Rocha, Caieiras, Morato, Cajamar, Mairiporã)');
   const [generatingTicker, setGeneratingTicker] = useState(false);
   const [tickerError, setTickerError] = useState('');
 
-  const officialBrandLogos = siteSettings.officialBrandLogos ?? OFFICIAL_BRAND_LOGOS;
+  const rawOfficialBrandLogos = siteSettings.officialBrandLogos ?? OFFICIAL_BRAND_LOGOS;
+  const officialBrandLogos = rawOfficialBrandLogos.filter(
+    (item) => Boolean(item && typeof item.url === 'string' && item.url.trim().length > 0)
+  );
 
   const isSafeLogoSource = (rawUrl: string): boolean => {
     const trimmed = rawUrl.trim();
     if (!trimmed) return false;
     if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
     if (/^data:image\/(png|jpeg|jpg|webp|gif|avif|svg\+xml);base64,/i.test(trimmed)) return true;
+    if (/^data:image\/svg\+xml[,;]/i.test(trimmed)) return true;
     return /^https?:\/\//i.test(trimmed);
   };
 
-  const handleAddOfficialBrandLogo = (
+  const handleAddOfficialBrandLogo = async (
     url: string,
     customLabel?: string,
     applyImmediately = true
@@ -129,20 +135,52 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
       ...(applyImmediately ? { logoUrl: cleanUrl, logoMode: 'image' } : {}),
     });
     setNewOfficialLogoLabel('');
-    flashNotice(`Novo modelo oficial "${cleanLabel}" salvo nos presets.`);
+    setSavingCms(true);
+    try {
+      const res = await saveCmsChangesNow();
+      flashNotice(
+        res.ok
+          ? `Logotipo "${cleanLabel}" salvo e fixado permanentemente!`
+          : `Logotipo aplicado na tela, mas pendente de sincronização: ${res.message}`
+      );
+    } finally {
+      setSavingCms(false);
+    }
   };
 
-  const handleDeleteOfficialBrandLogo = (indexToRemove: number) => {
+  const handleDeleteOfficialBrandLogo = async (indexToRemove: number) => {
     const target = officialBrandLogos[indexToRemove];
     if (!target) return;
     const nextList = officialBrandLogos.filter((_, idx) => idx !== indexToRemove);
-    updateSiteSettings({ officialBrandLogos: nextList });
-    flashNotice(`Logotipo "${target.label}" removido dos presets.`);
+    const deletedWasActive = siteSettings.logoUrl === target.url;
+    updateSiteSettings({
+      officialBrandLogos: nextList,
+      ...(deletedWasActive
+        ? { logoUrl: nextList[0]?.url || INITIAL_SITE_SETTINGS.logoUrl }
+        : {}),
+    });
+    setSavingCms(true);
+    try {
+      const res = await saveCmsChangesNow();
+      flashNotice(
+        res.ok
+          ? `Logotipo "${target.label}" removido e alterações salvas.`
+          : `Logotipo "${target.label}" removido na tela: ${res.message}`
+      );
+    } finally {
+      setSavingCms(false);
+    }
   };
 
-  const handleRestoreDefaultBrandLogos = () => {
+  const handleRestoreDefaultBrandLogos = async () => {
     updateSiteSettings({ officialBrandLogos: OFFICIAL_BRAND_LOGOS });
-    flashNotice('Logotipos padrão iniciais restaurados nos presets.');
+    setSavingCms(true);
+    try {
+      await saveCmsChangesNow();
+      flashNotice('Logotipos padrão iniciais restaurados nos presets e salvos.');
+    } finally {
+      setSavingCms(false);
+    }
   };
 
   // New Service/Quota form
@@ -267,20 +305,39 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
     }
   };
 
-  const handleImageFileUpload = (
+  const handleImageFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    onResult: (dataUrl: string) => void
+    onResult: (dataUrl: string) => void | Promise<void>,
+    mode: 'logo' | 'photo' = 'photo'
   ) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    inputEl.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onResult(reader.result);
-        flashNotice('Imagem carregada e aplicada em tempo real.');
+
+    if (mode === 'logo') {
+      setUploadingLogo(true);
+    }
+    try {
+      const processed =
+        mode === 'logo'
+          ? await processUploadedLogo(file, { maxBytes: 110_000, embedOnly: true })
+          : await processUploadedPhoto(file, { maxBytes: 120_000 });
+      await onResult(processed.dataUrl);
+      if (mode !== 'logo') {
+        flashNotice('Imagem otimizada, carregada e aplicada em tempo real.');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      flashNotice(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível processar esta imagem. Tente outro arquivo PNG, WebP ou JPG.'
+      );
+    } finally {
+      if (mode === 'logo') {
+        setUploadingLogo(false);
+      }
+    }
   };
 
   const handleAddQuota = (e: React.FormEvent) => {
@@ -641,7 +698,10 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                 <button
                   type="button"
                   disabled={brandLockedForOperator}
-                  onClick={() => updateSiteSettings({ logoMode: 'wordmark' })}
+                  onClick={async () => {
+                    updateSiteSettings({ logoMode: 'wordmark' });
+                    await saveCmsChangesNow();
+                  }}
                   className={`rounded-md px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50 ${
                     siteSettings.logoMode === 'wordmark'
                       ? 'bg-[#FF6600] text-white'
@@ -653,7 +713,10 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                 <button
                   type="button"
                   disabled={brandLockedForOperator}
-                  onClick={() => updateSiteSettings({ logoMode: 'image' })}
+                  onClick={async () => {
+                    updateSiteSettings({ logoMode: 'image' });
+                    await saveCmsChangesNow();
+                  }}
                   className={`rounded-md px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50 ${
                     siteSettings.logoMode === 'image'
                       ? 'bg-[#FF6600] text-white'
@@ -697,9 +760,14 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                         <button
                           type="button"
                           disabled={brandLockedForOperator}
-                          onClick={() => {
+                          onClick={async () => {
                             updateSiteSettings({ logoUrl: logo.url, logoMode: 'image' });
-                            flashNotice(`Logo alterado para: ${logo.label}`);
+                            const res = await saveCmsChangesNow();
+                            flashNotice(
+                              res.ok
+                                ? `Logotipo "${logo.label}" selecionado e fixado no servidor!`
+                                : `Logo alterado para "${logo.label}" (${res.message})`
+                            );
                           }}
                           className="w-full text-left cursor-pointer disabled:opacity-50"
                         >
@@ -719,7 +787,7 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                             aria-label={`Excluir logotipo ${logo.label} dos presets`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleDeleteOfficialBrandLogo(idx);
+                              void handleDeleteOfficialBrandLogo(idx);
                             }}
                             className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#121215]/90 text-zinc-400 hover:border-red-500/50 hover:bg-red-950/80 hover:text-red-300 transition-colors cursor-pointer"
                           >
@@ -744,7 +812,7 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
-                    disabled={brandLockedForOperator}
+                    disabled={brandLockedForOperator || uploadingLogo}
                     value={newOfficialLogoLabel}
                     onChange={(e) => setNewOfficialLogoLabel(e.target.value)}
                     placeholder="Nome do modelo (ex: FortMídia Nova Marca 2026)"
@@ -752,17 +820,21 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                   />
                   <label
                     className={`inline-flex items-center gap-1.5 rounded-lg bg-[#FF6600] px-3 py-1.5 text-xs font-semibold text-white ${
-                      brandLockedForOperator
+                      brandLockedForOperator || uploadingLogo
                         ? 'opacity-50 pointer-events-none'
                         : 'hover:bg-[#e55a00] cursor-pointer'
                     }`}
                   >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    Subir Novo Modelo Oficial
+                    {uploadingLogo ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {uploadingLogo ? 'Otimizando e Salvando...' : 'Subir Novo Modelo Oficial'}
                     <input
                       type="file"
                       accept="image/*"
-                      disabled={brandLockedForOperator}
+                      disabled={brandLockedForOperator || uploadingLogo}
                       className="hidden"
                       onChange={(e) => {
                         const rawName = e.target.files?.[0]?.name || '';
@@ -770,14 +842,13 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                           .replace(/\.[^.]+$/, '')
                           .replace(/[_-]+/g, ' ')
                           .trim();
-                        handleImageFileUpload(e, (url) =>
-                          handleAddOfficialBrandLogo(
-                            url,
-                            newOfficialLogoLabel.trim() || fallbackLabel || undefined,
-                            true
-                          )
+                        const chosenLabel =
+                          newOfficialLogoLabel.trim() || fallbackLabel || undefined;
+                        void handleImageFileUpload(
+                          e,
+                          (url) => handleAddOfficialBrandLogo(url, chosenLabel, true),
+                          'logo'
                         );
-                        e.target.value = '';
                       }}
                     />
                   </label>
@@ -1838,9 +1909,14 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                       key={logo.id || `fn-logo-${idx}`}
                       type="button"
                       disabled={brandLockedForOperator}
-                      onClick={() => {
+                      onClick={async () => {
                         updateNewsPortalSettings({ logoUrl: logo.url });
-                        flashNotice(`Logo do FortNews alterado para: ${logo.label}`);
+                        const res = await saveCmsChangesNow();
+                        flashNotice(
+                          res.ok
+                            ? `Logo do FortNews alterado e fixado para: ${logo.label}`
+                            : `Logo do FortNews alterado para: ${logo.label}`
+                        );
                       }}
                       className={`rounded-md border px-2 py-1 text-[10px] font-medium cursor-pointer disabled:opacity-50 ${
                         newsPortalSettings.logoUrl === logo.url
@@ -1863,17 +1939,31 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                 />
                 <label
                   className={`inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 ${
-                    brandLockedForOperator ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                    brandLockedForOperator || uploadingLogo
+                      ? 'opacity-50 pointer-events-none'
+                      : 'cursor-pointer'
                   }`}
                 >
                   <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
                   <input
                     type="file"
                     accept="image/*"
-                    disabled={brandLockedForOperator}
+                    disabled={brandLockedForOperator || uploadingLogo}
                     className="hidden"
                     onChange={(e) =>
-                      handleImageFileUpload(e, (url) => updateNewsPortalSettings({ logoUrl: url }))
+                      void handleImageFileUpload(
+                        e,
+                        async (url) => {
+                          updateNewsPortalSettings({ logoUrl: url });
+                          const res = await saveCmsChangesNow();
+                          flashNotice(
+                            res.ok
+                              ? 'Logo do Jornal FortNews enviado e salvo permanentemente!'
+                              : res.message
+                          );
+                        },
+                        'logo'
+                      )
                     }
                   />
                 </label>

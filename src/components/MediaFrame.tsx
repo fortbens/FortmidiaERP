@@ -22,7 +22,9 @@ export const MediaFrame: React.FC<MediaFrameProps> = ({
     setHasError(false);
   }, [src]);
 
-  if (hasError) {
+  const cleanSrc = typeof src === 'string' ? src.trim() : '';
+
+  if (hasError || !cleanSrc) {
     return (
       <div
         style={style}

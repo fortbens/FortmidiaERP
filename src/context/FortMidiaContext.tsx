@@ -61,6 +61,7 @@ import {
   AgendaEvent,
   AppNotification,
   ArtworkStatus,
+  BrandLogoPreset,
   BudgetCatalogItem,
   BudgetStatus,
   CitizenCategory,
@@ -658,6 +659,17 @@ function hydrateOfficialLetters(rawLetters?: OfficialLetterDocument[]): Official
   return conviteTemplate ? [conviteTemplate, ...rawLetters] : rawLetters;
 }
 
+function sanitizeBrandLogoPresets(logos?: BrandLogoPreset[]): BrandLogoPreset[] | undefined {
+  if (!Array.isArray(logos)) return undefined;
+  return logos
+    .filter((item) => Boolean(item && typeof item.url === 'string' && item.url.trim().length > 0))
+    .map((item) => ({
+      ...item,
+      label: (item.label || 'Logo Oficial').trim(),
+      url: item.url.trim(),
+    }));
+}
+
 const FortMidiaContext = createContext<FortMidiaContextValue | null>(null);
 
 export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -670,6 +682,13 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<FortMidiaState>;
         const mergedSite = { ...INITIAL_SITE_SETTINGS, ...(parsed.siteSettings ?? {}) };
+        const cleanedBrandLogos = sanitizeBrandLogoPresets(mergedSite.officialBrandLogos);
+        if (cleanedBrandLogos) {
+          mergedSite.officialBrandLogos = cleanedBrandLogos;
+        }
+        if (!mergedSite.logoUrl || !mergedSite.logoUrl.trim()) {
+          mergedSite.logoUrl = cleanedBrandLogos?.[0]?.url || INITIAL_SITE_SETTINGS.logoUrl;
+        }
         if (persistedFavicons.siteFaviconUrl?.trim()) {
           mergedSite.faviconUrl = persistedFavicons.siteFaviconUrl.trim();
         } else if (mergedSite.faviconUrl === LEGACY_SITE_FAVICON) {
@@ -691,6 +710,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ...(parsed.newsPortalSettings ?? {}),
           enabledSeals: migrateEnabledSeals(parsed.newsPortalSettings?.enabledSeals),
         };
+        if (!mergedNews.logoUrl || !mergedNews.logoUrl.trim()) {
+          mergedNews.logoUrl = INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
+        }
         if (persistedFavicons.newsFaviconUrl?.trim()) {
           mergedNews.faviconUrl = persistedFavicons.newsFaviconUrl.trim();
         } else if (mergedNews.faviconUrl === LEGACY_NEWS_FAVICON) {
@@ -859,8 +881,13 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const MAX_ASSET_DATA_URL = 320_000;
       const MAX_PRESET_DATA_URL = 140_000;
 
+      const sanitizedSite = sanitizeSnapshotValue(source.siteSettings, MAX_ASSET_DATA_URL) as SiteSettings;
+      if (Array.isArray(sanitizedSite.officialBrandLogos)) {
+        sanitizedSite.officialBrandLogos = sanitizeBrandLogoPresets(sanitizedSite.officialBrandLogos);
+      }
+
       return {
-        siteSettings: sanitizeSnapshotValue(source.siteSettings, MAX_ASSET_DATA_URL) as SiteSettings,
+        siteSettings: sanitizedSite,
         newsPortalSettings: sanitizeSnapshotValue(
           source.newsPortalSettings,
           MAX_ASSET_DATA_URL
@@ -1088,20 +1115,41 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               publicSnapshot?.outdoorPoints && publicSnapshot.outdoorPoints.length > 0
                 ? publicSnapshot.outdoorPoints
                 : prev.outdoorPoints,
-            siteSettings: {
-              ...prev.siteSettings,
-              ...(publicSnapshot?.siteSettings ?? {}),
-              faviconUrl: resolvedPublicSiteFavicon,
-            },
-            newsPortalSettings: {
-              ...prev.newsPortalSettings,
-              ...(publicSnapshot?.newsPortalSettings ?? {}),
-              enabledSeals: migrateEnabledSeals(
-                publicSnapshot?.newsPortalSettings?.enabledSeals ??
-                  prev.newsPortalSettings.enabledSeals
-              ),
-              faviconUrl: resolvedPublicNewsFavicon,
-            },
+            siteSettings: (() => {
+              const merged = {
+                ...prev.siteSettings,
+                ...(publicSnapshot?.siteSettings ?? {}),
+                faviconUrl: resolvedPublicSiteFavicon,
+              };
+              const cleanedLogos = sanitizeBrandLogoPresets(merged.officialBrandLogos);
+              if (cleanedLogos) {
+                merged.officialBrandLogos = cleanedLogos;
+              }
+              if (!merged.logoUrl || !merged.logoUrl.trim()) {
+                merged.logoUrl =
+                  prev.siteSettings.logoUrl?.trim() ||
+                  cleanedLogos?.[0]?.url ||
+                  INITIAL_SITE_SETTINGS.logoUrl;
+              }
+              return merged;
+            })(),
+            newsPortalSettings: (() => {
+              const merged = {
+                ...prev.newsPortalSettings,
+                ...(publicSnapshot?.newsPortalSettings ?? {}),
+                enabledSeals: migrateEnabledSeals(
+                  publicSnapshot?.newsPortalSettings?.enabledSeals ??
+                    prev.newsPortalSettings.enabledSeals
+                ),
+                faviconUrl: resolvedPublicNewsFavicon,
+              };
+              if (!merged.logoUrl || !merged.logoUrl.trim()) {
+                merged.logoUrl =
+                  prev.newsPortalSettings.logoUrl?.trim() ||
+                  INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
+              }
+              return merged;
+            })(),
             // Remove mocks privados da memória enquanto não autenticado no MySQL
             contracts: [],
             leads: [],
@@ -1316,20 +1364,41 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                     : INITIAL_CLASSIFIED_LISTINGS,
             teamMembers: resolvedMembers,
             activeAdminUserId: matchedActiveId,
-            siteSettings: {
-              ...prev.siteSettings,
-              ...(snapshot?.siteSettings ?? {}),
-              faviconUrl: finalSiteFav,
-            },
-            newsPortalSettings: {
-              ...prev.newsPortalSettings,
-              ...(snapshot?.newsPortalSettings ?? {}),
-              enabledSeals: migrateEnabledSeals(
-                snapshot?.newsPortalSettings?.enabledSeals ??
-                  prev.newsPortalSettings.enabledSeals
-              ),
-              faviconUrl: finalNewsFav,
-            },
+            siteSettings: (() => {
+              const merged = {
+                ...prev.siteSettings,
+                ...(snapshot?.siteSettings ?? {}),
+                faviconUrl: finalSiteFav,
+              };
+              const cleanedLogos = sanitizeBrandLogoPresets(merged.officialBrandLogos);
+              if (cleanedLogos) {
+                merged.officialBrandLogos = cleanedLogos;
+              }
+              if (!merged.logoUrl || !merged.logoUrl.trim()) {
+                merged.logoUrl =
+                  prev.siteSettings.logoUrl?.trim() ||
+                  cleanedLogos?.[0]?.url ||
+                  INITIAL_SITE_SETTINGS.logoUrl;
+              }
+              return merged;
+            })(),
+            newsPortalSettings: (() => {
+              const merged = {
+                ...prev.newsPortalSettings,
+                ...(snapshot?.newsPortalSettings ?? {}),
+                enabledSeals: migrateEnabledSeals(
+                  snapshot?.newsPortalSettings?.enabledSeals ??
+                    prev.newsPortalSettings.enabledSeals
+                ),
+                faviconUrl: finalNewsFav,
+              };
+              if (!merged.logoUrl || !merged.logoUrl.trim()) {
+                merged.logoUrl =
+                  prev.newsPortalSettings.logoUrl?.trim() ||
+                  INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
+              }
+              return merged;
+            })(),
             marketingPresets: migrateMarketingPresets(snapshot?.marketingPresets ?? prev.marketingPresets),
             officialLetters: hydrateOfficialLetters(snapshot?.officialLetters ?? prev.officialLetters),
             budgetCatalog: snapshot?.budgetCatalog
@@ -3015,32 +3084,37 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (typeof patch.faviconUrl === 'string') {
       writePersistedFavicons({ siteFaviconUrl: patch.faviconUrl.trim() });
     }
-    setState((prev) => {
-      const next: FortMidiaState = {
-        ...prev,
-        siteSettings: { ...prev.siteSettings, ...patch },
-      };
-      if (apiModeRef.current !== 'online') {
-        persistStateSafely(next);
-      }
-      return next;
-    });
+    const prev = stateRef.current;
+    const nextSite: SiteSettings = { ...prev.siteSettings, ...patch };
+    const cleanedLogos = sanitizeBrandLogoPresets(nextSite.officialBrandLogos);
+    if (cleanedLogos) {
+      nextSite.officialBrandLogos = cleanedLogos;
+    }
+    const next: FortMidiaState = {
+      ...prev,
+      siteSettings: nextSite,
+    };
+    stateRef.current = next;
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(next);
+    }
+    setState(next);
   };
 
   const updateNewsPortalSettings = (patch: Partial<NewsPortalSettings>) => {
     if (typeof patch.faviconUrl === 'string') {
       writePersistedFavicons({ newsFaviconUrl: patch.faviconUrl.trim() });
     }
-    setState((prev) => {
-      const next: FortMidiaState = {
-        ...prev,
-        newsPortalSettings: { ...prev.newsPortalSettings, ...patch },
-      };
-      if (apiModeRef.current !== 'online') {
-        persistStateSafely(next);
-      }
-      return next;
-    });
+    const prev = stateRef.current;
+    const next: FortMidiaState = {
+      ...prev,
+      newsPortalSettings: { ...prev.newsPortalSettings, ...patch },
+    };
+    stateRef.current = next;
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(next);
+    }
+    setState(next);
   };
 
   const saveCmsChangesNow = async (): Promise<{ ok: boolean; message: string }> => {
@@ -3056,12 +3130,22 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setApiSyncError(msg);
         return { ok: false, message: msg };
       }
+      if (snapshotRetryTimerRef.current !== null) {
+        window.clearTimeout(snapshotRetryTimerRef.current);
+        snapshotRetryTimerRef.current = null;
+      }
       const lightweightSnapshot = buildLightweightStateSnapshot(current);
-      let res = await stateApi.saveSnapshot(lightweightSnapshot);
-      // Uma retentativa automática em caso de falha transitória de rede/timeout
-      if (!res.ok && isTransientSyncFailure(res)) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      snapshotSyncInFlightRef.current = true;
+      let res: ApiResult<{ ok: boolean; updatedAt?: string }>;
+      try {
         res = await stateApi.saveSnapshot(lightweightSnapshot);
+        // Uma retentativa automática em caso de falha transitória de rede/timeout
+        if (!res.ok && isTransientSyncFailure(res)) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          res = await stateApi.saveSnapshot(lightweightSnapshot);
+        }
+      } finally {
+        snapshotSyncInFlightRef.current = false;
       }
       if (!res.ok) {
         if (isTransientSyncFailure(res)) {
