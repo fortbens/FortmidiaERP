@@ -9,6 +9,7 @@ interface FooterProps {
   onOpenClientPortal?: () => void;
   onOpenPresentation?: () => void;
   onOpenFalaCidadao?: () => void;
+  onOpenAwards?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -17,6 +18,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenClientPortal,
   onOpenPresentation,
   onOpenFalaCidadao,
+  onOpenAwards,
 }) => {
   const { siteSettings } = useFortMidia();
   const footerLogoH = Math.min(128, Math.max(36, siteSettings.logoHeightPx || 52));
@@ -100,6 +102,19 @@ export const Footer: React.FC<FooterProps> = ({
             <a href="#podcasts" className="block hover:text-white">
               FortNews Podcast (16h–20h)
             </a>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenAwards) {
+                  onOpenAwards();
+                } else {
+                  document.getElementById('melhores-do-ano')?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
+              className="block text-left font-medium text-[#D4AF37] hover:underline cursor-pointer"
+            >
+              Troféu Melhores do Ano
+            </button>
             {onOpenFalaCidadao ? (
               <button
                 type="button"

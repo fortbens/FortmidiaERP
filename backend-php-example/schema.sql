@@ -294,6 +294,105 @@ ALTER TABLE citizen_reports ADD COLUMN IF NOT EXISTS response_sent_at VARCHAR(40
 ALTER TABLE citizen_reports ADD COLUMN IF NOT EXISTS forwarded_at VARCHAR(40) DEFAULT NULL AFTER response_sent_at;
 ALTER TABLE citizen_reports ADD COLUMN IF NOT EXISTS forwarded_to VARCHAR(160) DEFAULT NULL AFTER forwarded_at;
 
+-- ----------------------------------------------------------------------------
+-- 12. Troféu Melhores do Ano (Categorias, Empresas, Votos Auditados & OTP)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS award_config (
+  id VARCHAR(40) NOT NULL PRIMARY KEY,
+  edition_year INT NOT NULL DEFAULT 2026,
+  title VARCHAR(180) NOT NULL,
+  subtitle TEXT NOT NULL,
+  voting_open TINYINT(1) NOT NULL DEFAULT 1,
+  registration_open TINYINT(1) NOT NULL DEFAULT 1,
+  auto_approve_registrations TINYINT(1) NOT NULL DEFAULT 0,
+  require_email_verification TINYINT(1) NOT NULL DEFAULT 0,
+  registration_deadline VARCHAR(20) NOT NULL DEFAULT '2026-12-28',
+  voting_deadline VARCHAR(20) NOT NULL DEFAULT '2027-01-20',
+  ceremony_date VARCHAR(20) NOT NULL DEFAULT '2027-02-06',
+  ceremony_location VARCHAR(220) NOT NULL DEFAULT '',
+  rules_summary TEXT NOT NULL,
+  updated_at_label VARCHAR(40) NOT NULL DEFAULT '',
+  updated_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS award_categories (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  slug VARCHAR(120) NOT NULL,
+  description VARCHAR(255) DEFAULT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  display_order INT NOT NULL DEFAULT 1,
+  created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_award_cat_order (active, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS award_nominees (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  category_id VARCHAR(64) NOT NULL,
+  company_name VARCHAR(180) NOT NULL,
+  city VARCHAR(80) NOT NULL,
+  neighborhood VARCHAR(120) DEFAULT NULL,
+  responsible_name VARCHAR(140) NOT NULL,
+  whatsapp VARCHAR(40) NOT NULL,
+  email VARCHAR(160) DEFAULT NULL,
+  instagram VARCHAR(120) DEFAULT NULL,
+  cnpj VARCHAR(32) DEFAULT NULL,
+  description TEXT NOT NULL,
+  logo_url MEDIUMTEXT DEFAULT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'Pendente',
+  votes_count INT NOT NULL DEFAULT 0,
+  submitter_ip_hash VARCHAR(64) DEFAULT NULL,
+  created_at_label VARCHAR(40) NOT NULL,
+  approved_at_label VARCHAR(40) DEFAULT NULL,
+  created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_award_nom_cat_status (category_id, status),
+  INDEX idx_award_nom_votes (votes_count DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS award_votes (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  category_id VARCHAR(64) NOT NULL,
+  nominee_id VARCHAR(64) NOT NULL,
+  voter_name VARCHAR(140) NOT NULL,
+  whatsapp_normalized VARCHAR(24) NOT NULL,
+  whatsapp_masked VARCHAR(32) NOT NULL,
+  whatsapp_hash CHAR(64) NOT NULL,
+  email_masked VARCHAR(120) DEFAULT NULL,
+  city VARCHAR(80) DEFAULT NULL,
+  device_fingerprint VARCHAR(140) NOT NULL,
+  device_hash CHAR(64) NOT NULL,
+  ip_hash CHAR(64) NOT NULL,
+  verification_method VARCHAR(40) NOT NULL DEFAULT 'WhatsApp + Código',
+  created_at_label VARCHAR(40) NOT NULL,
+  created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_vote_wa_cat (category_id, whatsapp_hash),
+  UNIQUE KEY uniq_vote_dev_cat (category_id, device_hash),
+  INDEX idx_award_votes_nominee (nominee_id),
+  INDEX idx_award_votes_ip (category_id, ip_hash, created_ts)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS award_otp_challenges (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  category_id VARCHAR(64) NOT NULL,
+  nominee_id VARCHAR(64) NOT NULL,
+  voter_name VARCHAR(140) NOT NULL,
+  whatsapp_normalized VARCHAR(24) NOT NULL,
+  whatsapp_masked VARCHAR(32) NOT NULL,
+  whatsapp_hash CHAR(64) NOT NULL,
+  email_masked VARCHAR(120) DEFAULT NULL,
+  city VARCHAR(80) DEFAULT NULL,
+  device_fingerprint VARCHAR(140) NOT NULL,
+  device_hash CHAR(64) NOT NULL,
+  ip_hash CHAR(64) NOT NULL,
+  code_hash CHAR(64) NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  used TINYINT(1) NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_award_otp_exp (expires_at),
+  INDEX idx_award_otp_wa (category_id, whatsapp_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Nota de segurança:
 -- Não insira senhas em texto puro no SQL. Após importar este schema no phpMyAdmin,
 -- chame POST /api/auth/setup-admin uma única vez (com a tabela `users` vazia) para

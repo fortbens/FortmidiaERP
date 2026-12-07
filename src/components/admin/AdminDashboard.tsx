@@ -30,6 +30,7 @@ import {
   ScrollText,
   Sliders,
   Store,
+  Trophy,
   UserCheck,
   UserPlus,
   Users,
@@ -47,6 +48,7 @@ import { AdminLoginPage } from './AdminLoginPage';
 import { AdvertisingModule } from './AdvertisingModule';
 import { AgendaModule } from './AgendaModule';
 import { AuditLogModule } from './AuditLogModule';
+import { AwardsTrophyModule } from './AwardsTrophyModule';
 import { BudgetMediaPlanModule } from './BudgetMediaPlanModule';
 import { CatalogOutdoorModule } from './CatalogOutdoorModule';
 import { ClassifiedsModule } from './ClassifiedsModule';
@@ -130,6 +132,7 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'orcamento', label: 'Orçamentos & Mídia', icon: FileText, section: 'comercial_financeiro' },
   { id: 'financeiro', label: 'Financeiro & Fluxo', icon: DollarSign, section: 'comercial_financeiro' },
   { id: 'cartas', label: 'Cartas & Convites PDF', icon: ScrollText, section: 'comercial_financeiro' },
+  { id: 'melhores_ano', label: 'Troféu Melhores do Ano', icon: Trophy, section: 'comercial_financeiro' },
 
   // Operação corporativa e configurações do sistema
   { id: 'agenda', label: 'Agenda Corporativa', icon: CalendarClock, section: 'sistema_gestao' },
@@ -149,6 +152,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const {
     pautas,
     classifiedListings,
+    awardNominees,
     citizenReports,
     leads,
     clientTasks,
@@ -349,6 +353,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const pendingClassifiedsCount = classifiedListings.filter(
     (c) => c.status === 'Aguardando Moderação' || c.status === 'Quarentena Anti-Golpe'
   ).length;
+  const pendingAwardsCount = awardNominees.filter((n) => n.status === 'Pendente').length;
   const pendingCitizenCount = citizenReports.filter(
     (r) => r.status === 'Aguardando Triagem'
   ).length;
@@ -579,9 +584,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               ? newLeadsCount
                               : item.id === 'clientes'
                                 ? awaitingClientApprovalCount
-                                : item.id === 'notificacoes'
-                                  ? unreadNotificationsCount
-                                  : 0;
+                                : item.id === 'melhores_ano'
+                                  ? pendingAwardsCount
+                                  : item.id === 'notificacoes'
+                                    ? unreadNotificationsCount
+                                    : 0;
 
                     return (
                       <button
@@ -898,9 +905,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   ? newLeadsCount
                                   : item.id === 'clientes'
                                     ? awaitingClientApprovalCount
-                                    : item.id === 'notificacoes'
-                                      ? unreadNotificationsCount
-                                      : 0;
+                                    : item.id === 'melhores_ano'
+                                      ? pendingAwardsCount
+                                      : item.id === 'notificacoes'
+                                        ? unreadNotificationsCount
+                                        : 0;
                         return (
                           <button
                             key={item.id}
@@ -1120,6 +1129,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
           )}
           {resolvedTab === 'cartas' && <LettersModule />}
+          {resolvedTab === 'melhores_ano' && <AwardsTrophyModule isSuperAdmin={isSuperAdmin} />}
           {resolvedTab === 'clientes' && (
             <ClientPortalBoard
               adminMode

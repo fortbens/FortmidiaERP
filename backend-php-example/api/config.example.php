@@ -35,4 +35,9 @@ return [
 
     // Duração do token Bearer em horas
     'session_ttl_hours' => 24,
+
+    // Opcional: integração com gateway oficial de WhatsApp para envio automático de códigos OTP do Troféu Melhores do Ano
+    'whatsapp_otp_webhook_url' => getenv('WHATSAPP_OTP_WEBHOOK_URL') ?: '',
+    'whatsapp_otp_token' => getenv('WHATSAPP_OTP_TOKEN') ?: '',
+    'awards_hmac_secret' => getenv('AWARDS_HMAC_SECRET') ?: '',
 ];

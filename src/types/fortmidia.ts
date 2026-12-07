@@ -545,6 +545,7 @@ export type AdminTabId =
   | 'equipe'
   | 'presets'
   | 'auditoria'
+  | 'melhores_ano'
   | 'cms';
 
 export type TeamRole =
@@ -778,7 +779,8 @@ export type OfficialLetterType =
   | 'apresentacao_fortmidia'
   | 'convite_patrocinio'
   | 'assessoria_mandato'
-  | 'convite_empresarial';
+  | 'convite_empresarial'
+  | 'convite_melhores_ano';
 
 export interface OfficialLetterDocument {
   id: string;
@@ -996,6 +998,69 @@ export interface ClassifiedListing {
   createdAt: string;
   updatedAt?: string;
 }
+
+/* ---------------- TROFÉU MELHORES DO ANO (VOTAÇÃO AUDITADA & EMPRESAS) ---------------- */
+
+export interface AwardEditionConfig {
+  editionYear: number;
+  title: string;
+  subtitle: string;
+  votingOpen: boolean;
+  registrationOpen: boolean;
+  autoApproveRegistrations: boolean;
+  requireEmailVerification: boolean;
+  registrationDeadline: string;
+  votingDeadline: string;
+  ceremonyDate: string;
+  ceremonyLocation: string;
+  rulesSummary: string;
+  updatedAt: string;
+}
+
+export interface AwardCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  active: boolean;
+  displayOrder: number;
+}
+
+export type AwardNomineeStatus = 'Pendente' | 'Aprovada' | 'Rejeitada';
+
+export interface AwardNominee {
+  id: string;
+  categoryId: string;
+  companyName: string;
+  city: CimbajuCity;
+  neighborhood?: string;
+  responsibleName: string;
+  whatsapp: string;
+  email?: string;
+  instagram?: string;
+  cnpj?: string;
+  description: string;
+  logoUrl?: string;
+  status: AwardNomineeStatus;
+  votesCount: number;
+  createdAt: string;
+  approvedAt?: string;
+}
+
+export interface AwardVoteRecord {
+  id: string;
+  categoryId: string;
+  nomineeId: string;
+  voterName: string;
+  whatsappMasked: string;
+  whatsappNormalized?: string;
+  emailMasked?: string;
+  city?: CimbajuCity;
+  deviceFingerprint: string;
+  verificationMethod: 'WhatsApp + Código' | 'WhatsApp + E-mail';
+  createdAt: string;
+}
+
 
 
 

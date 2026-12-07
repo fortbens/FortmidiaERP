@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ApiResult,
+  AwardVoteRequestCodeResponse,
   authApi,
+  awardsApi,
   campaignsApi,
   citizenApi,
   classifiedsApi,
@@ -13,6 +15,10 @@ import {
   stateApi,
   usersApi,
 } from '../services/api';
+import {
+  clearLocalVotedCategoryReceipt,
+  normalizeBrazilianWhatsapp,
+} from '../utils/awardsShare';
 import { analyzeClassifiedSafety, formatBrazilianPhone } from '../utils/classifiedSafety';
 import {
   getNextPautaInternalCode,
@@ -27,6 +33,9 @@ import {
   COMMERCIAL_QUOTAS,
   INITIAL_ADVERTISING_CAMPAIGNS,
   INITIAL_AGENDA_EVENTS,
+  INITIAL_AWARD_CATEGORIES,
+  INITIAL_AWARD_EDITION_CONFIG,
+  INITIAL_AWARD_NOMINEES,
   INITIAL_CITIZEN_REPORTS,
   INITIAL_CLASSIFIED_LISTINGS,
   INITIAL_CLIENT_TASKS,
@@ -61,6 +70,11 @@ import {
   AgendaEvent,
   AppNotification,
   ArtworkStatus,
+  AwardCategory,
+  AwardEditionConfig,
+  AwardNominee,
+  AwardNomineeStatus,
+  AwardVoteRecord,
   BrandLogoPreset,
   BudgetCatalogItem,
   BudgetStatus,
@@ -146,6 +160,10 @@ interface FortMidiaState {
   siteAdBanners: SiteAdBanner[];
   siteAdsConfig: SiteAdsConfig;
   classifiedListings: ClassifiedListing[];
+  awardConfig: AwardEditionConfig;
+  awardCategories: AwardCategory[];
+  awardNominees: AwardNominee[];
+  awardVotes: AwardVoteRecord[];
 }
 
 interface FortMidiaContextValue extends FortMidiaState {
@@ -400,6 +418,67 @@ interface FortMidiaContextValue extends FortMidiaState {
   ) => Promise<{ ok: boolean; quarantined: boolean; reportCount: number }>;
   deleteClassified: (id: string) => void;
 
+  /* Troféu Melhores do Ano (Votação Auditada WhatsApp & Empresas) */
+  refreshAwardsPublic: () => Promise<void>;
+  updateAwardConfig: (patch: Partial<AwardEditionConfig>) => Promise<{ ok: boolean; error?: string }>;
+  addAwardCategory: (
+    payload: Omit<AwardCategory, 'id'>
+  ) => Promise<{ ok: boolean; item?: AwardCategory; error?: string }>;
+  updateAwardCategory: (
+    id: string,
+    patch: Partial<AwardCategory>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteAwardCategory: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  registerAwardNominee: (payload: {
+    categoryId: string;
+    companyName: string;
+    city: CimbajuCity;
+    neighborhood?: string;
+    responsibleName: string;
+    whatsapp: string;
+    email?: string;
+    instagram?: string;
+    cnpj?: string;
+    description: string;
+    logoUrl?: string;
+    websiteHp?: string;
+    adminCreate?: boolean;
+    status?: AwardNomineeStatus;
+  }) => Promise<{ ok: boolean; item?: AwardNominee; error?: string }>;
+  updateAwardNominee: (
+    id: string,
+    patch: Partial<AwardNominee>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  moderateAwardNominee: (
+    id: string,
+    status: AwardNomineeStatus
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteAwardNominee: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  requestAwardVoteCode: (payload: {
+    categoryId: string;
+    nomineeId: string;
+    voterName: string;
+    whatsapp: string;
+    email?: string;
+    city?: string;
+    deviceFingerprint: string;
+    websiteHp?: string;
+  }) => Promise<{
+    ok: boolean;
+    data?: AwardVoteRequestCodeResponse;
+    error?: string;
+  }>;
+  confirmAwardVote: (payload: {
+    challengeId: string;
+    code: string;
+  }) => Promise<{
+    ok: boolean;
+    voteId?: string;
+    createdAt?: string;
+    error?: string;
+  }>;
+  deleteAwardVote: (id: string) => Promise<{ ok: boolean; error?: string }>;
+
   /* Integração Real MySQL / PHP (/api) & Permanência de Sessão */
   apiMode: 'checking' | 'online' | 'offline';
   apiSyncLoading: boolean;
@@ -566,6 +645,10 @@ const DEFAULT_STATE: FortMidiaState = {
   siteAdBanners: INITIAL_SITE_AD_BANNERS,
   siteAdsConfig: INITIAL_SITE_ADS_CONFIG,
   classifiedListings: INITIAL_CLASSIFIED_LISTINGS,
+  awardConfig: INITIAL_AWARD_EDITION_CONFIG,
+  awardCategories: INITIAL_AWARD_CATEGORIES,
+  awardNominees: INITIAL_AWARD_NOMINEES,
+  awardVotes: [],
 };
 
 function hydrateTeamMembers(rawMembers?: TeamMember[], allowFallback = true): TeamMember[] {
@@ -651,12 +734,22 @@ function hydrateBudgetCatalog(rawCatalog?: BudgetCatalogItem[]): BudgetCatalogIt
 
 function hydrateOfficialLetters(rawLetters?: OfficialLetterDocument[]): OfficialLetterDocument[] {
   if (!rawLetters || rawLetters.length === 0) return INITIAL_OFFICIAL_LETTERS;
-  const hasConviteEmpresarial = rawLetters.some(
+  let result = [...rawLetters];
+  const hasConviteEmpresarial = result.some(
     (l) => l.id === 'ltr-05' || l.type === 'convite_empresarial'
   );
-  if (hasConviteEmpresarial) return rawLetters;
-  const conviteTemplate = INITIAL_OFFICIAL_LETTERS.find((l) => l.id === 'ltr-05');
-  return conviteTemplate ? [conviteTemplate, ...rawLetters] : rawLetters;
+  if (!hasConviteEmpresarial) {
+    const conviteTemplate = INITIAL_OFFICIAL_LETTERS.find((l) => l.id === 'ltr-05');
+    if (conviteTemplate) result = [conviteTemplate, ...result];
+  }
+  const hasConviteMelhoresAno = result.some(
+    (l) => l.id === 'ltr-06' || l.type === 'convite_melhores_ano'
+  );
+  if (!hasConviteMelhoresAno) {
+    const awardsLetterTemplate = INITIAL_OFFICIAL_LETTERS.find((l) => l.id === 'ltr-06');
+    if (awardsLetterTemplate) result = [awardsLetterTemplate, ...result];
+  }
+  return result;
 }
 
 function sanitizeBrandLogoPresets(logos?: BrandLogoPreset[]): BrandLogoPreset[] | undefined {
@@ -796,6 +889,18 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             Array.isArray(parsed.classifiedListings) && parsed.classifiedListings.length > 0
               ? parsed.classifiedListings
               : INITIAL_CLASSIFIED_LISTINGS,
+          awardConfig: parsed.awardConfig
+            ? { ...INITIAL_AWARD_EDITION_CONFIG, ...parsed.awardConfig }
+            : INITIAL_AWARD_EDITION_CONFIG,
+          awardCategories:
+            Array.isArray(parsed.awardCategories) && parsed.awardCategories.length > 0
+              ? parsed.awardCategories
+              : INITIAL_AWARD_CATEGORIES,
+          awardNominees:
+            Array.isArray(parsed.awardNominees) && parsed.awardNominees.length > 0
+              ? parsed.awardNominees
+              : INITIAL_AWARD_NOMINEES,
+          awardVotes: Array.isArray(parsed.awardVotes) ? parsed.awardVotes : [],
         };
       }
     } catch {
@@ -1071,11 +1176,13 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const hasSession = hasApiSession();
 
         if (!hasSession) {
-          const [publicNewsRes, publicStateRes, publicClassifiedsRes] = await Promise.all([
-            newsApi.list(),
-            stateApi.fetchPublicState<FortMidiaState>(),
-            classifiedsApi.listPublic(),
-          ]);
+          const [publicNewsRes, publicStateRes, publicClassifiedsRes, publicAwardsRes] =
+            await Promise.all([
+              newsApi.list(),
+              stateApi.fetchPublicState<FortMidiaState>(),
+              classifiedsApi.listPublic(),
+              awardsApi.getPublic(),
+            ]);
           const publicSnapshot =
             publicStateRes.ok && publicStateRes.data?.state ? publicStateRes.data.state : null;
 
@@ -1111,6 +1218,21 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 : prev.classifiedListings.length > 0
                   ? prev.classifiedListings
                   : INITIAL_CLASSIFIED_LISTINGS,
+            awardConfig:
+              publicAwardsRes.ok && publicAwardsRes.data?.config
+                ? { ...INITIAL_AWARD_EDITION_CONFIG, ...publicAwardsRes.data.config }
+                : prev.awardConfig,
+            awardCategories:
+              publicAwardsRes.ok &&
+              Array.isArray(publicAwardsRes.data?.categories) &&
+              publicAwardsRes.data.categories.length > 0
+                ? publicAwardsRes.data.categories
+                : prev.awardCategories,
+            awardNominees:
+              publicAwardsRes.ok && Array.isArray(publicAwardsRes.data?.nominees)
+                ? publicAwardsRes.data.nominees
+                : prev.awardNominees,
+            awardVotes: [],
             outdoorPoints:
               publicSnapshot?.outdoorPoints && publicSnapshot.outdoorPoints.length > 0
                 ? publicSnapshot.outdoorPoints
@@ -1179,6 +1301,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           demandasRes,
           usersRes,
           classifiedsRes,
+          awardsAdminRes,
           snapshotRes,
         ] = await Promise.all([
           crmApi.listContracts(),
@@ -1191,6 +1314,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           citizenApi.list(),
           usersApi.list(),
           classifiedsApi.listAdmin(),
+          awardsApi.getAdmin(),
           stateApi.fetchSnapshot<FortMidiaState>(),
         ]);
 
@@ -1362,6 +1486,24 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                   : prev.classifiedListings.length > 0
                     ? prev.classifiedListings
                     : INITIAL_CLASSIFIED_LISTINGS,
+            awardConfig:
+              awardsAdminRes.ok && awardsAdminRes.data?.config
+                ? { ...INITIAL_AWARD_EDITION_CONFIG, ...awardsAdminRes.data.config }
+                : prev.awardConfig,
+            awardCategories:
+              awardsAdminRes.ok &&
+              Array.isArray(awardsAdminRes.data?.categories) &&
+              awardsAdminRes.data.categories.length > 0
+                ? awardsAdminRes.data.categories
+                : prev.awardCategories,
+            awardNominees:
+              awardsAdminRes.ok && Array.isArray(awardsAdminRes.data?.nominees)
+                ? awardsAdminRes.data.nominees
+                : prev.awardNominees,
+            awardVotes:
+              awardsAdminRes.ok && Array.isArray(awardsAdminRes.data?.votes)
+                ? awardsAdminRes.data.votes
+                : prev.awardVotes,
             teamMembers: resolvedMembers,
             activeAdminUserId: matchedActiveId,
             siteSettings: (() => {
@@ -4490,6 +4632,494 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
+  /* ============================================================================
+   * TROFÉU MELHORES DO ANO — VOTAÇÃO AUDITADA WHATSAPP + EMPRESAS + CATEGORIAS
+   * ============================================================================ */
+
+  const offlineVoteChallengesRef = useRef<
+    Record<
+      string,
+      {
+        categoryId: string;
+        nomineeId: string;
+        voterName: string;
+        whatsappDigits: string;
+        whatsappFormatted: string;
+        whatsappMasked: string;
+        email?: string;
+        city?: CimbajuCity;
+        deviceFingerprint: string;
+        code: string;
+        expiresAt: number;
+        attempts: number;
+      }
+    >
+  >({});
+
+  const refreshAwardsPublic = useCallback(async () => {
+    if (apiModeRef.current !== 'online') return;
+    const res = await awardsApi.getPublic();
+    if (!res.ok || !res.data) return;
+    setState((prev) => ({
+      ...prev,
+      awardConfig: res.data?.config
+        ? { ...INITIAL_AWARD_EDITION_CONFIG, ...res.data.config }
+        : prev.awardConfig,
+      awardCategories:
+        Array.isArray(res.data?.categories) && res.data.categories.length > 0
+          ? res.data.categories
+          : prev.awardCategories,
+      awardNominees: Array.isArray(res.data?.nominees)
+        ? res.data.nominees.map((pubNom) => {
+            const existing = prev.awardNominees.find((n) => n.id === pubNom.id);
+            return existing
+              ? {
+                  ...existing,
+                  ...pubNom,
+                  whatsapp: pubNom.whatsapp || existing.whatsapp,
+                  responsibleName: pubNom.responsibleName || existing.responsibleName,
+                  email: pubNom.email ?? existing.email,
+                  cnpj: pubNom.cnpj ?? existing.cnpj,
+                }
+              : pubNom;
+          })
+        : prev.awardNominees,
+    }));
+  }, []);
+
+  const updateAwardConfig: FortMidiaContextValue['updateAwardConfig'] = async (patch) => {
+    const nowStamp = formatNow();
+    const nextConfig: AwardEditionConfig = {
+      ...stateRef.current.awardConfig,
+      ...patch,
+      updatedAt: nowStamp,
+    };
+    setState((prev) => ({ ...prev, awardConfig: nextConfig }));
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.updateConfig(nextConfig);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Erro ao salvar configurações da premiação.' };
+      }
+      if (res.data?.config) {
+        setState((prev) => ({
+          ...prev,
+          awardConfig: { ...prev.awardConfig, ...res.data?.config },
+        }));
+      }
+    }
+    return { ok: true };
+  };
+
+  const addAwardCategory: FortMidiaContextValue['addAwardCategory'] = async (payload) => {
+    const cleanName = payload.name.trim();
+    if (!cleanName) return { ok: false, error: 'Informe o nome da categoria.' };
+    const slug = (
+      payload.slug?.trim() ||
+      cleanName
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+    );
+    const localCat: AwardCategory = {
+      id: `cat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: cleanName,
+      slug,
+      description: payload.description?.trim() || undefined,
+      active: payload.active ?? true,
+      displayOrder: payload.displayOrder ?? stateRef.current.awardCategories.length + 1,
+    };
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.createCategory(localCat);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Não foi possível criar a categoria no servidor.' };
+      }
+      const saved = res.data?.item ?? localCat;
+      setState((prev) => ({
+        ...prev,
+        awardCategories: [...prev.awardCategories, saved].sort(
+          (a, b) => a.displayOrder - b.displayOrder
+        ),
+      }));
+      return { ok: true, item: saved };
+    }
+    setState((prev) => ({
+      ...prev,
+      awardCategories: [...prev.awardCategories, localCat].sort(
+        (a, b) => a.displayOrder - b.displayOrder
+      ),
+    }));
+    return { ok: true, item: localCat };
+  };
+
+  const updateAwardCategory: FortMidiaContextValue['updateAwardCategory'] = async (id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      awardCategories: prev.awardCategories
+        .map((c) => (c.id === id ? { ...c, ...patch } : c))
+        .sort((a, b) => a.displayOrder - b.displayOrder),
+    }));
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.updateCategory(id, patch);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Erro ao atualizar categoria.' };
+      }
+    }
+    return { ok: true };
+  };
+
+  const deleteAwardCategory: FortMidiaContextValue['deleteAwardCategory'] = async (id) => {
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.deleteCategory(id);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Somente o Super Admin pode excluir categorias.' };
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      awardCategories: prev.awardCategories.filter((c) => c.id !== id),
+      awardNominees: prev.awardNominees.filter((n) => n.categoryId !== id),
+    }));
+    return { ok: true };
+  };
+
+  const registerAwardNominee: FortMidiaContextValue['registerAwardNominee'] = async (payload) => {
+    if (payload.websiteHp && payload.websiteHp.trim()) {
+      return { ok: false, error: 'Submissão inválida.' };
+    }
+    const cleanCompany = payload.companyName.trim();
+    const cleanResp = payload.responsibleName.trim();
+    const waCheck = normalizeBrazilianWhatsapp(payload.whatsapp);
+    if (!cleanCompany || !cleanResp) {
+      return { ok: false, error: 'Informe o nome da empresa e o responsável.' };
+    }
+    if (!waCheck.valid) {
+      return { ok: false, error: waCheck.error || 'WhatsApp inválido.' };
+    }
+    const duplicate = stateRef.current.awardNominees.some(
+      (n) =>
+        n.categoryId === payload.categoryId &&
+        n.companyName.trim().toLowerCase() === cleanCompany.toLowerCase()
+    );
+    if (duplicate) {
+      return { ok: false, error: 'Esta empresa já está inscrita nesta categoria.' };
+    }
+
+    const nowStamp = formatNow();
+    const resolvedStatus: AwardNomineeStatus = payload.adminCreate
+      ? payload.status || 'Aprovada'
+      : stateRef.current.awardConfig.autoApproveRegistrations
+        ? 'Aprovada'
+        : 'Pendente';
+
+    const localItem: AwardNominee = {
+      id: `nom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      categoryId: payload.categoryId,
+      companyName: cleanCompany,
+      city: payload.city,
+      neighborhood: payload.neighborhood?.trim() || undefined,
+      responsibleName: cleanResp,
+      whatsapp: waCheck.formatted,
+      email: payload.email?.trim() || undefined,
+      instagram: payload.instagram?.trim() || undefined,
+      cnpj: payload.cnpj?.trim() || undefined,
+      description: payload.description.trim(),
+      logoUrl: payload.logoUrl?.trim() || undefined,
+      status: resolvedStatus,
+      votesCount: 0,
+      createdAt: nowStamp,
+      approvedAt: resolvedStatus === 'Aprovada' ? nowStamp : undefined,
+    };
+
+    if (apiModeRef.current === 'online') {
+      const apiFn = payload.adminCreate
+        ? awardsApi.createAdminNominee
+        : awardsApi.registerPublicNominee;
+      const res = await apiFn({
+        ...localItem,
+        websiteHp: payload.websiteHp || '',
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Falha ao cadastrar empresa na premiação.' };
+      }
+      const saved = res.data?.item ?? localItem;
+      setState((prev) => ({
+        ...prev,
+        awardNominees: [saved, ...prev.awardNominees.filter((n) => n.id !== saved.id)],
+      }));
+      return { ok: true, item: saved };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      awardNominees: [localItem, ...prev.awardNominees],
+      notifications: payload.adminCreate
+        ? prev.notifications
+        : [
+            {
+              id: `ntf-aw-${Date.now()}`,
+              title: 'Nova empresa inscrita no Troféu Melhores do Ano',
+              message: `${cleanCompany} (${payload.city}) aguardando conferência.`,
+              type: 'Sistema',
+              priority: 'Alta',
+              targetAudience: 'Super Admin / Diretoria',
+              createdAt: 'Agora',
+              read: false,
+              actionTab: 'melhores_ano',
+            },
+            ...prev.notifications,
+          ],
+    }));
+    return { ok: true, item: localItem };
+  };
+
+  const updateAwardNominee: FortMidiaContextValue['updateAwardNominee'] = async (id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      awardNominees: prev.awardNominees.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    }));
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.updateNominee(id, patch);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Erro ao atualizar empresa.' };
+      }
+    }
+    return { ok: true };
+  };
+
+  const moderateAwardNominee: FortMidiaContextValue['moderateAwardNominee'] = async (
+    id,
+    status
+  ) => {
+    const patch: Partial<AwardNominee> = {
+      status,
+      approvedAt: status === 'Aprovada' ? formatNow() : undefined,
+    };
+    return updateAwardNominee(id, patch);
+  };
+
+  const deleteAwardNominee: FortMidiaContextValue['deleteAwardNominee'] = async (id) => {
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.deleteNominee(id);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Somente o Super Admin pode excluir empresas.' };
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      awardNominees: prev.awardNominees.filter((n) => n.id !== id),
+      awardVotes: prev.awardVotes.filter((v) => v.nomineeId !== id),
+    }));
+    return { ok: true };
+  };
+
+  const requestAwardVoteCode: FortMidiaContextValue['requestAwardVoteCode'] = async (payload) => {
+    if (payload.websiteHp && payload.websiteHp.trim()) {
+      return { ok: false, error: 'Requisição bloqueada.' };
+    }
+    if (!stateRef.current.awardConfig.votingOpen) {
+      return { ok: false, error: 'A votação desta edição está encerrada no momento.' };
+    }
+    const waCheck = normalizeBrazilianWhatsapp(payload.whatsapp);
+    if (!waCheck.valid) {
+      return { ok: false, error: waCheck.error || 'WhatsApp inválido.' };
+    }
+    const cleanName = payload.voterName.trim();
+    if (cleanName.length < 3) {
+      return { ok: false, error: 'Informe seu nome completo para validar o voto.' };
+    }
+    if (stateRef.current.awardConfig.requireEmailVerification) {
+      const em = (payload.email || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+        return { ok: false, error: 'Informe um e-mail válido para confirmar o voto.' };
+      }
+    }
+
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.requestVoteCode({
+        ...payload,
+        whatsapp: waCheck.digits,
+      });
+      if (!res.ok || !res.data) {
+        return {
+          ok: false,
+          error: res.error || 'Não foi possível gerar o código de validação.',
+        };
+      }
+      return { ok: true, data: res.data };
+    }
+
+    // Modo Offline / Preview: aplica exatamente as mesmas travas anti-duplicidade
+    const dupWa = stateRef.current.awardVotes.some(
+      (v) => v.categoryId === payload.categoryId && v.whatsappNormalized === waCheck.digits
+    );
+    if (dupWa) {
+      return {
+        ok: false,
+        error: 'Este WhatsApp já registrou voto nesta categoria. É permitido apenas 1 voto por categoria.',
+      };
+    }
+    const dupDev = stateRef.current.awardVotes.some(
+      (v) =>
+        v.categoryId === payload.categoryId &&
+        v.deviceFingerprint === payload.deviceFingerprint
+    );
+    if (dupDev) {
+      return {
+        ok: false,
+        error: 'Este dispositivo/navegador já votou nesta categoria.',
+      };
+    }
+
+    const challengeId = `chl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    offlineVoteChallengesRef.current[challengeId] = {
+      categoryId: payload.categoryId,
+      nomineeId: payload.nomineeId,
+      voterName: cleanName,
+      whatsappDigits: waCheck.digits,
+      whatsappFormatted: waCheck.formatted,
+      whatsappMasked: waCheck.masked,
+      email: payload.email?.trim() || undefined,
+      city: payload.city?.trim() ? (payload.city.trim() as CimbajuCity) : undefined,
+      deviceFingerprint: payload.deviceFingerprint,
+      code,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+    };
+
+    return {
+      ok: true,
+      data: {
+        ok: true,
+        challengeId,
+        whatsappMasked: waCheck.masked,
+        expiresInSeconds: 600,
+        deliveryMode: 'whatsapp_interactive',
+        verificationCode: code,
+      },
+    };
+  };
+
+  const confirmAwardVote: FortMidiaContextValue['confirmAwardVote'] = async ({
+    challengeId,
+    code,
+  }) => {
+    const cleanCode = code.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      return { ok: false, error: 'Informe o código numérico de 6 dígitos.' };
+    }
+
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.confirmVote({ challengeId, code: cleanCode });
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error || 'Código inválido ou expirado.' };
+      }
+      if (Array.isArray(res.data.nominees)) {
+        const updatedList = res.data.nominees;
+        setState((prev) => ({
+          ...prev,
+          awardNominees: prev.awardNominees.map((n) => {
+            const match = updatedList.find((u) => u.id === n.id);
+            return match ? { ...n, votesCount: match.votesCount } : n;
+          }),
+        }));
+      } else {
+        await refreshAwardsPublic();
+      }
+      return {
+        ok: true,
+        voteId: res.data.voteId,
+        createdAt: res.data.createdAt,
+      };
+    }
+
+    const challenge = offlineVoteChallengesRef.current[challengeId];
+    if (!challenge) {
+      return { ok: false, error: 'Desafio de validação expirado. Solicite um novo código.' };
+    }
+    if (Date.now() > challenge.expiresAt) {
+      delete offlineVoteChallengesRef.current[challengeId];
+      return { ok: false, error: 'Código expirado. Solicite um novo código.' };
+    }
+    if (challenge.attempts >= 5) {
+      delete offlineVoteChallengesRef.current[challengeId];
+      return { ok: false, error: 'Limite de tentativas excedido. Solicite um novo código.' };
+    }
+    if (challenge.code !== cleanCode) {
+      challenge.attempts += 1;
+      return { ok: false, error: 'Código incorreto. Confira os 6 dígitos e tente novamente.' };
+    }
+
+    // Revalida unicidade imediatamente antes de gravar
+    const duplicate = stateRef.current.awardVotes.some(
+      (v) =>
+        v.categoryId === challenge.categoryId &&
+        (v.whatsappNormalized === challenge.whatsappDigits ||
+          v.deviceFingerprint === challenge.deviceFingerprint)
+    );
+    if (duplicate) {
+      delete offlineVoteChallengesRef.current[challengeId];
+      return { ok: false, error: 'Voto duplicado detectado e bloqueado nesta categoria.' };
+    }
+
+    const voteId = `vot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const nowStamp = formatNow();
+    const voteRecord: AwardVoteRecord = {
+      id: voteId,
+      categoryId: challenge.categoryId,
+      nomineeId: challenge.nomineeId,
+      voterName: challenge.voterName,
+      whatsappNormalized: challenge.whatsappDigits,
+      whatsappMasked: challenge.whatsappMasked,
+      emailMasked: challenge.email
+        ? `${challenge.email.slice(0, 2)}***@${challenge.email.split('@')[1] || ''}`
+        : undefined,
+      city: challenge.city,
+      deviceFingerprint: challenge.deviceFingerprint,
+      verificationMethod: challenge.email ? 'WhatsApp + E-mail' : 'WhatsApp + Código',
+      createdAt: nowStamp,
+    };
+
+    delete offlineVoteChallengesRef.current[challengeId];
+
+    setState((prev) => ({
+      ...prev,
+      awardVotes: [voteRecord, ...prev.awardVotes],
+      awardNominees: prev.awardNominees.map((n) =>
+        n.id === challenge.nomineeId ? { ...n, votesCount: n.votesCount + 1 } : n
+      ),
+    }));
+
+    return { ok: true, voteId, createdAt: nowStamp };
+  };
+
+  const deleteAwardVote: FortMidiaContextValue['deleteAwardVote'] = async (id) => {
+    const target = stateRef.current.awardVotes.find((v) => v.id === id);
+    if (apiModeRef.current === 'online') {
+      const res = await awardsApi.deleteVote(id);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Somente o Super Admin pode invalidar votos.' };
+      }
+    }
+    if (target) {
+      clearLocalVotedCategoryReceipt(target.categoryId);
+    }
+    setState((prev) => ({
+      ...prev,
+      awardVotes: prev.awardVotes.filter((v) => v.id !== id),
+      awardNominees: target
+        ? prev.awardNominees.map((n) =>
+            n.id === target.nomineeId
+              ? { ...n, votesCount: Math.max(0, n.votesCount - 1) }
+              : n
+          )
+        : prev.awardNominees,
+    }));
+    return { ok: true };
+  };
+
   const resetDemoData = () => {
     setState(DEFAULT_STATE);
     try {
@@ -4616,6 +5246,18 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         moderateClassified,
         reportClassified,
         deleteClassified,
+        refreshAwardsPublic,
+        updateAwardConfig,
+        addAwardCategory,
+        updateAwardCategory,
+        deleteAwardCategory,
+        registerAwardNominee,
+        updateAwardNominee,
+        moderateAwardNominee,
+        deleteAwardNominee,
+        requestAwardVoteCode,
+        confirmAwardVote,
+        deleteAwardVote,
         apiMode,
         apiSyncLoading,
         apiSyncError,

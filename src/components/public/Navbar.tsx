@@ -7,6 +7,7 @@ interface NavbarProps {
   onOpenProposal: (defaultQuota?: string) => void;
   onOpenFortNews: () => void;
   onOpenFalaCidadao?: () => void;
+  onOpenAwards?: () => void;
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
 }
@@ -15,6 +16,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenProposal,
   onOpenFortNews,
   onOpenFalaCidadao,
+  onOpenAwards,
   theme = 'dark',
   onToggleTheme,
 }) => {
@@ -109,6 +111,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             Portal FortNews
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenAwards) {
+                onOpenAwards();
+              } else {
+                document.getElementById('melhores-do-ano')?.scrollIntoView({ behavior: 'smooth' });
+              }
+            }}
+            className={`whitespace-nowrap shrink-0 transition-colors hover:underline underline-offset-4 cursor-pointer font-semibold text-[#D4AF37] ${
+              isLight ? 'hover:text-[#B45309]' : 'hover:text-[#FDE68A]'
+            }`}
+          >
+            Melhores do Ano
           </button>
           {onOpenFalaCidadao ? (
             <button
@@ -265,6 +282,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               Portal de Notícias FortNews
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleLinkClick();
+                if (onOpenAwards) {
+                  onOpenAwards();
+                } else {
+                  document.getElementById('melhores-do-ano')?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
+              className={`block w-full text-left rounded-lg px-3 py-2.5 text-sm font-semibold text-[#D4AF37] cursor-pointer ${
+                isLight ? 'hover:bg-zinc-100' : 'hover:bg-white/5'
+              }`}
+            >
+              Troféu Melhores do Ano (Votação &amp; Cadastro)
             </button>
             {onOpenFalaCidadao ? (
               <button

@@ -64,6 +64,7 @@ const MODULE_LABELS: Record<AdminTabId, string> = {
   equipe: 'Equipe & Permissões',
   presets: 'Presets & Layout Global',
   auditoria: 'Log de Auditoria',
+  melhores_ano: 'Troféu Melhores do Ano',
   cms: 'CMS Portais & Deploy',
 };
 

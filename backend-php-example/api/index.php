@@ -2279,6 +2279,894 @@ if ($resource === 'classificados') {
 }
 
 // ----------------------------------------------------------------------------
+// 11C. Troféu Melhores do Ano (/api/awards) — Cadastro, Votação Anti-Duplicidade & Super Admin
+// ----------------------------------------------------------------------------
+if ($resource === 'awards') {
+    $pdo = getPdo($config);
+
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS award_config (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            edition_year INT NOT NULL DEFAULT 2026,
+            title VARCHAR(180) NOT NULL,
+            subtitle TEXT NOT NULL,
+            voting_open TINYINT(1) NOT NULL DEFAULT 1,
+            registration_open TINYINT(1) NOT NULL DEFAULT 1,
+            auto_approve_registrations TINYINT(1) NOT NULL DEFAULT 0,
+            require_email_verification TINYINT(1) NOT NULL DEFAULT 0,
+            registration_deadline VARCHAR(20) NOT NULL DEFAULT '2026-12-28',
+            voting_deadline VARCHAR(20) NOT NULL DEFAULT '2027-01-20',
+            ceremony_date VARCHAR(20) NOT NULL DEFAULT '2027-02-06',
+            ceremony_location VARCHAR(220) NOT NULL DEFAULT '',
+            rules_summary TEXT NOT NULL,
+            updated_at_label VARCHAR(40) NOT NULL DEFAULT '',
+            updated_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS award_categories (
+            id VARCHAR(64) NOT NULL PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            slug VARCHAR(120) NOT NULL,
+            description VARCHAR(255) DEFAULT NULL,
+            active TINYINT(1) NOT NULL DEFAULT 1,
+            display_order INT NOT NULL DEFAULT 1,
+            created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_award_cat_order (active, display_order)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS award_nominees (
+            id VARCHAR(64) NOT NULL PRIMARY KEY,
+            category_id VARCHAR(64) NOT NULL,
+            company_name VARCHAR(180) NOT NULL,
+            city VARCHAR(80) NOT NULL,
+            neighborhood VARCHAR(120) DEFAULT NULL,
+            responsible_name VARCHAR(140) NOT NULL,
+            whatsapp VARCHAR(40) NOT NULL,
+            email VARCHAR(160) DEFAULT NULL,
+            instagram VARCHAR(120) DEFAULT NULL,
+            cnpj VARCHAR(32) DEFAULT NULL,
+            description TEXT NOT NULL,
+            logo_url MEDIUMTEXT DEFAULT NULL,
+            status VARCHAR(32) NOT NULL DEFAULT 'Pendente',
+            votes_count INT NOT NULL DEFAULT 0,
+            submitter_ip_hash VARCHAR(64) DEFAULT NULL,
+            created_at_label VARCHAR(40) NOT NULL,
+            approved_at_label VARCHAR(40) DEFAULT NULL,
+            created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_award_nom_cat_status (category_id, status),
+            INDEX idx_award_nom_votes (votes_count DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS award_votes (
+            id VARCHAR(64) NOT NULL PRIMARY KEY,
+            category_id VARCHAR(64) NOT NULL,
+            nominee_id VARCHAR(64) NOT NULL,
+            voter_name VARCHAR(140) NOT NULL,
+            whatsapp_normalized VARCHAR(24) NOT NULL,
+            whatsapp_masked VARCHAR(32) NOT NULL,
+            whatsapp_hash CHAR(64) NOT NULL,
+            email_masked VARCHAR(120) DEFAULT NULL,
+            city VARCHAR(80) DEFAULT NULL,
+            device_fingerprint VARCHAR(140) NOT NULL,
+            device_hash CHAR(64) NOT NULL,
+            ip_hash CHAR(64) NOT NULL,
+            verification_method VARCHAR(40) NOT NULL DEFAULT 'WhatsApp + Código',
+            created_at_label VARCHAR(40) NOT NULL,
+            created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_vote_wa_cat (category_id, whatsapp_hash),
+            UNIQUE KEY uniq_vote_dev_cat (category_id, device_hash),
+            INDEX idx_award_votes_nominee (nominee_id),
+            INDEX idx_award_votes_ip (category_id, ip_hash, created_ts)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS award_otp_challenges (
+            id VARCHAR(64) NOT NULL PRIMARY KEY,
+            category_id VARCHAR(64) NOT NULL,
+            nominee_id VARCHAR(64) NOT NULL,
+            voter_name VARCHAR(140) NOT NULL,
+            whatsapp_normalized VARCHAR(24) NOT NULL,
+            whatsapp_masked VARCHAR(32) NOT NULL,
+            whatsapp_hash CHAR(64) NOT NULL,
+            email_masked VARCHAR(120) DEFAULT NULL,
+            city VARCHAR(80) DEFAULT NULL,
+            device_fingerprint VARCHAR(140) NOT NULL,
+            device_hash CHAR(64) NOT NULL,
+            ip_hash CHAR(64) NOT NULL,
+            code_hash CHAR(64) NOT NULL,
+            attempts INT NOT NULL DEFAULT 0,
+            used TINYINT(1) NOT NULL DEFAULT 0,
+            expires_at DATETIME NOT NULL,
+            created_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_award_otp_exp (expires_at),
+            INDEX idx_award_otp_wa (category_id, whatsapp_hash)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    // Seed inicial idempotente de configuração e categorias padrão
+    $cfgCount = (int) $pdo->query("SELECT COUNT(*) FROM award_config")->fetchColumn();
+    if ($cfgCount === 0) {
+        $seedCfg = $pdo->prepare(
+            'INSERT IGNORE INTO award_config (
+                id, edition_year, title, subtitle, voting_open, registration_open,
+                auto_approve_registrations, require_email_verification,
+                registration_deadline, voting_deadline, ceremony_date, ceremony_location,
+                rules_summary, updated_at_label
+            ) VALUES (
+                :id, :yr, :title, :sub, 1, 1, 0, 0, :rdead, :vdead, :cdate, :cloc, :rules, :upd
+            )'
+        );
+        $seedCfg->execute([
+            ':id' => 'default',
+            ':yr' => 2026,
+            ':title' => 'Troféu Melhores do Ano CIMBAJU',
+            ':sub' => 'Premiação oficial do Grupo FortMídia e Portal Jornal FortNews com votação auditada por WhatsApp, trava anti-duplicidade e gráfico em tempo real.',
+            ':rdead' => '2026-12-28',
+            ':vdead' => '2027-01-20',
+            ':cdate' => '2027-02-06',
+            ':cloc' => 'Espaço Corporativo FortMídia · Franco da Rocha / CIMBAJU',
+            ':rules' => 'Cada participante pode registrar apenas 1 (um) voto por categoria, mediante validação via WhatsApp com código único de confirmação e bloqueio por dispositivo.',
+            ':upd' => date('d/m/Y · H:i'),
+        ]);
+    }
+
+    $catCount = (int) $pdo->query("SELECT COUNT(*) FROM award_categories")->fetchColumn();
+    if ($catCount === 0) {
+        $defaultCats = [
+            ['cat-imobiliaria', 'Imobiliária', 'imobiliaria', 'Imobiliárias, corretores e loteadoras de destaque regional', 1],
+            ['cat-construtora', 'Construtora', 'construtora', 'Construtoras, incorporadoras e engenharia civil', 2],
+            ['cat-supermercado', 'Supermercado', 'supermercado', 'Redes de supermercados, atacarejos e mercados de bairro', 3],
+            ['cat-veterinaria', 'Clínica Veterinária', 'clinica-veterinaria', 'Clínicas veterinárias, hospitais pet e pet shops', 4],
+            ['cat-escola', 'Escola', 'escola', 'Escolas particulares, colégios técnicos e ensino infantil', 5],
+            ['cat-magazine', 'Magazine', 'magazine', 'Lojas de departamentos, móveis, eletro e magazines', 6],
+            ['cat-odonto', 'Clínica de Odonto', 'clinica-de-odonto', 'Clínicas odontológicas, ortodontia e implantodontia', 7],
+            ['cat-estetica', 'Estética', 'estetica', 'Clínicas de estética avançada, harmonização e bem-estar', 8],
+            ['cat-salao', 'Salão de Beleza', 'salao-de-beleza', 'Salões de beleza, barbearias e visagismo', 9],
+            ['cat-oficina', 'Oficina Mecânica', 'oficina-mecanica', 'Oficinas mecânicas, funilaria e centros automotivos', 10],
+            ['cat-fastfood', 'Fastfood', 'fastfood', 'Hamburguerias, lanchonetes e redes de alimentação rápida', 11],
+            ['cat-lojas', 'Lojas', 'lojas', 'Comércio varejista, moda, calçados e acessórios', 12],
+            ['cat-academia', 'Academia', 'academia', 'Academias, estúdios fitness, cross e treinamento funcional', 13],
+            ['cat-restaurante', 'Restaurante & Pizzaria', 'restaurante-pizzaria', 'Restaurantes, churrascarias e pizzarias da região', 14],
+            ['cat-farmacia', 'Farmácia & Drogaria', 'farmacia-drogaria', 'Farmácias, drogarias e manipulação', 15],
+        ];
+        $insCat = $pdo->prepare(
+            'INSERT IGNORE INTO award_categories (id, name, slug, description, active, display_order)
+             VALUES (:id, :name, :slug, :desc, 1, :ord)'
+        );
+        foreach ($defaultCats as $dc) {
+            $insCat->execute([
+                ':id' => $dc[0],
+                ':name' => $dc[1],
+                ':slug' => $dc[2],
+                ':desc' => $dc[3],
+                ':ord' => $dc[4],
+            ]);
+        }
+    }
+
+    $awardsSecret = (string) ($config['awards_hmac_secret'] ?? '');
+    if ($awardsSecret === '') {
+        $awardsSecret = hash('sha256', (string) ($config['db_name'] ?? 'fortmidia') . '|fortmidia-awards-secret-v1');
+    }
+
+    $normalizeWa = static function (string $raw): array {
+        $digits = preg_replace('/\D/', '', $raw) ?: '';
+        if (str_starts_with($digits, '55') && strlen($digits) >= 12) {
+            $digits = substr($digits, 2);
+        }
+        $len = strlen($digits);
+        if ($len < 10 || $len > 11) {
+            return ['valid' => false, 'digits' => $digits, 'formatted' => $raw, 'masked' => '', 'error' => 'Informe um WhatsApp válido com DDD + número (10 ou 11 dígitos).'];
+        }
+        $ddd = (int) substr($digits, 0, 2);
+        if ($ddd < 11 || $ddd > 99) {
+            return ['valid' => false, 'digits' => $digits, 'formatted' => $raw, 'masked' => '', 'error' => 'DDD inválido para o WhatsApp informado.'];
+        }
+        if (preg_match('/^(\d)\1+$/', $digits) || preg_match('/^(\d)\1+$/', substr($digits, 2))) {
+            return ['valid' => false, 'digits' => $digits, 'formatted' => $raw, 'masked' => '', 'error' => 'Número de WhatsApp inválido.'];
+        }
+        if ($len === 11 && $digits[2] !== '9') {
+            return ['valid' => false, 'digits' => $digits, 'formatted' => $raw, 'masked' => '', 'error' => 'Para celular com 11 dígitos, o número após o DDD deve começar com 9.'];
+        }
+        $formatted = $len === 11
+            ? '(' . substr($digits, 0, 2) . ') ' . substr($digits, 2, 5) . '-' . substr($digits, 7)
+            : '(' . substr($digits, 0, 2) . ') ' . substr($digits, 2, 4) . '-' . substr($digits, 6);
+        $masked = '(' . substr($digits, 0, 2) . ') *****-' . substr($digits, -4);
+        return ['valid' => true, 'digits' => $digits, 'formatted' => $formatted, 'masked' => $masked];
+    };
+
+    $sanitizeAwardImage = static function (?string $url): ?string {
+        $u = trim((string) $url);
+        if ($u === '') return null;
+        if (str_starts_with($u, '/') && !str_starts_with($u, '//')) return substr($u, 0, 500);
+        if (preg_match('#^data:image/(jpeg|jpg|png|webp|gif|svg\+xml);base64,#i', $u)) {
+            return strlen($u) <= 240000 ? $u : null;
+        }
+        if (preg_match('#^https?://#i', $u)) return substr($u, 0, 1000);
+        return null;
+    };
+
+    $formatAwardConfig = static function (array $r): array {
+        return [
+            'editionYear' => (int) ($r['edition_year'] ?? 2026),
+            'title' => (string) ($r['title'] ?? 'Troféu Melhores do Ano CIMBAJU'),
+            'subtitle' => (string) ($r['subtitle'] ?? ''),
+            'votingOpen' => (bool) ($r['voting_open'] ?? true),
+            'registrationOpen' => (bool) ($r['registration_open'] ?? true),
+            'autoApproveRegistrations' => (bool) ($r['auto_approve_registrations'] ?? false),
+            'requireEmailVerification' => (bool) ($r['require_email_verification'] ?? false),
+            'registrationDeadline' => (string) ($r['registration_deadline'] ?? '2026-12-28'),
+            'votingDeadline' => (string) ($r['voting_deadline'] ?? '2027-01-20'),
+            'ceremonyDate' => (string) ($r['ceremony_date'] ?? '2027-02-06'),
+            'ceremonyLocation' => (string) ($r['ceremony_location'] ?? ''),
+            'rulesSummary' => (string) ($r['rules_summary'] ?? ''),
+            'updatedAt' => (string) ($r['updated_at_label'] ?? date('d/m/Y · H:i')),
+        ];
+    };
+
+    $formatAwardCategory = static function (array $r): array {
+        return [
+            'id' => (string) $r['id'],
+            'name' => (string) $r['name'],
+            'slug' => (string) $r['slug'],
+            'description' => $r['description'] !== null ? (string) $r['description'] : '',
+            'active' => (bool) $r['active'],
+            'displayOrder' => (int) $r['display_order'],
+        ];
+    };
+
+    $formatAwardNominee = static function (array $r, bool $includePrivate): array {
+        $out = [
+            'id' => (string) $r['id'],
+            'categoryId' => (string) $r['category_id'],
+            'companyName' => (string) $r['company_name'],
+            'city' => (string) $r['city'],
+            'neighborhood' => $r['neighborhood'] !== null ? (string) $r['neighborhood'] : '',
+            'responsibleName' => $includePrivate ? (string) $r['responsible_name'] : '',
+            'whatsapp' => $includePrivate ? (string) $r['whatsapp'] : '',
+            'instagram' => $r['instagram'] !== null ? (string) $r['instagram'] : '',
+            'description' => (string) $r['description'],
+            'logoUrl' => $r['logo_url'] !== null ? (string) $r['logo_url'] : '',
+            'status' => (string) $r['status'],
+            'votesCount' => (int) ($r['votes_count'] ?? 0),
+            'createdAt' => (string) $r['created_at_label'],
+            'approvedAt' => $r['approved_at_label'] !== null ? (string) $r['approved_at_label'] : null,
+        ];
+        if ($includePrivate) {
+            $out['email'] = $r['email'] !== null ? (string) $r['email'] : '';
+            $out['cnpj'] = $r['cnpj'] !== null ? (string) $r['cnpj'] : '';
+        }
+        return $out;
+    };
+
+    $formatAwardVote = static function (array $r, bool $isSuperAdmin): array {
+        $out = [
+            'id' => (string) $r['id'],
+            'categoryId' => (string) $r['category_id'],
+            'nomineeId' => (string) $r['nominee_id'],
+            'voterName' => (string) $r['voter_name'],
+            'whatsappMasked' => (string) $r['whatsapp_masked'],
+            'emailMasked' => $r['email_masked'] !== null ? (string) $r['email_masked'] : '',
+            'city' => $r['city'] !== null ? (string) $r['city'] : '',
+            'deviceFingerprint' => substr((string) $r['device_fingerprint'], 0, 20),
+            'verificationMethod' => (string) $r['verification_method'],
+            'createdAt' => (string) $r['created_at_label'],
+        ];
+        if ($isSuperAdmin) {
+            $out['whatsappNormalized'] = (string) $r['whatsapp_normalized'];
+        }
+        return $out;
+    };
+
+    // GET /api/awards (público ou ?scope=admin)
+    if ($method === 'GET' && ($subResource === null || $subResource === '')) {
+        $isAdminScope = ($_GET['scope'] ?? '') === 'admin';
+        $authUser = $isAdminScope ? requireAuth($pdo) : null;
+        $isSuperAdmin = $authUser !== null && (int) ($authUser['hierarchyLevel'] ?? 99) === 1;
+
+        $cfgRow = $pdo->query("SELECT * FROM award_config WHERE id = 'default' LIMIT 1")->fetch();
+        $catRows = $isAdminScope
+            ? $pdo->query('SELECT * FROM award_categories ORDER BY display_order ASC, name ASC')->fetchAll()
+            : $pdo->query('SELECT * FROM award_categories WHERE active = 1 ORDER BY display_order ASC, name ASC')->fetchAll();
+
+        if ($isAdminScope) {
+            $nomRows = $pdo->query('SELECT * FROM award_nominees ORDER BY votes_count DESC, created_ts DESC LIMIT 600')->fetchAll();
+            $voteRows = $pdo->query('SELECT * FROM award_votes ORDER BY created_ts DESC LIMIT 500')->fetchAll();
+            jsonResponse(200, [
+                'config' => $cfgRow ? $formatAwardConfig($cfgRow) : null,
+                'categories' => array_map($formatAwardCategory, $catRows),
+                'nominees' => array_map(fn($r) => $formatAwardNominee($r, true), $nomRows),
+                'votes' => array_map(fn($r) => $formatAwardVote($r, $isSuperAdmin), $voteRows),
+                'serverTime' => date('H:i:s'),
+            ]);
+        } else {
+            $nomStmt = $pdo->prepare("SELECT * FROM award_nominees WHERE status = 'Aprovada' ORDER BY votes_count DESC, company_name ASC LIMIT 500");
+            $nomStmt->execute();
+            $nomRows = $nomStmt->fetchAll();
+            jsonResponse(200, [
+                'config' => $cfgRow ? $formatAwardConfig($cfgRow) : null,
+                'categories' => array_map($formatAwardCategory, $catRows),
+                'nominees' => array_map(fn($r) => $formatAwardNominee($r, false), $nomRows),
+                'serverTime' => date('H:i:s'),
+            ]);
+        }
+    }
+
+    // PUT /api/awards/config (Admin / Super Admin)
+    if (($method === 'PUT' || $method === 'PATCH') && $subResource === 'config') {
+        requireAdmin($pdo);
+        $b = readJsonBody();
+        $upd = $pdo->prepare(
+            'UPDATE award_config SET
+                edition_year = COALESCE(:yr, edition_year),
+                title = COALESCE(:title, title),
+                subtitle = COALESCE(:sub, subtitle),
+                voting_open = COALESCE(:vo, voting_open),
+                registration_open = COALESCE(:ro, registration_open),
+                auto_approve_registrations = COALESCE(:aa, auto_approve_registrations),
+                require_email_verification = COALESCE(:rev, require_email_verification),
+                registration_deadline = COALESCE(:rdead, registration_deadline),
+                voting_deadline = COALESCE(:vdead, voting_deadline),
+                ceremony_date = COALESCE(:cdate, ceremony_date),
+                ceremony_location = COALESCE(:cloc, ceremony_location),
+                rules_summary = COALESCE(:rules, rules_summary),
+                updated_at_label = :upd
+             WHERE id = :id'
+        );
+        $upd->execute([
+            ':yr' => isset($b['editionYear']) ? (int) $b['editionYear'] : null,
+            ':title' => isset($b['title']) ? substr(trim((string) $b['title']), 0, 180) : null,
+            ':sub' => isset($b['subtitle']) ? substr(trim((string) $b['subtitle']), 0, 1000) : null,
+            ':vo' => array_key_exists('votingOpen', $b) ? (!empty($b['votingOpen']) ? 1 : 0) : null,
+            ':ro' => array_key_exists('registrationOpen', $b) ? (!empty($b['registrationOpen']) ? 1 : 0) : null,
+            ':aa' => array_key_exists('autoApproveRegistrations', $b) ? (!empty($b['autoApproveRegistrations']) ? 1 : 0) : null,
+            ':rev' => array_key_exists('requireEmailVerification', $b) ? (!empty($b['requireEmailVerification']) ? 1 : 0) : null,
+            ':rdead' => isset($b['registrationDeadline']) ? substr(trim((string) $b['registrationDeadline']), 0, 20) : null,
+            ':vdead' => isset($b['votingDeadline']) ? substr(trim((string) $b['votingDeadline']), 0, 20) : null,
+            ':cdate' => isset($b['ceremonyDate']) ? substr(trim((string) $b['ceremonyDate']), 0, 20) : null,
+            ':cloc' => isset($b['ceremonyLocation']) ? substr(trim((string) $b['ceremonyLocation']), 0, 220) : null,
+            ':rules' => isset($b['rulesSummary']) ? substr(trim((string) $b['rulesSummary']), 0, 2000) : null,
+            ':upd' => date('d/m/Y · H:i'),
+            ':id' => 'default',
+        ]);
+        $cfgRow = $pdo->query("SELECT * FROM award_config WHERE id = 'default' LIMIT 1")->fetch();
+        jsonResponse(200, ['ok' => true, 'config' => $cfgRow ? $formatAwardConfig($cfgRow) : null]);
+    }
+
+    // Categorias CRUD (/api/awards/categories)
+    if ($subResource === 'categories') {
+        if ($method === 'POST') {
+            requireAdmin($pdo);
+            $b = readJsonBody();
+            $name = trim(substr((string) ($b['name'] ?? ''), 0, 120));
+            if ($name === '') {
+                jsonResponse(400, ['error' => 'Informe o nome da categoria.']);
+            }
+            $id = trim(substr((string) ($b['id'] ?? ('cat-' . bin2hex(random_bytes(4)))), 0, 64));
+            $slug = trim(preg_replace('/[^a-z0-9-]+/', '-', normalizeSimpleLogin($name)) ?? 'categoria', '-');
+            $ord = (int) ($b['displayOrder'] ?? ((int) $pdo->query('SELECT COALESCE(MAX(display_order), 0) FROM award_categories')->fetchColumn() + 1));
+            $ins = $pdo->prepare(
+                'INSERT INTO award_categories (id, name, slug, description, active, display_order)
+                 VALUES (:id, :name, :slug, :desc, :act, :ord)'
+            );
+            $ins->execute([
+                ':id' => $id,
+                ':name' => $name,
+                ':slug' => $slug ?: 'categoria',
+                ':desc' => substr(trim((string) ($b['description'] ?? '')), 0, 255),
+                ':act' => array_key_exists('active', $b) ? (!empty($b['active']) ? 1 : 0) : 1,
+                ':ord' => $ord,
+            ]);
+            $stmt = $pdo->prepare('SELECT * FROM award_categories WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch();
+            jsonResponse(201, ['ok' => true, 'item' => $row ? $formatAwardCategory($row) : null]);
+        }
+
+        if (($method === 'PUT' || $method === 'PATCH') && $itemId) {
+            requireAdmin($pdo);
+            $b = readJsonBody();
+            $fields = [];
+            $params = [':id' => $itemId];
+            if (isset($b['name'])) {
+                $fields[] = 'name = :name';
+                $params[':name'] = trim(substr((string) $b['name'], 0, 120));
+            }
+            if (isset($b['description'])) {
+                $fields[] = 'description = :desc';
+                $params[':desc'] = trim(substr((string) $b['description'], 0, 255));
+            }
+            if (array_key_exists('active', $b)) {
+                $fields[] = 'active = :act';
+                $params[':act'] = !empty($b['active']) ? 1 : 0;
+            }
+            if (isset($b['displayOrder'])) {
+                $fields[] = 'display_order = :ord';
+                $params[':ord'] = (int) $b['displayOrder'];
+            }
+            if ($fields !== []) {
+                $upd = $pdo->prepare('UPDATE award_categories SET ' . implode(', ', $fields) . ' WHERE id = :id');
+                $upd->execute($params);
+            }
+            $stmt = $pdo->prepare('SELECT * FROM award_categories WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $itemId]);
+            $row = $stmt->fetch();
+            jsonResponse(200, ['ok' => true, 'item' => $row ? $formatAwardCategory($row) : null]);
+        }
+
+        if ($method === 'DELETE' && $itemId) {
+            requireSuperAdmin($pdo, 'Apenas o Super Admin pode excluir categorias do Troféu Melhores do Ano.');
+            $del = $pdo->prepare('DELETE FROM award_categories WHERE id = :id');
+            $del->execute([':id' => $itemId]);
+            jsonResponse(200, ['ok' => true]);
+        }
+    }
+
+    // Empresas / Nominees (/api/awards/nominees)
+    if ($subResource === 'nominees') {
+        if ($method === 'POST') {
+            $isAdminCreate = ($_GET['scope'] ?? '') === 'admin';
+            if ($isAdminCreate) {
+                requireAuth($pdo);
+            }
+            $b = readJsonBody();
+
+            if (!$isAdminCreate && trim((string) ($b['websiteHp'] ?? '')) !== '') {
+                jsonResponse(400, ['error' => 'Inscrição bloqueada pela proteção anti-spam.']);
+            }
+
+            $cfgRow = $pdo->query("SELECT * FROM award_config WHERE id = 'default' LIMIT 1")->fetch();
+            if (!$isAdminCreate && $cfgRow && !(bool) $cfgRow['registration_open']) {
+                jsonResponse(403, ['error' => 'As inscrições de empresas para esta edição encontram-se encerradas.']);
+            }
+
+            $ipRaw = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+            $ipHash = hash('sha256', $ipRaw . '|fortmidia-awards-reg');
+            if (!$isAdminCreate) {
+                $rl = $pdo->prepare('SELECT COUNT(*) FROM award_nominees WHERE submitter_ip_hash = :ip AND created_ts >= (NOW() - INTERVAL 1 HOUR)');
+                $rl->execute([':ip' => $ipHash]);
+                if ((int) $rl->fetchColumn() >= 5) {
+                    jsonResponse(429, ['error' => 'Limite temporário de cadastros por hora atingido. Aguarde alguns instantes.']);
+                }
+            }
+
+            $categoryId = trim(substr((string) ($b['categoryId'] ?? ''), 0, 64));
+            $companyName = trim(substr((string) ($b['companyName'] ?? ''), 0, 180));
+            $city = trim(substr((string) ($b['city'] ?? 'Franco da Rocha'), 0, 80));
+            $responsibleName = trim(substr((string) ($b['responsibleName'] ?? ''), 0, 140));
+            $waInfo = $normalizeWa((string) ($b['whatsapp'] ?? ''));
+            $description = trim(substr((string) ($b['description'] ?? ''), 0, 1500));
+
+            if ($categoryId === '' || $companyName === '' || $responsibleName === '' || $description === '') {
+                jsonResponse(400, ['error' => 'Preencha categoria, nome da empresa, responsável e descrição.']);
+            }
+            if (!$waInfo['valid']) {
+                jsonResponse(400, ['error' => $waInfo['error']]);
+            }
+
+            // Verifica categoria ativa e duplicidade de empresa na mesma categoria
+            $catCheck = $pdo->prepare('SELECT id FROM award_categories WHERE id = :cid LIMIT 1');
+            $catCheck->execute([':cid' => $categoryId]);
+            if (!$catCheck->fetch()) {
+                jsonResponse(400, ['error' => 'Categoria selecionada não encontrada.']);
+            }
+
+            $dupCheck = $pdo->prepare('SELECT id FROM award_nominees WHERE category_id = :cid AND LOWER(company_name) = LOWER(:cname) LIMIT 1');
+            $dupCheck->execute([':cid' => $categoryId, ':cname' => $companyName]);
+            if ($dupCheck->fetch()) {
+                jsonResponse(409, ['error' => 'Esta empresa já está cadastrada nesta categoria.']);
+            }
+
+            $autoApprove = $cfgRow && (bool) $cfgRow['auto_approve_registrations'];
+            $status = $isAdminCreate
+                ? (in_array((string) ($b['status'] ?? 'Aprovada'), ['Pendente', 'Aprovada', 'Rejeitada'], true) ? (string) $b['status'] : 'Aprovada')
+                : ($autoApprove ? 'Aprovada' : 'Pendente');
+
+            $id = 'nom-' . time() . '-' . bin2hex(random_bytes(3));
+            $nowLabel = date('d/m/Y · H:i');
+
+            $ins = $pdo->prepare(
+                'INSERT INTO award_nominees (
+                    id, category_id, company_name, city, neighborhood, responsible_name,
+                    whatsapp, email, instagram, cnpj, description, logo_url,
+                    status, votes_count, submitter_ip_hash, created_at_label, approved_at_label
+                ) VALUES (
+                    :id, :cid, :cname, :city, :neigh, :resp,
+                    :wa, :email, :ig, :cnpj, :descr, :logo,
+                    :st, 0, :ip, :clabel, :alabel
+                )'
+            );
+            $ins->execute([
+                ':id' => $id,
+                ':cid' => $categoryId,
+                ':cname' => $companyName,
+                ':city' => $city,
+                ':neigh' => substr(trim((string) ($b['neighborhood'] ?? '')), 0, 120),
+                ':resp' => $responsibleName,
+                ':wa' => $waInfo['formatted'],
+                ':email' => substr(trim((string) ($b['email'] ?? '')), 0, 160),
+                ':ig' => substr(trim((string) ($b['instagram'] ?? '')), 0, 120),
+                ':cnpj' => substr(trim((string) ($b['cnpj'] ?? '')), 0, 32),
+                ':descr' => $description,
+                ':logo' => $sanitizeAwardImage(isset($b['logoUrl']) ? (string) $b['logoUrl'] : null),
+                ':st' => $status,
+                ':ip' => $ipHash,
+                ':clabel' => $nowLabel,
+                ':alabel' => $status === 'Aprovada' ? $nowLabel : null,
+            ]);
+
+            $stmt = $pdo->prepare('SELECT * FROM award_nominees WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $id]);
+            $saved = $stmt->fetch();
+            jsonResponse(201, [
+                'ok' => true,
+                'item' => $saved ? $formatAwardNominee($saved, true) : ['id' => $id, 'status' => $status],
+            ]);
+        }
+
+        if (($method === 'PUT' || $method === 'PATCH') && $itemId) {
+            requireAdmin($pdo);
+            $b = readJsonBody();
+            $fields = [];
+            $params = [':id' => $itemId];
+            if (isset($b['categoryId'])) {
+                $fields[] = 'category_id = :cid';
+                $params[':cid'] = substr(trim((string) $b['categoryId']), 0, 64);
+            }
+            if (isset($b['companyName'])) {
+                $fields[] = 'company_name = :cname';
+                $params[':cname'] = substr(trim((string) $b['companyName']), 0, 180);
+            }
+            if (isset($b['city'])) {
+                $fields[] = 'city = :city';
+                $params[':city'] = substr(trim((string) $b['city']), 0, 80);
+            }
+            if (isset($b['neighborhood'])) {
+                $fields[] = 'neighborhood = :neigh';
+                $params[':neigh'] = substr(trim((string) $b['neighborhood']), 0, 120);
+            }
+            if (isset($b['responsibleName'])) {
+                $fields[] = 'responsible_name = :resp';
+                $params[':resp'] = substr(trim((string) $b['responsibleName']), 0, 140);
+            }
+            if (isset($b['whatsapp'])) {
+                $fields[] = 'whatsapp = :wa';
+                $params[':wa'] = substr(trim((string) $b['whatsapp']), 0, 40);
+            }
+            if (isset($b['email'])) {
+                $fields[] = 'email = :email';
+                $params[':email'] = substr(trim((string) $b['email']), 0, 160);
+            }
+            if (isset($b['instagram'])) {
+                $fields[] = 'instagram = :ig';
+                $params[':ig'] = substr(trim((string) $b['instagram']), 0, 120);
+            }
+            if (isset($b['cnpj'])) {
+                $fields[] = 'cnpj = :cnpj';
+                $params[':cnpj'] = substr(trim((string) $b['cnpj']), 0, 32);
+            }
+            if (isset($b['description'])) {
+                $fields[] = 'description = :descr';
+                $params[':descr'] = substr(trim((string) $b['description']), 0, 1500);
+            }
+            if (array_key_exists('logoUrl', $b)) {
+                $fields[] = 'logo_url = :logo';
+                $params[':logo'] = $sanitizeAwardImage($b['logoUrl'] !== null ? (string) $b['logoUrl'] : null);
+            }
+            if (isset($b['status']) && in_array((string) $b['status'], ['Pendente', 'Aprovada', 'Rejeitada'], true)) {
+                $fields[] = 'status = :st';
+                $params[':st'] = (string) $b['status'];
+                if ($b['status'] === 'Aprovada') {
+                    $fields[] = 'approved_at_label = :alabel';
+                    $params[':alabel'] = date('d/m/Y · H:i');
+                }
+            }
+            if ($fields !== []) {
+                $upd = $pdo->prepare('UPDATE award_nominees SET ' . implode(', ', $fields) . ' WHERE id = :id');
+                $upd->execute($params);
+            }
+            $stmt = $pdo->prepare('SELECT * FROM award_nominees WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $itemId]);
+            $saved = $stmt->fetch();
+            jsonResponse(200, ['ok' => true, 'item' => $saved ? $formatAwardNominee($saved, true) : null]);
+        }
+
+        if ($method === 'DELETE' && $itemId) {
+            requireSuperAdmin($pdo, 'Apenas o Super Admin pode excluir empresas do Troféu Melhores do Ano.');
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare('DELETE FROM award_votes WHERE nominee_id = :id')->execute([':id' => $itemId]);
+                $pdo->prepare('DELETE FROM award_nominees WHERE id = :id')->execute([':id' => $itemId]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                jsonResponse(500, ['error' => 'Erro ao excluir empresa inscrita.']);
+            }
+            jsonResponse(200, ['ok' => true]);
+        }
+    }
+
+    // Votação Anti-Duplicidade por WhatsApp + Dispositivo (/api/awards/vote/request-code & /api/awards/vote/confirm)
+    if ($subResource === 'vote' && $method === 'POST') {
+        $action = $itemId ?? '';
+        $b = readJsonBody();
+
+        if ($action === 'request-code') {
+            if (trim((string) ($b['websiteHp'] ?? '')) !== '') {
+                jsonResponse(400, ['error' => 'Solicitação bloqueada pela proteção anti-bot.']);
+            }
+
+            $cfgRow = $pdo->query("SELECT * FROM award_config WHERE id = 'default' LIMIT 1")->fetch();
+            if ($cfgRow && !(bool) $cfgRow['voting_open']) {
+                jsonResponse(403, ['error' => 'A votação desta edição está encerrada no momento.']);
+            }
+
+            $categoryId = trim(substr((string) ($b['categoryId'] ?? ''), 0, 64));
+            $nomineeId = trim(substr((string) ($b['nomineeId'] ?? ''), 0, 64));
+            $voterName = trim(substr((string) ($b['voterName'] ?? ''), 0, 140));
+            $waInfo = $normalizeWa((string) ($b['whatsapp'] ?? ''));
+            $email = trim(substr((string) ($b['email'] ?? ''), 0, 160));
+            $city = trim(substr((string) ($b['city'] ?? ''), 0, 80));
+            $deviceFp = trim(substr((string) ($b['deviceFingerprint'] ?? ''), 0, 140));
+
+            if ($categoryId === '' || $nomineeId === '' || mb_strlen($voterName, 'UTF-8') < 3) {
+                jsonResponse(400, ['error' => 'Informe seu nome completo e selecione a empresa para votar.']);
+            }
+            if (!$waInfo['valid']) {
+                jsonResponse(400, ['error' => $waInfo['error']]);
+            }
+            if (strlen($deviceFp) < 8) {
+                jsonResponse(400, ['error' => 'Não foi possível validar o identificador de segurança do dispositivo.']);
+            }
+
+            $requireEmail = $cfgRow && (bool) $cfgRow['require_email_verification'];
+            if ($requireEmail && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                jsonResponse(400, ['error' => 'Informe um e-mail válido para concluir a validação dupla.']);
+            }
+
+            // Verifica se o candidato existe e está aprovado na categoria
+            $nomStmt = $pdo->prepare("SELECT id, company_name, category_id, status FROM award_nominees WHERE id = :nid AND category_id = :cid LIMIT 1");
+            $nomStmt->execute([':nid' => $nomineeId, ':cid' => $categoryId]);
+            $nomRow = $nomStmt->fetch();
+            if (!$nomRow || $nomRow['status'] !== 'Aprovada') {
+                jsonResponse(404, ['error' => 'Empresa não encontrada ou ainda aguardando aprovação para votação.']);
+            }
+
+            $waHash = hash_hmac('sha256', $waInfo['digits'] . '|' . $categoryId, $awardsSecret);
+            $devHash = hash_hmac('sha256', $deviceFp . '|' . $categoryId, $awardsSecret);
+            $ipRaw = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+            $ipHash = hash('sha256', $ipRaw . '|fortmidia-awards-vote|' . $categoryId);
+
+            // Trava 1: mesmo WhatsApp já votou nessa categoria
+            $dupWa = $pdo->prepare('SELECT id FROM award_votes WHERE category_id = :cid AND whatsapp_hash = :wh LIMIT 1');
+            $dupWa->execute([':cid' => $categoryId, ':wh' => $waHash]);
+            if ($dupWa->fetch()) {
+                jsonResponse(409, ['error' => 'Este número de WhatsApp já registrou voto nesta categoria. Só é permitido 1 voto por categoria.']);
+            }
+
+            // Trava 2: mesmo aparelho/navegador já votou nessa categoria
+            $dupDev = $pdo->prepare('SELECT id FROM award_votes WHERE category_id = :cid AND device_hash = :dh LIMIT 1');
+            $dupDev->execute([':cid' => $categoryId, ':dh' => $devHash]);
+            if ($dupDev->fetch()) {
+                jsonResponse(409, ['error' => 'Este aparelho/navegador já registrou voto nesta categoria.']);
+            }
+
+            // Trava 3: rate limit por IP na mesma categoria
+            $ipStmt = $pdo->prepare('SELECT COUNT(*) FROM award_votes WHERE category_id = :cid AND ip_hash = :iph AND created_ts >= (NOW() - INTERVAL 1 HOUR)');
+            $ipStmt->execute([':cid' => $categoryId, ':iph' => $ipHash]);
+            if ((int) $ipStmt->fetchColumn() >= 6) {
+                jsonResponse(429, ['error' => 'Limite de votos por hora atingido nesta rede. Tente novamente mais tarde.']);
+            }
+
+            // Limpa desafios antigos do mesmo WhatsApp
+            $pdo->prepare('DELETE FROM award_otp_challenges WHERE expires_at < UTC_TIMESTAMP() OR (category_id = :cid AND whatsapp_hash = :wh)')
+                ->execute([':cid' => $categoryId, ':wh' => $waHash]);
+
+            $challengeId = 'otp-' . bin2hex(random_bytes(8));
+            $code = (string) random_int(100000, 999999);
+            $codeHash = hash('sha256', $code . '|' . $challengeId . '|' . $awardsSecret);
+            $expiresAt = gmdate('Y-m-d H:i:s', time() + 600);
+
+            $emailMasked = '';
+            if ($email !== '' && str_contains($email, '@')) {
+                [$localPart, $domainPart] = explode('@', $email, 2);
+                $emailMasked = substr($localPart, 0, 2) . '***@' . $domainPart;
+            }
+
+            $insOtp = $pdo->prepare(
+                'INSERT INTO award_otp_challenges (
+                    id, category_id, nominee_id, voter_name, whatsapp_normalized, whatsapp_masked,
+                    whatsapp_hash, email_masked, city, device_fingerprint, device_hash, ip_hash,
+                    code_hash, attempts, used, expires_at
+                ) VALUES (
+                    :id, :cid, :nid, :vname, :wnorm, :wmask,
+                    :wh, :emask, :city, :dfp, :dh, :iph,
+                    :chash, 0, 0, :exp
+                )'
+            );
+            $insOtp->execute([
+                ':id' => $challengeId,
+                ':cid' => $categoryId,
+                ':nid' => $nomineeId,
+                ':vname' => $voterName,
+                ':wnorm' => $waInfo['digits'],
+                ':wmask' => $waInfo['masked'],
+                ':wh' => $waHash,
+                ':emask' => $emailMasked,
+                ':city' => $city,
+                ':dfp' => $deviceFp,
+                ':dh' => $devHash,
+                ':iph' => $ipHash,
+                ':chash' => $codeHash,
+                ':exp' => $expiresAt,
+            ]);
+
+            $webhookUrl = trim((string) ($config['whatsapp_otp_webhook_url'] ?? ''));
+            $deliveryMode = 'whatsapp_interactive';
+            if ($webhookUrl !== '' && preg_match('#^https?://#i', $webhookUrl)) {
+                $ch = curl_init($webhookUrl);
+                curl_setopt_array($ch, [
+                    CURLOPT_POST => true,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_CONNECTTIMEOUT => 5,
+                    CURLOPT_TIMEOUT => 8,
+                    CURLOPT_HTTPHEADER => array_filter([
+                        'Content-Type: application/json',
+                        !empty($config['whatsapp_otp_token']) ? 'Authorization: Bearer ' . $config['whatsapp_otp_token'] : null,
+                    ]),
+                    CURLOPT_POSTFIELDS => json_encode([
+                        'phone' => '55' . $waInfo['digits'],
+                        'code' => $code,
+                        'voterName' => $voterName,
+                        'nomineeName' => $nomRow['company_name'],
+                        'message' => "Troféu Melhores do Ano FortMídia/FortNews: seu código de validação de voto é {$code}. Válido por 10 minutos.",
+                    ], JSON_UNESCAPED_UNICODE),
+                ]);
+                $wResp = curl_exec($ch);
+                $wStatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                if ($wResp !== false && $wStatus >= 200 && $wStatus < 300) {
+                    $deliveryMode = 'whatsapp_webhook';
+                }
+            }
+
+            $respPayload = [
+                'ok' => true,
+                'challengeId' => $challengeId,
+                'whatsappMasked' => $waInfo['masked'],
+                'expiresInSeconds' => 600,
+                'deliveryMode' => $deliveryMode,
+            ];
+            if ($deliveryMode !== 'whatsapp_webhook') {
+                // Em modo interativo (sem gateway pago acoplado), retorna o código único vinculado ao desafio + link wa.me
+                $respPayload['verificationCode'] = $code;
+            }
+            jsonResponse(200, $respPayload);
+        }
+
+        if ($action === 'confirm') {
+            $challengeId = trim(substr((string) ($b['challengeId'] ?? ''), 0, 64));
+            $codeInput = preg_replace('/\D/', '', (string) ($b['code'] ?? '')) ?: '';
+
+            if ($challengeId === '' || strlen($codeInput) !== 6) {
+                jsonResponse(400, ['error' => 'Informe o código numérico de 6 dígitos recebido para validar o voto.']);
+            }
+
+            $otpStmt = $pdo->prepare('SELECT * FROM award_otp_challenges WHERE id = :id LIMIT 1');
+            $otpStmt->execute([':id' => $challengeId]);
+            $challenge = $otpStmt->fetch();
+            if (!$challenge) {
+                jsonResponse(404, ['error' => 'Desafio de verificação não encontrado. Solicite um novo código.']);
+            }
+            if ((int) $challenge['used'] === 1) {
+                jsonResponse(409, ['error' => 'Este código já foi utilizado para registrar voto.']);
+            }
+            if (strtotime((string) $challenge['expires_at'] . ' UTC') < time()) {
+                jsonResponse(410, ['error' => 'O código expirou após 10 minutos. Solicite um novo código.']);
+            }
+            if ((int) $challenge['attempts'] >= 5) {
+                jsonResponse(429, ['error' => 'Número máximo de tentativas excedido. Solicite um novo código.']);
+            }
+
+            $expectedHash = hash('sha256', $codeInput . '|' . $challengeId . '|' . $awardsSecret);
+            if (!hash_equals((string) $challenge['code_hash'], $expectedHash)) {
+                $pdo->prepare('UPDATE award_otp_challenges SET attempts = attempts + 1 WHERE id = :id')
+                    ->execute([':id' => $challengeId]);
+                jsonResponse(400, ['error' => 'Código de verificação incorreto. Confira os 6 dígitos e tente novamente.']);
+            }
+
+            $voteId = 'vot-' . time() . '-' . bin2hex(random_bytes(3));
+            $nowLabel = date('d/m/Y · H:i');
+            $methodLabel = !empty($challenge['email_masked']) ? 'WhatsApp + E-mail' : 'WhatsApp + Código';
+
+            $pdo->beginTransaction();
+            try {
+                $insVote = $pdo->prepare(
+                    'INSERT INTO award_votes (
+                        id, category_id, nominee_id, voter_name, whatsapp_normalized, whatsapp_masked,
+                        whatsapp_hash, email_masked, city, device_fingerprint, device_hash, ip_hash,
+                        verification_method, created_at_label
+                    ) VALUES (
+                        :id, :cid, :nid, :vname, :wnorm, :wmask,
+                        :wh, :emask, :city, :dfp, :dh, :iph,
+                        :vm, :clabel
+                    )'
+                );
+                $insVote->execute([
+                    ':id' => $voteId,
+                    ':cid' => $challenge['category_id'],
+                    ':nid' => $challenge['nominee_id'],
+                    ':vname' => $challenge['voter_name'],
+                    ':wnorm' => $challenge['whatsapp_normalized'],
+                    ':wmask' => $challenge['whatsapp_masked'],
+                    ':wh' => $challenge['whatsapp_hash'],
+                    ':emask' => $challenge['email_masked'],
+                    ':city' => $challenge['city'],
+                    ':dfp' => $challenge['device_fingerprint'],
+                    ':dh' => $challenge['device_hash'],
+                    ':iph' => $challenge['ip_hash'],
+                    ':vm' => $methodLabel,
+                    ':clabel' => $nowLabel,
+                ]);
+
+                $pdo->prepare('UPDATE award_nominees SET votes_count = votes_count + 1 WHERE id = :nid')
+                    ->execute([':nid' => $challenge['nominee_id']]);
+
+                $pdo->prepare('UPDATE award_otp_challenges SET used = 1 WHERE id = :id')
+                    ->execute([':id' => $challengeId]);
+
+                $pdo->commit();
+            } catch (PDOException $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                $sqlState = $e->getCode();
+                if ($sqlState === '23000') {
+                    jsonResponse(409, ['error' => 'Duplicidade bloqueada: este WhatsApp ou aparelho já votou nesta categoria.']);
+                }
+                jsonResponse(500, ['error' => 'Erro ao registrar voto auditado no MySQL.']);
+            }
+
+            $nomRows = $pdo->prepare("SELECT * FROM award_nominees WHERE status = 'Aprovada' ORDER BY votes_count DESC, company_name ASC");
+            $nomRows->execute();
+            jsonResponse(201, [
+                'ok' => true,
+                'voteId' => $voteId,
+                'createdAt' => $nowLabel,
+                'nominees' => array_map(fn($r) => $formatAwardNominee($r, false), $nomRows->fetchAll()),
+            ]);
+        }
+    }
+
+    // Revogação de voto fraudulento exclusiva do Super Admin (DELETE /api/awards/votes/{id})
+    if ($subResource === 'votes' && $method === 'DELETE' && $itemId) {
+        requireSuperAdmin($pdo, 'Apenas o Super Admin pode invalidar ou excluir um voto auditado.');
+        $stmt = $pdo->prepare('SELECT id, nominee_id FROM award_votes WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $itemId]);
+        $voteRow = $stmt->fetch();
+        if (!$voteRow) {
+            jsonResponse(404, ['error' => 'Registro de voto não encontrado.']);
+        }
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM award_votes WHERE id = :id')->execute([':id' => $itemId]);
+            $pdo->prepare('UPDATE award_nominees SET votes_count = GREATEST(0, votes_count - 1) WHERE id = :nid')
+                ->execute([':nid' => $voteRow['nominee_id']]);
+            $pdo->commit();
+        } catch (Throwable) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            jsonResponse(500, ['error' => 'Erro ao remover registro de voto.']);
+        }
+        jsonResponse(200, ['ok' => true]);
+    }
+}
+
+// ----------------------------------------------------------------------------
 // 12. CRM — Leads, Contratos & Pipeline de Clientes (/api/clientes/*)
 // ----------------------------------------------------------------------------
 if ($resource === 'clientes') {

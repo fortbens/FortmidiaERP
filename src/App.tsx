@@ -10,6 +10,7 @@ import { ProductsSection } from './components/public/ProductsSection';
 import { GallerySection } from './components/public/GallerySection';
 import { PodcastSection } from './components/public/PodcastSection';
 import { CimbajuExpansionSection } from './components/public/CimbajuExpansionSection';
+import { AwardsTrophyPortal } from './components/public/AwardsTrophyPortal';
 import { FalaCidadaoSection } from './components/public/FalaCidadaoSection';
 import { FalaCidadaoModal } from './components/public/FalaCidadaoModal';
 import { FortNewsPortal } from './components/public/FortNewsPortal';
@@ -176,11 +177,46 @@ function detectFalaCidadaoDeepLink(): boolean {
   }
 }
 
+function detectAwardsDeepLink(): {
+  active: boolean;
+  tab: 'votacao' | 'cadastro' | 'regulamento';
+} {
+  if (typeof window === 'undefined') return { active: false, tab: 'votacao' };
+  try {
+    const path = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashQuery = hash.includes('?') ? hash.split('?')[1] : '';
+    const hashParams = new URLSearchParams(hashQuery);
+
+    const canalParam = (searchParams.get('canal') || hashParams.get('canal') || '').toLowerCase();
+    const abaParam = (searchParams.get('aba') || hashParams.get('aba') || '').toLowerCase();
+    const resolvedTab: 'votacao' | 'cadastro' | 'regulamento' =
+      abaParam === 'cadastro'
+        ? 'cadastro'
+        : abaParam === 'regulamento'
+          ? 'regulamento'
+          : 'votacao';
+
+    const matched =
+      canalParam === 'melhores-do-ano' ||
+      canalParam === 'melhoresdoano' ||
+      searchParams.has('melhores-do-ano') ||
+      hashParams.has('melhores-do-ano') ||
+      /(?:^|\/|#\/)melhores[-_]?do[-_]?ano(?:\/|\?|$)/i.test(`${path} ${hash}`);
+
+    return { active: matched, tab: resolvedTab };
+  } catch {
+    return { active: false, tab: 'votacao' };
+  }
+}
+
 export default function App() {
   const [domainContext] = useState<DomainContext>(detectDomainContext);
   const [view, setView] = useState<AppRouteView>(detectInitialRoute);
   const [proposalOpen, setProposalOpen] = useState(false);
   const [falaCidadaoOpen, setFalaCidadaoOpen] = useState<boolean>(detectFalaCidadaoDeepLink);
+  const [awardsDeepLink, setAwardsDeepLink] = useState(detectAwardsDeepLink);
   const [selectedQuota, setSelectedQuota] = useState('Cota Master FortNews Podcast');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [publicTheme, setPublicTheme] = useState<PublicTheme>(readStoredPublicTheme);
@@ -227,6 +263,10 @@ export default function App() {
       setView(detectInitialRoute());
       if (detectFalaCidadaoDeepLink()) {
         setFalaCidadaoOpen(true);
+      }
+      const nextAwards = detectAwardsDeepLink();
+      if (nextAwards.active) {
+        setAwardsDeepLink(nextAwards);
       }
     };
     const onQuotaExceeded = () => {
@@ -303,6 +343,27 @@ export default function App() {
     }
   };
 
+  const closeAwardsDeepLink = () => {
+    setAwardsDeepLink({ active: false, tab: 'votacao' });
+    if (typeof window !== 'undefined' && detectAwardsDeepLink().active) {
+      const targetClean = domainContext === 'fortnews' ? '/' : view === 'fortnews' ? '/fortnews' : '/';
+      const targetHash = view === 'fortnews' ? '#/fortnews' : '#/';
+      updateRouteUrl(targetClean, targetHash);
+    }
+  };
+
+  const scrollToAwardsSection = () => {
+    window.setTimeout(() => {
+      document.getElementById('melhores-do-ano')?.scrollIntoView({ behavior: 'smooth' });
+    }, 60);
+  };
+
+  useEffect(() => {
+    if (view === 'public' && awardsDeepLink.active) {
+      scrollToAwardsSection();
+    }
+  }, [view, awardsDeepLink.active]);
+
   const handleOpenProposal = (quotaName?: string) => {
     if (quotaName) {
       setSelectedQuota(quotaName);
@@ -347,6 +408,9 @@ export default function App() {
           onOpenFalaCidadao={navigateToFalaCidadao}
           initialFalaCidadaoOpen={falaCidadaoOpen}
           onCloseFalaCidadao={closeFalaCidadaoModal}
+          initialAwardsOpen={awardsDeepLink.active}
+          initialAwardsTab={awardsDeepLink.tab}
+          onCloseAwards={closeAwardsDeepLink}
           onOpenAdmin={navigateToAdmin}
         />
       ) : view === 'cliente' ? (
@@ -370,6 +434,7 @@ export default function App() {
             onOpenProposal={handleOpenProposal}
             onOpenFortNews={navigateToFortNews}
             onOpenFalaCidadao={() => setFalaCidadaoOpen(true)}
+            onOpenAwards={scrollToAwardsSection}
             theme={publicTheme}
             onToggleTheme={togglePublicTheme}
           />
@@ -384,6 +449,16 @@ export default function App() {
             <GallerySection onOpenProposal={handleOpenProposal} />
             <PodcastSection />
             <CimbajuExpansionSection onOpenProposal={handleOpenProposal} />
+            <section
+              id="melhores-do-ano"
+              aria-label="Troféu Melhores do Ano"
+              className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8"
+            >
+              <AwardsTrophyPortal
+                variant={publicTheme}
+                initialTab={awardsDeepLink.tab}
+              />
+            </section>
             <FalaCidadaoSection onOpenModal={() => setFalaCidadaoOpen(true)} />
           </main>
           <Footer
@@ -392,6 +467,7 @@ export default function App() {
             onOpenClientPortal={navigateToClientPortal}
             onOpenPresentation={navigateToPresentation}
             onOpenFalaCidadao={() => setFalaCidadaoOpen(true)}
+            onOpenAwards={scrollToAwardsSection}
           />
           <WhatsAppBubble />
           <CmsPopupModal onOpenProposal={handleOpenProposal} />

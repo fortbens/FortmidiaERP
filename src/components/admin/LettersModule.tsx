@@ -25,6 +25,7 @@ import {
 } from '../FortMidiaLogo';
 
 const LETTER_TYPE_LABELS: Record<OfficialLetterType, string> = {
+  convite_melhores_ano: 'Convite Melhores do Ano',
   convite_empresarial: 'Convite Empresarial',
   convite_podcast: 'Carta Convite Podcast',
   apresentacao_fortmidia: 'Apresentação FortMídia',
@@ -33,6 +34,7 @@ const LETTER_TYPE_LABELS: Record<OfficialLetterType, string> = {
 };
 
 const LETTER_TYPE_PREFIX: Record<OfficialLetterType, string> = {
+  convite_melhores_ano: 'TROF-MA',
   convite_empresarial: 'CONV-EMP',
   convite_podcast: 'CTR-POD',
   apresentacao_fortmidia: 'APRES-FM',
@@ -245,6 +247,34 @@ export const LettersModule: React.FC = () => {
         headerLogoUrl: OFFICIAL_FORTMIDIA_LOGO_URL,
         accentColor: '#fa6607',
       },
+      convite_melhores_ano: {
+        code,
+        type: 'convite_melhores_ano',
+        title: `Carta Convite Troféu Melhores do Ano — ${code}`,
+        dateCityLine: `Franco da Rocha, SP · ${todayFormatted}`,
+        recipientName: 'À Diretoria Executiva / Proprietário(a)',
+        recipientRole: 'Empresa Indicada — CIMBAJU',
+        recipientCompany: 'Empresa Convidada',
+        recipientContact: '(11) 99000-0000',
+        subjectRef: 'REF: CONVITE OFICIAL — TROFÉU MELHORES DO ANO FORTMÍDIA & FORTNEWS',
+        greeting: 'Prezado(a) Empresário(a),',
+        bodyText:
+          'O Grupo FortMídia e o Portal Jornal FortNews têm a satisfação de convidar sua empresa para participar oficialmente da edição do Troféu Melhores do Ano CIMBAJU, premiação que reconhece os empreendimentos e profissionais mais admirados de Franco da Rocha, Caieiras, Francisco Morato, Cajamar e Mairiporã.\n\nAs empresas participantes são exibidas nos portais FortMídia e FortNews, com votação popular auditada por WhatsApp (trava anti-duplicidade por número e dispositivo) e gráfico de apuração em tempo real.\n\nPara confirmar a inscrição gratuita na sua categoria, acesse o link oficial de cadastro pelo portal e envie sua logomarca e apresentação comercial.',
+        highlights: [
+          'Cadastro gratuito diretamente pelo portal na categoria da sua empresa',
+          'Votação segura validada por WhatsApp + trava anti-duplicidade',
+          'Acompanhamento de votos e ranking em gráfico ao vivo nos dois portais',
+          'Solenidade oficial de entrega do Troféu Melhores do Ano CIMBAJU',
+        ],
+        closingLine:
+          'Dúvidas ou suporte comercial: WhatsApp (11) 95779-2424 · comercial@fortmidia.com.br.',
+        senderName: 'Emerson Carneiro dos Santos',
+        senderRole: 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / Jornal FortNews',
+        senderEmail: OFFICIAL_EMAIL,
+        senderPhone: '(11) 95779-2424',
+        headerLogoUrl: OFFICIAL_FORTMIDIA_LOGO_URL,
+        accentColor: '#D4AF37',
+      },
     };
 
     const created = addOfficialLetter(presetsByType[type]);
@@ -379,6 +409,7 @@ export const LettersModule: React.FC = () => {
           </button>
           {(
             [
+              ['convite_melhores_ano', 'Convite Melhores do Ano'],
               ['convite_empresarial', 'Convite Empresarial'],
               ['convite_podcast', 'Convite Podcast'],
               ['apresentacao_fortmidia', 'Apresentação FortMídia'],
@@ -419,7 +450,7 @@ export const LettersModule: React.FC = () => {
                 Modelos &amp; Documentos Salvos ({filteredLetters.length})
               </span>
               <div className="flex flex-wrap items-center gap-1">
-                {(['Todos', 'convite_empresarial', 'convite_podcast', 'apresentacao_fortmidia', 'convite_patrocinio', 'assessoria_mandato'] as const).map(
+                {(['Todos', 'convite_melhores_ano', 'convite_empresarial', 'convite_podcast', 'apresentacao_fortmidia', 'convite_patrocinio', 'assessoria_mandato'] as const).map(
                   (t) => (
                     <button
                       key={t}

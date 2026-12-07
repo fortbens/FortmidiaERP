@@ -17,6 +17,7 @@ import {
   Search,
   Share2,
   Store,
+  Trophy,
   Tv,
   Youtube,
 } from 'lucide-react';
@@ -36,12 +37,16 @@ import { FortNewsLogo, isOfficialFortNewsLogo } from '../FortMidiaLogo';
 import { SiteAdSlot } from './SiteAdSlot';
 import { FalaCidadaoModal } from './FalaCidadaoModal';
 import { FortNewsClassifiedsSection } from './FortNewsClassifiedsSection';
+import { AwardsTrophyPortal } from './AwardsTrophyPortal';
 
 interface FortNewsPortalProps {
   onBackToHolding: () => void;
   onOpenFalaCidadao: () => void;
   initialFalaCidadaoOpen?: boolean;
   onCloseFalaCidadao?: () => void;
+  initialAwardsOpen?: boolean;
+  initialAwardsTab?: 'votacao' | 'cadastro' | 'regulamento';
+  onCloseAwards?: () => void;
   onOpenAdmin: () => void;
 }
 
@@ -49,6 +54,9 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
   onBackToHolding,
   initialFalaCidadaoOpen = false,
   onCloseFalaCidadao,
+  initialAwardsOpen = false,
+  initialAwardsTab = 'votacao',
+  onCloseAwards,
   onOpenAdmin,
 }) => {
   const {
@@ -80,9 +88,33 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
   const [classifiedsOpen, setClassifiedsOpen] = useState(false);
   const [classifiedsInitialCat, setClassifiedsInitialCat] = useState<'Todos' | ClassifiedCategory>('Todos');
 
+  // Hub integrado Troféu Melhores do Ano (Votação Auditada & Cadastro de Empresas)
+  const [awardsOpen, setAwardsOpen] = useState(initialAwardsOpen);
+  const [awardsTab, setAwardsTab] = useState<'votacao' | 'cadastro' | 'regulamento'>(
+    initialAwardsTab
+  );
+
+  useEffect(() => {
+    if (initialAwardsOpen) {
+      setAwardsOpen(true);
+      setAwardsTab(initialAwardsTab);
+      setClassifiedsOpen(false);
+      setActiveArticleId(null);
+    }
+  }, [initialAwardsOpen, initialAwardsTab]);
+
   const openClassifiedsHub = (category: 'Todos' | ClassifiedCategory = 'Todos') => {
     setClassifiedsInitialCat(category);
     setClassifiedsOpen(true);
+    setAwardsOpen(false);
+    setActiveArticleId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openAwardsHub = (tab: 'votacao' | 'cadastro' | 'regulamento' = 'votacao') => {
+    setAwardsTab(tab);
+    setAwardsOpen(true);
+    setClassifiedsOpen(false);
     setActiveArticleId(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -314,6 +346,14 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             </div>
             <button
               type="button"
+              onClick={() => openAwardsHub('votacao')}
+              className="inline-flex items-center gap-1 font-semibold text-[#B45309] hover:text-[#fa6607] cursor-pointer whitespace-nowrap"
+            >
+              <Trophy className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+              Melhores do Ano
+            </button>
+            <button
+              type="button"
               onClick={() => openClassifiedsHub('Imóveis')}
               className="inline-flex items-center gap-1 font-semibold text-zinc-900 hover:text-[#fa6607] cursor-pointer whitespace-nowrap"
             >
@@ -349,6 +389,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
               onClick={() => {
                 setActiveArticleId(null);
                 setClassifiedsOpen(false);
+                setAwardsOpen(false);
                 setSelectedSeal('Todas');
               }}
               className="flex items-center gap-3 text-left cursor-pointer min-w-0"
@@ -451,16 +492,29 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
               type="button"
               onClick={() => {
                 setClassifiedsOpen(false);
+                setAwardsOpen(false);
                 setSelectedSeal('Todas');
                 setActiveArticleId(null);
               }}
               className={`rounded-md px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                !classifiedsOpen && selectedSeal === 'Todas'
+                !classifiedsOpen && !awardsOpen && selectedSeal === 'Todas'
                   ? 'bg-white text-zinc-950'
                   : 'text-white/90 hover:bg-white/10'
               }`}
             >
               Capa / Todas ({publishedNews.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => openAwardsHub('votacao')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                awardsOpen
+                  ? 'bg-white text-[#B45309]'
+                  : 'bg-[#D4AF37] text-zinc-950 hover:bg-[#E5C158]'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+              Melhores do Ano
             </button>
             <button
               type="button"
@@ -483,11 +537,12 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                 type="button"
                 onClick={() => {
                   setClassifiedsOpen(false);
+                  setAwardsOpen(false);
                   setSelectedSeal(seal);
                   setActiveArticleId(null);
                 }}
                 className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                  !classifiedsOpen && selectedSeal === seal
+                  !classifiedsOpen && !awardsOpen && selectedSeal === seal
                     ? 'bg-white text-zinc-950 font-semibold'
                     : 'text-white/90 hover:bg-white/10'
                 }`}
@@ -799,9 +854,55 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
             initialCategory={classifiedsInitialCat}
             onBackToNews={() => setClassifiedsOpen(false)}
           />
+        ) : awardsOpen ? (
+          /* ==================== PORTAL TROFÉU MELHORES DO ANO ==================== */
+          <AwardsTrophyPortal
+            variant="light"
+            initialTab={awardsTab}
+            onClose={() => {
+              setAwardsOpen(false);
+              onCloseAwards?.();
+            }}
+          />
         ) : (
           /* ==================== CAPA EDITORIAL FORTNEWS ==================== */
           <>
+            {/* Faixa Oficial Troféu Melhores do Ano na Capa do FortNews */}
+            <section className="rounded-xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#FFFBEB] via-white to-[#FFF7ED] p-4 sm:p-5 shadow-xs">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D4AF37]/15 text-[#B45309]">
+                    <Trophy className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
+                      Premiação Oficial CIMBAJU · Gráfico ao Vivo &amp; Auditoria WhatsApp
+                    </div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
+                      Troféu Melhores do Ano FortNews &amp; FortMídia
+                    </h2>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openAwardsHub('votacao')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer whitespace-nowrap"
+                  >
+                    <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Votar &amp; Ver Placar ao Vivo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAwardsHub('cadastro')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-900 hover:border-[#fa6607] cursor-pointer whitespace-nowrap"
+                  >
+                    Cadastrar Minha Empresa
+                  </button>
+                </div>
+              </div>
+            </section>
+
             {selectedSeal === 'Feira do Rolo' && (
               <FortNewsClassifiedsSection
                 key="seal-feira-do-rolo"

@@ -2,6 +2,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   AdvertisingCampaign,
+  AwardCategory,
+  AwardEditionConfig,
   BudgetCatalogItem,
   MediaPlanBudget,
   OfficialLetterDocument,
@@ -728,6 +730,7 @@ export async function downloadOfficialLetterPdf(
     convite_patrocinio: 'CARTA CONVITE DE PATROCÍNIO',
     assessoria_mandato: 'PROPOSTA EXECUTIVA DE ASSESSORIA',
     convite_empresarial: 'CONVITE EMPRESARIAL · ECOSSISTEMA FORTMÍDIA',
+    convite_melhores_ano: 'CARTA CONVITE OFICIAL · TROFÉU MELHORES DO ANO',
   };
   doc.text(typeLabelMap[letter.type], pageW - 16, 15, { align: 'right' });
 
@@ -1134,4 +1137,248 @@ export async function downloadInstitutionalDossierPdf(
   drawFooter(doc, siteSettings);
   doc.save('Grupo_FortMidia_Apresentacao_Institucional_360.pdf');
 }
+
+export async function downloadAwardsInvitationPdf(
+  params: {
+    companyName?: string;
+    responsibleName?: string;
+    categoryName?: string;
+    customNote?: string;
+    editionConfig: AwardEditionConfig;
+    categories: AwardCategory[];
+    registrationUrl: string;
+    votingUrl?: string;
+    senderName?: string;
+    senderRole?: string;
+    senderPhone?: string;
+    senderEmail?: string;
+  },
+  siteSettings: SiteSettings
+): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const { editionConfig, categories } = params;
+
+  // Top orange & gold ceremonial bar
+  doc.setFillColor(250, 102, 7);
+  doc.rect(0, 0, pageW * 0.68, 3.6, 'F');
+  doc.setFillColor(212, 175, 55);
+  doc.rect(pageW * 0.68, 0, pageW * 0.32, 3.6, 'F');
+
+  const [fmLogo, fnLogo] = await Promise.all([
+    loadCleanLogoDataUrl(OFFICIAL_FORTMIDIA_LOGO_URL),
+    loadCleanLogoDataUrl(OFFICIAL_FORTNEWS_LOGO_URL),
+  ]);
+
+  let cursorX = 14;
+  if (fmLogo) {
+    try {
+      const h = 15;
+      const w = Math.min(36, Math.max(22, h * fmLogo.aspect));
+      doc.addImage(fmLogo.dataUrl, 'PNG', cursorX, 9.5, w, h);
+      cursorX += w + 4;
+    } catch {
+      // ignore
+    }
+  }
+  if (fnLogo) {
+    try {
+      const h = 12.5;
+      const w = Math.min(34, Math.max(20, h * fnLogo.aspect));
+      doc.addImage(fnLogo.dataUrl, 'PNG', cursorX, 11, w, h);
+      cursorX += w + 4;
+    } catch {
+      // ignore
+    }
+  }
+
+  // Right document classification
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(250, 102, 7);
+  doc.text('CARTA CONVITE OFICIAL', pageW - 14, 13.5, { align: 'right' });
+
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text(`TROFÉU MELHORES DO ANO ${editionConfig.editionYear}`, pageW - 14, 18.8, {
+    align: 'right',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(95, 95, 105);
+  doc.text(
+    `Franco da Rocha / CIMBAJU · Emissão: ${new Date().toLocaleDateString('pt-BR')}`,
+    pageW - 14,
+    23.5,
+    { align: 'right' }
+  );
+
+  let y = 29;
+  doc.setDrawColor(220, 220, 228);
+  doc.line(14, y, pageW - 14, y);
+  y += 6.5;
+
+  // Destinatário Box
+  const recipientCompany = params.companyName?.trim() || 'À Diretoria / Empresário(a) Convidado(a)';
+  const recipientPerson = params.responsibleName?.trim() || 'Representante Legal / Marketing';
+  const targetCat = params.categoryName?.trim() || 'Categoria Empresarial Correspondente';
+
+  doc.setFillColor(250, 249, 246);
+  doc.setDrawColor(212, 175, 55);
+  doc.roundedRect(14, y, pageW - 28, 22, 1.5, 1.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(150, 110, 20);
+  doc.text('EMPRESA CONVIDADA:', 18, y + 5.5);
+  doc.text('CATEGORIA SUGERIDA:', pageW / 2 + 4, y + 5.5);
+
+  doc.setFontSize(10);
+  doc.setTextColor(20, 20, 24);
+  doc.text(recipientCompany.slice(0, 44), 18, y + 11);
+  doc.text(targetCat.slice(0, 40), pageW / 2 + 4, y + 11);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(75, 75, 85);
+  doc.text(`A/C: ${recipientPerson.slice(0, 42)}`, 18, y + 17);
+  doc.text(
+    `Prazo de Inscrição: ${formatDateBR(editionConfig.registrationDeadline)} · Votação até ${formatDateBR(editionConfig.votingDeadline)}`,
+    pageW / 2 + 4,
+    y + 17
+  );
+
+  y += 29;
+
+  // Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(250, 102, 7);
+  doc.text(
+    `CONVITE PARA PARTICIPAR DO ${editionConfig.title.toUpperCase()} (${editionConfig.editionYear})`,
+    14,
+    y
+  );
+  y += 6;
+
+  // Intro paragraphs
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.4);
+  doc.setTextColor(40, 40, 48);
+  const paras = [
+    `O Grupo FortMídia e o Portal Jornal FortNews (CNPJ 66.550.817/0001-41) têm a honra de convidar a empresa ${recipientCompany} para participar oficialmente da edição ${editionConfig.editionYear} do Troféu Melhores do Ano CIMBAJU, que reconhece as marcas, clínicas, comércios e prestadores de serviço mais admirados pela população de Franco da Rocha, Caieiras, Francisco Morato, Cajamar e Mairiporã.`,
+    `A premiação conta com portal integrado de votação popular nos sites oficiais da FortMídia e do Jornal FortNews, com auditoria rigorosa anti-duplicidade (validação individual por WhatsApp + trava por dispositivo, limitando 1 voto por categoria por eleitor) e gráfico de apuração em tempo real aberto ao público.`,
+  ];
+  if (params.customNote?.trim()) {
+    paras.push(`Observação da Diretoria: ${params.customNote.trim()}`);
+  }
+  for (const p of paras) {
+    const lines = doc.splitTextToSize(p, pageW - 28) as string[];
+    doc.text(lines, 14, y);
+    y += lines.length * 4.5 + 3.5;
+  }
+
+  // Como Participar Box
+  doc.setFillColor(255, 248, 243);
+  doc.setDrawColor(250, 102, 7);
+  doc.roundedRect(14, y, pageW - 28, 30, 1.5, 1.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(250, 102, 7);
+  doc.text('COMO CADASTRAR SUA EMPRESA E PARTICIPAR:', 18, y + 6);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(35, 35, 42);
+  doc.text(
+    `1. Acesse o link oficial de cadastro: ${params.registrationUrl}`,
+    18,
+    y + 12
+  );
+  doc.text(
+    '2. Selecione a categoria da sua empresa, preencha os dados, descrição e envie sua logomarca oficial.',
+    18,
+    y + 17.5
+  );
+  doc.text(
+    `3. Após aprovação da Diretoria, compartilhe o link de votação (${params.votingUrl || params.registrationUrl}) com seus clientes.`,
+    18,
+    y + 23
+  );
+  doc.setFont('helvetica', 'bold');
+  doc.text(
+    `Solenidade Prevista: ${formatDateBR(editionConfig.ceremonyDate)} · Local: ${editionConfig.ceremonyLocation}`,
+    18,
+    y + 28
+  );
+  y += 35.5;
+
+  // Categories Grid Table
+  const activeCats = categories.filter((c) => c.active);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(20, 20, 24);
+  doc.text(`Categorias Oficiais em Disputa (${activeCats.length}):`, 14, y);
+  y += 2.5;
+
+  const colCount = 3;
+  const rows: string[][] = [];
+  for (let i = 0; i < activeCats.length; i += colCount) {
+    rows.push([
+      activeCats[i] ? `• ${activeCats[i].name}` : '',
+      activeCats[i + 1] ? `• ${activeCats[i + 1].name}` : '',
+      activeCats[i + 2] ? `• ${activeCats[i + 2].name}` : '',
+    ]);
+  }
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    head: [['Segmentos Participantes', 'Segmentos Participantes', 'Segmentos Participantes']],
+    body: rows,
+    headStyles: { fillColor: [24, 24, 27], textColor: 255, fontSize: 7.8 },
+    bodyStyles: { fontSize: 7.8, textColor: [39, 39, 42], cellPadding: 2 },
+    alternateRowStyles: { fillColor: [250, 250, 252] },
+  });
+
+  y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 36;
+  y += 9;
+
+  if (y > pageH - 42) {
+    doc.addPage();
+    y = 22;
+  }
+
+  doc.setDrawColor(160, 160, 170);
+  doc.line(14, y + 6, 98, y + 6);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text(params.senderName || 'Emerson Carneiro dos Santos', 14, y + 11.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(80, 80, 90);
+  doc.text(
+    params.senderRole || 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / Jornal FortNews',
+    14,
+    y + 16
+  );
+  doc.text(
+    `WhatsApp Oficial: ${params.senderPhone || '(11) 95779-2424'} · ${params.senderEmail || OFFICIAL_CONTACT_EMAIL}`,
+    14,
+    y + 20.5
+  );
+
+  drawFooter(doc, siteSettings);
+  const safeSlug = (params.companyName || 'Geral')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .slice(0, 24);
+  doc.save(`Carta_Convite_Melhores_do_Ano_${editionConfig.editionYear}_${safeSlug}.pdf`);
+}
+
 

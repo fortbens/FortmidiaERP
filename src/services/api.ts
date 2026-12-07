@@ -2,6 +2,10 @@ import {
   AdvertisingCampaign,
   AdvertisingStatus,
   ArtworkStatus,
+  AwardCategory,
+  AwardEditionConfig,
+  AwardNominee,
+  AwardVoteRecord,
   CitizenReport,
   CitizenStatus,
   ClassifiedListing,
@@ -840,6 +844,111 @@ export const classifiedsApi = {
     ),
   remove: (id: string) =>
     apiRequest<{ ok: boolean }>(`/classificados/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+};
+
+/* ============================================================================
+ * 7C. Troféu Melhores do Ano (/api/awards)
+ * ============================================================================ */
+export interface AwardsSnapshotResponse {
+  config?: AwardEditionConfig | null;
+  categories?: AwardCategory[];
+  nominees?: AwardNominee[];
+  votes?: AwardVoteRecord[];
+  serverTime?: string;
+}
+
+export interface AwardVoteRequestCodePayload {
+  categoryId: string;
+  nomineeId: string;
+  voterName: string;
+  whatsapp: string;
+  email?: string;
+  city?: string;
+  deviceFingerprint: string;
+  websiteHp?: string;
+}
+
+export interface AwardVoteRequestCodeResponse {
+  ok: boolean;
+  challengeId: string;
+  whatsappMasked: string;
+  expiresInSeconds: number;
+  deliveryMode: 'whatsapp_webhook' | 'whatsapp_interactive';
+  verificationCode?: string;
+}
+
+export interface AwardVoteConfirmResponse {
+  ok: boolean;
+  voteId: string;
+  createdAt: string;
+  nominees?: AwardNominee[];
+}
+
+export const awardsApi = {
+  getPublic: () =>
+    apiRequest<AwardsSnapshotResponse>('/awards', {
+      skipAuth: true,
+      timeoutMs: 12000,
+    }),
+  getAdmin: () =>
+    apiRequest<AwardsSnapshotResponse>('/awards?scope=admin', {
+      timeoutMs: 15000,
+    }),
+  updateConfig: (patch: Partial<AwardEditionConfig>) =>
+    apiRequest<{ ok?: boolean; config?: AwardEditionConfig }>('/awards/config', {
+      method: 'PUT',
+      body: patch,
+    }),
+  createCategory: (payload: Omit<AwardCategory, 'id'> & { id?: string }) =>
+    apiRequest<{ ok?: boolean; item?: AwardCategory }>('/awards/categories', {
+      method: 'POST',
+      body: payload,
+    }),
+  updateCategory: (id: string, patch: Partial<AwardCategory>) =>
+    apiRequest<{ ok?: boolean; item?: AwardCategory }>(`/awards/categories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: patch,
+    }),
+  deleteCategory: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/awards/categories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  registerPublicNominee: (payload: Record<string, unknown>) =>
+    apiRequest<{ ok?: boolean; item?: AwardNominee }>('/awards/nominees', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    }),
+  createAdminNominee: (payload: Record<string, unknown>) =>
+    apiRequest<{ ok?: boolean; item?: AwardNominee }>('/awards/nominees?scope=admin', {
+      method: 'POST',
+      body: payload,
+    }),
+  updateNominee: (id: string, patch: Partial<AwardNominee>) =>
+    apiRequest<{ ok?: boolean; item?: AwardNominee }>(`/awards/nominees/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: patch,
+    }),
+  deleteNominee: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/awards/nominees/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  requestVoteCode: (payload: AwardVoteRequestCodePayload) =>
+    apiRequest<AwardVoteRequestCodeResponse>('/awards/vote/request-code', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    }),
+  confirmVote: (payload: { challengeId: string; code: string }) =>
+    apiRequest<AwardVoteConfirmResponse>('/awards/vote/confirm', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    }),
+  deleteVote: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/awards/votes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
 };
