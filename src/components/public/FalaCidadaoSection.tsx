@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
-import { Camera, CheckCircle2, Megaphone, MessageCircle, Mic, Send } from 'lucide-react';
+import { Camera, Check, CheckCircle2, Copy, Megaphone, MessageCircle, Mic, Send, Share2 } from 'lucide-react';
 import { NEWS_TERRITORIES } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { CitizenCategory, CimbajuCity } from '../../types/fortmidia';
+import {
+  buildFalaCidadaoWhatsAppForwardHref,
+  copyTextToClipboard,
+  getFalaCidadaoFormUrls,
+} from '../../utils/falaCidadaoShare';
 
 interface FalaCidadaoSectionProps {
   onOpenModal?: () => void;
@@ -17,8 +22,13 @@ const CATEGORIES: CitizenCategory[] = [
 ];
 
 export const FalaCidadaoSection: React.FC<FalaCidadaoSectionProps> = ({ onOpenModal }) => {
-  const { siteSettings, submitCitizenReport } = useFortMidia();
+  const { siteSettings, newsPortalSettings, submitCitizenReport } = useFortMidia();
   const whatsappDigits = (siteSettings.whatsappNumber || '5511957792424').replace(/\D/g, '');
+  const [copiedFormUrl, setCopiedFormUrl] = useState(false);
+  const currentFormShareUrl = getFalaCidadaoFormUrls(
+    siteSettings.siteDomain,
+    newsPortalSettings.domain
+  ).activeUrl;
 
   const buildWhatsAppMediaUrl = (mediaKind: 'foto' | 'audio', protocol?: string | null) => {
     const intro =
@@ -118,6 +128,33 @@ export const FalaCidadaoSection: React.FC<FalaCidadaoSectionProps> = ({ onOpenMo
               >
                 <Mic className="h-4 w-4" aria-hidden="true" />
                 Áudio no WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(currentFormShareUrl);
+                  if (ok) {
+                    setCopiedFormUrl(true);
+                    window.setTimeout(() => setCopiedFormUrl(false), 2500);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                {copiedFormUrl ? (
+                  <Check className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-4 w-4 text-[#fa6607]" aria-hidden="true" />
+                )}
+                {copiedFormUrl ? 'Link Copiado!' : 'Copiar Link do Formulário'}
+              </button>
+              <a
+                href={buildFalaCidadaoWhatsAppForwardHref(currentFormShareUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#fa6607]/40 bg-[#fa6607]/10 px-3.5 py-2.5 text-xs font-semibold text-[#fa6607] hover:bg-[#fa6607]/20"
+              >
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+                Encaminhar Formulário
               </a>
             </div>
 

@@ -12,6 +12,7 @@ import {
   Globe,
   Image as ImageIcon,
   Instagram,
+  Link2,
   Loader2,
   Megaphone,
   MessageCircle,
@@ -47,6 +48,13 @@ import {
 } from '../../utils/videoEmbed';
 import { processUploadedPhoto } from '../../utils/imageUpload';
 import { uploadVideoFile } from '../../utils/videoUpload';
+import {
+  FalaCidadaoLinkTarget,
+  buildFalaCidadaoInviteMessage,
+  buildFalaCidadaoWhatsAppForwardHref,
+  copyTextToClipboard,
+  getFalaCidadaoFormUrls,
+} from '../../utils/falaCidadaoShare';
 import { ResolvedVideo } from '../ResolvedVideo';
 import { AudioArticleTranscriber } from './AudioArticleTranscriber';
 
@@ -74,6 +82,8 @@ export const JournalismModule: React.FC = () => {
     reporters,
     teamMembers,
     activeAdminUserId,
+    siteSettings,
+    newsPortalSettings,
     runAutoTriage,
     updateCitizenStatus,
     updateCitizenReport,
@@ -129,6 +139,50 @@ export const JournalismModule: React.FC = () => {
   const [respondingReport, setRespondingReport] = useState<CitizenReport | null>(null);
   const [responseNoteDraft, setResponseNoteDraft] = useState('');
   const [responseCopied, setResponseCopied] = useState(false);
+
+  // Compartilhar & Encaminhar Link do Formulário Fala Cidadão
+  const falaCidadaoUrls = getFalaCidadaoFormUrls(
+    siteSettings?.siteDomain,
+    newsPortalSettings?.domain
+  );
+  const [shareFormModalOpen, setShareFormModalOpen] = useState(false);
+  const [shareLinkTarget, setShareLinkTarget] = useState<FalaCidadaoLinkTarget>('active');
+  const [shareFormPhone, setShareFormPhone] = useState('');
+  const [shareInviteDraft, setShareInviteDraft] = useState(() =>
+    buildFalaCidadaoInviteMessage(falaCidadaoUrls.activeUrl)
+  );
+  const [copiedFormKind, setCopiedFormKind] = useState<'link' | 'invite' | null>(null);
+
+  const selectedFormUrl =
+    shareLinkTarget === 'fortnews'
+      ? falaCidadaoUrls.fortnewsUrl
+      : shareLinkTarget === 'fortmidia'
+        ? falaCidadaoUrls.fortmidiaUrl
+        : falaCidadaoUrls.activeUrl;
+
+  const openShareFormModal = (target: FalaCidadaoLinkTarget = 'active') => {
+    const nextUrl =
+      target === 'fortnews'
+        ? falaCidadaoUrls.fortnewsUrl
+        : target === 'fortmidia'
+          ? falaCidadaoUrls.fortmidiaUrl
+          : falaCidadaoUrls.activeUrl;
+    setShareLinkTarget(target);
+    setShareInviteDraft(buildFalaCidadaoInviteMessage(nextUrl));
+    setCopiedFormKind(null);
+    setShareFormModalOpen(true);
+  };
+
+  const handleQuickCopyFormLink = async (urlToCopy = falaCidadaoUrls.activeUrl) => {
+    const ok = await copyTextToClipboard(urlToCopy);
+    if (ok) {
+      setCopiedFormKind('link');
+      setTriageFeedback(`Link do formulário Fala Cidadão copiado: ${urlToCopy}`);
+      window.setTimeout(() => setCopiedFormKind(null), 2500);
+    } else {
+      openShareFormModal('active');
+    }
+  };
 
   const sanitizePhoneDigits = (raw: string) => {
     const digits = raw.replace(/\D/g, '');
@@ -433,6 +487,15 @@ export const JournalismModule: React.FC = () => {
           >
             <Bot className="h-3.5 w-3.5" aria-hidden="true" />
             {showAiScanner ? 'Ocultar Scanner IA' : 'Scanner IA Web'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openShareFormModal('active')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-400/10 px-3.5 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-400/20 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Link Fala Cidadão
           </button>
 
           <button
@@ -1200,15 +1263,63 @@ export const JournalismModule: React.FC = () => {
               </span>
             </div>
           </div>
-          {activeView === 'cidadao' && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setActiveView('all')}
-              className="rounded-lg border border-amber-400/40 bg-black/40 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-black/60 cursor-pointer self-start sm:self-auto"
+              onClick={() => void handleQuickCopyFormLink()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#111114] px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-400/15 cursor-pointer"
             >
-              Mostrar Visão Completa
+              {copiedFormKind === 'link' ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              )}
+              {copiedFormKind === 'link' ? 'Link Copiado!' : 'Copiar Link do Formulário'}
             </button>
-          )}
+            <a
+              href={buildFalaCidadaoWhatsAppForwardHref(falaCidadaoUrls.activeUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              Encaminhar no WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={() => openShareFormModal('active')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/40 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+            >
+              <Share2 className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+              Opções de Envio
+            </button>
+            {activeView === 'cidadao' && (
+              <button
+                type="button"
+                onClick={() => setActiveView('all')}
+                className="rounded-lg border border-amber-400/40 bg-black/40 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-black/60 cursor-pointer"
+              >
+                Mostrar Visão Completa
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-[#111114]/90 px-3.5 py-2 text-[11px]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Link2 className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+            <span className="text-zinc-400 shrink-0">Link direto para o cidadão preencher:</span>
+            <span className="font-mono text-amber-200 truncate">{falaCidadaoUrls.activeUrl}</span>
+          </div>
+          <a
+            href={falaCidadaoUrls.activeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#fa6607] hover:underline shrink-0"
+          >
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            Abrir Formulário
+          </a>
         </div>
 
         <FloatingHorizontalScroll
@@ -2072,6 +2183,209 @@ export const JournalismModule: React.FC = () => {
                   Enviar Resposta ao Cidadão (WhatsApp)
                 </a>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Copiar & Encaminhar Link do Formulário Fala Cidadão */}
+      {shareFormModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-fala-form-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-white/15 bg-[#121215] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#fa6607] text-white">
+                  <Megaphone className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 id="share-fala-form-title" className="font-display text-lg font-bold text-white">
+                    Link do Formulário — Fala Cidadão
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Copie o link direto ou encaminhe o convite pelo WhatsApp para moradores, ouvintes e lideranças enviarem relatos com protocolo.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareFormModalOpen(false)}
+                aria-label="Fechar janela de link Fala Cidadão"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-zinc-300 hover:bg-white/5 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-medium text-zinc-400">
+                Escolha qual portal será aberto pelo link
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'active', label: 'Ambiente Atual', sub: 'Link ativo agora' },
+                    { id: 'fortmidia', label: 'Portal FortMídia', sub: siteSettings?.siteDomain || 'fortmidia.com.br' },
+                    { id: 'fortnews', label: 'Jornal FortNews', sub: newsPortalSettings?.domain || 'jornalfortnews.com.br' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setShareLinkTarget(opt.id);
+                      const nextUrl =
+                        opt.id === 'fortnews'
+                          ? falaCidadaoUrls.fortnewsUrl
+                          : opt.id === 'fortmidia'
+                            ? falaCidadaoUrls.fortmidiaUrl
+                            : falaCidadaoUrls.activeUrl;
+                      setShareInviteDraft(buildFalaCidadaoInviteMessage(nextUrl));
+                      setCopiedFormKind(null);
+                    }}
+                    className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                      shareLinkTarget === opt.id
+                        ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                        : 'border-white/10 bg-[#0A0A0A] text-zinc-300 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{opt.label}</div>
+                    <div className="text-[10px] font-mono text-zinc-400 truncate mt-0.5">
+                      {opt.sub}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-zinc-400">
+                Link Direto do Formulário (abre automaticamente a janela do Fala Cidadão)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={selectedFormUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-mono text-amber-200 focus:border-[#fa6607] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(selectedFormUrl);
+                    if (ok) {
+                      setCopiedFormKind('link');
+                      setTriageFeedback(`Link do formulário copiado: ${selectedFormUrl}`);
+                      window.setTimeout(() => setCopiedFormKind(null), 2500);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer whitespace-nowrap"
+                >
+                  {copiedFormKind === 'link' ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {copiedFormKind === 'link' ? 'Link Copiado!' : 'Copiar Link'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-zinc-400">
+                WhatsApp de Destino (opcional — deixe vazio para escolher contato ou grupo no app)
+              </label>
+              <input
+                type="text"
+                value={shareFormPhone}
+                onChange={(e) => setShareFormPhone(e.target.value)}
+                placeholder="(11) 99999-0000 ou vazio para selecionar no WhatsApp"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-mono text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-zinc-400">
+                Mensagem de Convite para Encaminhamento
+              </label>
+              <textarea
+                rows={5}
+                value={shareInviteDraft}
+                onChange={(e) => setShareInviteDraft(e.target.value)}
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs leading-relaxed text-white focus:border-[#fa6607] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(shareInviteDraft);
+                    if (ok) {
+                      setCopiedFormKind('invite');
+                      setTriageFeedback('Convite + link do Fala Cidadão copiado!');
+                      window.setTimeout(() => setCopiedFormKind(null), 2500);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 hover:bg-white/5 cursor-pointer"
+                >
+                  {copiedFormKind === 'invite' ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {copiedFormKind === 'invite' ? 'Mensagem Copiada!' : 'Copiar Mensagem + Link'}
+                </button>
+                {typeof navigator !== 'undefined' && 'share' in navigator && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.share({
+                          title: 'Canal Fala Cidadão · Formulário Oficial',
+                          text: shareInviteDraft,
+                          url: selectedFormUrl,
+                        });
+                      } catch {
+                        // User cancelled share dialog
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 hover:bg-white/5 cursor-pointer"
+                  >
+                    <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Compartilhar
+                  </button>
+                )}
+                <a
+                  href={selectedFormUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 hover:bg-white/5"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  Testar Formulário
+                </a>
+              </div>
+
+              <a
+                href={buildFalaCidadaoWhatsAppForwardHref(
+                  selectedFormUrl,
+                  shareFormPhone,
+                  shareInviteDraft
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Encaminhar no WhatsApp
+              </a>
             </div>
           </div>
         </div>

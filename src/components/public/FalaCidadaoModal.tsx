@@ -1,16 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   Megaphone,
   MessageCircle,
   Mic,
   Send,
+  Share2,
   X,
 } from 'lucide-react';
 import { NEWS_TERRITORIES } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { CitizenCategory, CimbajuCity } from '../../types/fortmidia';
+import {
+  buildFalaCidadaoWhatsAppForwardHref,
+  copyTextToClipboard,
+  getFalaCidadaoFormUrls,
+} from '../../utils/falaCidadaoShare';
 
 interface FalaCidadaoModalProps {
   isOpen: boolean;
@@ -31,7 +39,8 @@ export const FalaCidadaoModal: React.FC<FalaCidadaoModalProps> = ({
   onClose,
   brand = 'fortnews',
 }) => {
-  const { siteSettings, submitCitizenReport } = useFortMidia();
+  const { siteSettings, newsPortalSettings, submitCitizenReport } = useFortMidia();
+  const [copiedFormUrl, setCopiedFormUrl] = useState(false);
 
   const [citizenName, setCitizenName] = useState('');
   const [contact, setContact] = useState('');
@@ -43,6 +52,12 @@ export const FalaCidadaoModal: React.FC<FalaCidadaoModalProps> = ({
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
   const [lastProtocol, setLastProtocol] = useState<string | null>(null);
+
+  const shareUrls = getFalaCidadaoFormUrls(
+    siteSettings.siteDomain,
+    newsPortalSettings.domain
+  );
+  const currentFormShareUrl = shareUrls.activeUrl;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -145,6 +160,42 @@ export const FalaCidadaoModal: React.FC<FalaCidadaoModalProps> = ({
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* Compartilhar / Encaminhar Link do Formulário */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px]">
+          <span className="font-medium text-zinc-700">
+            Quer indicar este formulário para outro morador?
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await copyTextToClipboard(currentFormShareUrl);
+                if (ok) {
+                  setCopiedFormUrl(true);
+                  window.setTimeout(() => setCopiedFormUrl(false), 2500);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+            >
+              {copiedFormUrl ? (
+                <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3 text-[#fa6607]" aria-hidden="true" />
+              )}
+              {copiedFormUrl ? 'Link Copiado!' : 'Copiar Link'}
+            </button>
+            <a
+              href={buildFalaCidadaoWhatsAppForwardHref(currentFormShareUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+            >
+              <Share2 className="h-3 w-3" aria-hidden="true" />
+              Encaminhar no WhatsApp
+            </a>
+          </div>
         </div>
 
         {/* Destaque WhatsApp: Foto e Áudio */}

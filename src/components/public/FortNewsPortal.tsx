@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -40,11 +40,15 @@ import { FortNewsClassifiedsSection } from './FortNewsClassifiedsSection';
 interface FortNewsPortalProps {
   onBackToHolding: () => void;
   onOpenFalaCidadao: () => void;
+  initialFalaCidadaoOpen?: boolean;
+  onCloseFalaCidadao?: () => void;
   onOpenAdmin: () => void;
 }
 
 export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
   onBackToHolding,
+  initialFalaCidadaoOpen = false,
+  onCloseFalaCidadao,
   onOpenAdmin,
 }) => {
   const {
@@ -64,7 +68,13 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
   const [topBannerIndex, setTopBannerIndex] = useState(0);
 
   // Modal "Fala com a Fort Cidadão" direto no portal fortnews.com.br
-  const [cidadaoModalOpen, setCidadaoModalOpen] = useState(false);
+  const [cidadaoModalOpen, setCidadaoModalOpen] = useState(initialFalaCidadaoOpen);
+
+  useEffect(() => {
+    if (initialFalaCidadaoOpen) {
+      setCidadaoModalOpen(true);
+    }
+  }, [initialFalaCidadaoOpen]);
 
   // Hub integrado de Feira do Rolo & Classificados (com destaque para Imóveis)
   const [classifiedsOpen, setClassifiedsOpen] = useState(false);
@@ -1425,7 +1435,10 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
       {/* Modal Integrado — Fala com a Fort Cidadão (Formulário + Foto e Áudio no WhatsApp) */}
       <FalaCidadaoModal
         isOpen={cidadaoModalOpen}
-        onClose={() => setCidadaoModalOpen(false)}
+        onClose={() => {
+          setCidadaoModalOpen(false);
+          onCloseFalaCidadao?.();
+        }}
         brand="fortnews"
       />
     </div>

@@ -2457,6 +2457,11 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                   route: '/fortnews',
                   hash: '#/fortnews',
                 },
+                {
+                  label: 'Formulário Fala Cidadão',
+                  route: '/fala-cidadao',
+                  hash: '#/fala-cidadao',
+                },
               ].map((item) => {
                 const liveUrl =
                   typeof window !== 'undefined'

@@ -154,11 +154,33 @@ function detectInitialRoute(): AppRouteView {
   return 'public';
 }
 
+function detectFalaCidadaoDeepLink(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const path = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashQuery = hash.includes('?') ? hash.split('?')[1] : '';
+    const hashParams = new URLSearchParams(hashQuery);
+
+    const canalParam = (searchParams.get('canal') || hashParams.get('canal') || '').toLowerCase();
+    if (canalParam === 'fala-cidadao' || canalParam === 'falacidadao') {
+      return true;
+    }
+    if (searchParams.has('fala-cidadao') || hashParams.has('fala-cidadao')) {
+      return true;
+    }
+    return /(?:^|\/|#\/)fala[-_]?cidadao(?:\/|\?|$)/i.test(`${path} ${hash}`);
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [domainContext] = useState<DomainContext>(detectDomainContext);
   const [view, setView] = useState<AppRouteView>(detectInitialRoute);
   const [proposalOpen, setProposalOpen] = useState(false);
-  const [falaCidadaoOpen, setFalaCidadaoOpen] = useState(false);
+  const [falaCidadaoOpen, setFalaCidadaoOpen] = useState<boolean>(detectFalaCidadaoDeepLink);
   const [selectedQuota, setSelectedQuota] = useState('Cota Master FortNews Podcast');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [publicTheme, setPublicTheme] = useState<PublicTheme>(readStoredPublicTheme);
@@ -203,6 +225,9 @@ export default function App() {
         return;
       }
       setView(detectInitialRoute());
+      if (detectFalaCidadaoDeepLink()) {
+        setFalaCidadaoOpen(true);
+      }
     };
     const onQuotaExceeded = () => {
       setMapsQuotaExceeded(true);
@@ -269,6 +294,15 @@ export default function App() {
     setFalaCidadaoOpen(true);
   };
 
+  const closeFalaCidadaoModal = () => {
+    setFalaCidadaoOpen(false);
+    if (typeof window !== 'undefined' && detectFalaCidadaoDeepLink()) {
+      const targetClean = domainContext === 'fortnews' ? '/' : view === 'fortnews' ? '/fortnews' : '/';
+      const targetHash = view === 'fortnews' ? '#/fortnews' : '#/';
+      updateRouteUrl(targetClean, targetHash);
+    }
+  };
+
   const handleOpenProposal = (quotaName?: string) => {
     if (quotaName) {
       setSelectedQuota(quotaName);
@@ -311,6 +345,8 @@ export default function App() {
               : navigateToPublic
           }
           onOpenFalaCidadao={navigateToFalaCidadao}
+          initialFalaCidadaoOpen={falaCidadaoOpen}
+          onCloseFalaCidadao={closeFalaCidadaoModal}
           onOpenAdmin={navigateToAdmin}
         />
       ) : view === 'cliente' ? (
@@ -361,7 +397,7 @@ export default function App() {
           <CmsPopupModal onOpenProposal={handleOpenProposal} />
           <FalaCidadaoModal
             isOpen={falaCidadaoOpen}
-            onClose={() => setFalaCidadaoOpen(false)}
+            onClose={closeFalaCidadaoModal}
             brand="fortmidia"
           />
           <ProposalModal
