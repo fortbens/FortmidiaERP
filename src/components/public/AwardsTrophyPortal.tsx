@@ -7,8 +7,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Download,
-  FileText,
   Lock,
   MapPin,
   MessageSquare,
@@ -38,7 +36,6 @@ import {
   saveLocalVotedCategoryReceipt,
 } from '../../utils/awardsShare';
 import { processUploadedLogo } from '../../utils/imageUpload';
-import { downloadAwardsInvitationPdf } from '../../utils/pdfGenerator';
 import { MediaFrame } from '../MediaFrame';
 
 const CITIES: CimbajuCity[] = [
@@ -194,13 +191,6 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
   const [regUploadingLogo, setRegUploadingLogo] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [regSuccess, setRegSuccess] = useState<AwardNominee | null>(null);
-
-  // PDF invite customization state
-  const [pdfCompany, setPdfCompany] = useState('');
-  const [pdfResponsible, setPdfResponsible] = useState('');
-  const [pdfCategory, setPdfCategory] = useState('');
-  const [pdfCustomNote, setPdfCustomNote] = useState('');
-  const [pdfGenerating, setPdfGenerating] = useState(false);
 
   // Share feedback
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
@@ -410,32 +400,6 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
     }
   };
 
-  const handleDownloadPdfInvite = async (
-    overrides?: { companyName?: string; responsibleName?: string; categoryName?: string }
-  ) => {
-    setPdfGenerating(true);
-    try {
-      await downloadAwardsInvitationPdf(
-        {
-          companyName: overrides?.companyName ?? pdfCompany,
-          responsibleName: overrides?.responsibleName ?? pdfResponsible,
-          categoryName: overrides?.categoryName ?? pdfCategory,
-          customNote: pdfCustomNote,
-          editionConfig: awardConfig,
-          categories: awardCategories,
-          registrationUrl: portalUrls.activeRegistrationUrl,
-          votingUrl: portalUrls.activeVotingUrl,
-          senderPhone: '(11) 95779-2424',
-          senderEmail: siteSettings.contactEmail || 'comercial@fortmidia.com.br',
-        },
-        siteSettings
-      );
-      flashShare('Carta Convite oficial em PDF gerada com sucesso.');
-    } finally {
-      setPdfGenerating(false);
-    }
-  };
-
   const handleCopyVotingLink = async () => {
     const ok = await copyTextToClipboard(portalUrls.activeVotingUrl);
     if (ok) flashShare('Link da votação ao vivo copiado para encaminhar.');
@@ -617,8 +581,8 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
                     : 'border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
               }`}
             >
-              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              Regulamento &amp; Carta Convite PDF
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Regulamento Oficial
             </button>
           </div>
 
@@ -646,19 +610,6 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
             >
               <Send className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
               Copiar Link Cadastro
-            </button>
-            <button
-              type="button"
-              disabled={pdfGenerating}
-              onClick={() => void handleDownloadPdfInvite()}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
-                isDark
-                  ? 'border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#D4AF37] hover:bg-[#D4AF37]/20'
-                  : 'border-[#D4AF37] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
-              }`}
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {pdfGenerating ? 'Gerando PDF...' : 'Carta Convite PDF'}
             </button>
           </div>
         </div>
@@ -1159,22 +1110,6 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
                           <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
                           Ver Categoria e Placar ao Vivo
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleDownloadPdfInvite({
-                              companyName: regSuccess.companyName,
-                              responsibleName: regSuccess.responsibleName,
-                              categoryName:
-                                activeCategories.find((c) => c.id === regSuccess.categoryId)?.name ||
-                                '',
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/10 cursor-pointer whitespace-nowrap"
-                        >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          Baixar Carta Convite PDF Personalizada
-                        </button>
                       </div>
                     </div>
                   )}
@@ -1396,14 +1331,14 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
                 </li>
                 <li>
                   <strong className={isDark ? 'text-white' : 'text-zinc-900'}>
-                    • Carta Convite em PDF:
+                    • Placar ao Vivo:
                   </strong>{' '}
-                  Gere o convite timbrado para divulgar entre sócios, clientes e associações comerciais.
+                  Ranking atualizado em tempo real por categoria para clientes e parceiros.
                 </li>
               </ul>
 
               <div className={`rounded-lg border p-3.5 space-y-2.5 ${innerCardBg}`}>
-                <div className="text-xs font-bold">Encaminhar Convite para Outra Empresa</div>
+                <div className="text-xs font-bold">Encaminhar Link de Inscrição pelo WhatsApp</div>
                 <a
                   href={buildAwardsWhatsAppHref(
                     buildAwardsCompanyInviteMessage(
@@ -1416,160 +1351,73 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
                 >
                   <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                  Enviar Convite via WhatsApp
+                  Enviar Link via WhatsApp
                 </a>
-                <button
-                  type="button"
-                  disabled={pdfGenerating}
-                  onClick={() => void handleDownloadPdfInvite()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Baixar Carta Convite em PDF
-                </button>
               </div>
             </aside>
           </div>
         )}
 
-        {/* ================= TAB 3: REGULAMENTO & CARTA CONVITE PDF ================= */}
+        {/* ================= TAB 3: REGULAMENTO OFICIAL ================= */}
         {activeTab === 'regulamento' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-            <div className={`lg:col-span-7 rounded-xl border p-5 sm:p-6 space-y-4 ${cardBg}`}>
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#fa6607]">
-                <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Regulamento &amp; Segurança Anti-Duplicidade</span>
-              </div>
-              <h3
-                className={`font-display text-lg font-bold ${
-                  isDark ? 'text-white' : 'text-zinc-900'
-                }`}
-              >
-                Transparência Total na Votação Popular
-              </h3>
-              <p className={`text-sm leading-relaxed ${mutedText}`}>{awardConfig.rulesSummary}</p>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-2">
-                <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#fa6607]">
-                    Trava por WhatsApp
-                  </div>
-                  <p className={`mt-1 text-xs ${mutedText}`}>
-                    Cada número de WhatsApp válido (DDD + dígitos) recebe um código de 6 dígitos e só pode confirmar 1 voto por categoria.
-                  </p>
-                </div>
-                <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
-                    Trava por Dispositivo &amp; Banco
-                  </div>
-                  <p className={`mt-1 text-xs ${mutedText}`}>
-                    Chave única composta (categoria + hash do WhatsApp e dispositivo) impede votos repetidos mesmo em tentativas simultâneas.
-                  </p>
-                </div>
-                <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-500">
-                    Calendário Oficial
-                  </div>
-                  <p className={`mt-1 text-xs ${mutedText}`}>
-                    Inscrições até {formatDateBR(awardConfig.registrationDeadline)} · Votação até{' '}
-                    {formatDateBR(awardConfig.votingDeadline)} · Cerimônia em{' '}
-                    {formatDateBR(awardConfig.ceremonyDate)}.
-                  </p>
-                </div>
-                <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-sky-500">
-                    Compartilhamento Oficial
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <a
-                      href={buildAwardsWhatsAppHref(
-                        buildAwardsVoterInviteMessage(portalUrls.activeVotingUrl, awardConfig.title)
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
-                    >
-                      <MessageSquare className="h-3 w-3" aria-hidden="true" />
-                      Divulgar Votação
-                    </a>
-                  </div>
-                </div>
-              </div>
+          <div className={`rounded-xl border p-5 sm:p-6 space-y-4 ${cardBg}`}>
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#fa6607]">
+              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Regulamento &amp; Segurança Anti-Duplicidade</span>
             </div>
+            <h3
+              className={`font-display text-lg font-bold ${
+                isDark ? 'text-white' : 'text-zinc-900'
+              }`}
+            >
+              Transparência Total na Votação Popular
+            </h3>
+            <p className={`text-sm leading-relaxed ${mutedText}`}>{awardConfig.rulesSummary}</p>
 
-            <div className={`lg:col-span-5 rounded-xl border p-5 sm:p-6 space-y-4 ${cardBg}`}>
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
-                <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Carta Convite Oficial em PDF</span>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-2">
+              <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#fa6607]">
+                  Trava por WhatsApp
+                </div>
+                <p className={`mt-1 text-xs ${mutedText}`}>
+                  Cada número de WhatsApp válido (DDD + dígitos) recebe um código de 6 dígitos e só pode confirmar 1 voto por categoria.
+                </p>
               </div>
-              <p className={`text-xs leading-relaxed ${mutedText}`}>
-                Personalize opcionalmente com os dados de uma empresa específica para baixar a Carta Convite timbrada em PDF (A4) com todas as categorias e link de cadastro.
-              </p>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Nome da Empresa Convidada (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfCompany}
-                    onChange={(e) => setPdfCompany(e.target.value)}
-                    placeholder="Ex: Supermercado Central Juquery"
-                    className={inputClass}
-                  />
+              <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                  Trava por Dispositivo &amp; Banco
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Nome do Responsável (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfResponsible}
-                    onChange={(e) => setPdfResponsible(e.target.value)}
-                    placeholder="Ex: Diretoria / Carlos Eduardo"
-                    className={inputClass}
-                  />
+                <p className={`mt-1 text-xs ${mutedText}`}>
+                  Chave única composta (categoria + hash do WhatsApp e dispositivo) impede votos repetidos mesmo em tentativas simultâneas.
+                </p>
+              </div>
+              <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-500">
+                  Calendário Oficial
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Categoria Sugerida (Opcional)
-                  </label>
-                  <select
-                    value={pdfCategory}
-                    onChange={(e) => setPdfCategory(e.target.value)}
-                    className={inputClass}
+                <p className={`mt-1 text-xs ${mutedText}`}>
+                  Inscrições até {formatDateBR(awardConfig.registrationDeadline)} · Votação até{' '}
+                  {formatDateBR(awardConfig.votingDeadline)} · Cerimônia em{' '}
+                  {formatDateBR(awardConfig.ceremonyDate)}.
+                </p>
+              </div>
+              <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-500">
+                  Compartilhamento Oficial
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <a
+                    href={buildAwardsWhatsAppHref(
+                      buildAwardsVoterInviteMessage(portalUrls.activeVotingUrl, awardConfig.title)
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
                   >
-                    <option value="">Todas as Categorias / Geral</option>
-                    {activeCategories.map((c) => (
-                      <option key={c.id} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                    Divulgar Votação
+                  </a>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Observação Especial (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfCustomNote}
-                    onChange={(e) => setPdfCustomNote(e.target.value)}
-                    placeholder="Mensagem adicional da equipe FortMídia"
-                    className={inputClass}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  disabled={pdfGenerating}
-                  onClick={() => void handleDownloadPdfInvite()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  {pdfGenerating ? 'Gerando PDF...' : 'Gerar & Baixar Carta Convite (PDF)'}
-                </button>
               </div>
             </div>
           </div>

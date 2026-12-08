@@ -5,8 +5,8 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Download,
   Edit3,
+  ExternalLink,
   FileText,
   Lock,
   MessageSquare,
@@ -34,11 +34,11 @@ import {
   getAwardsPortalUrls,
 } from '../../utils/awardsShare';
 import { processUploadedLogo } from '../../utils/imageUpload';
-import { downloadAwardsInvitationPdf } from '../../utils/pdfGenerator';
 import { MediaFrame } from '../MediaFrame';
 
 interface AwardsTrophyModuleProps {
   isSuperAdmin: boolean;
+  onOpenLettersModule?: () => void;
 }
 
 const CITIES: CimbajuCity[] = [
@@ -50,7 +50,10 @@ const CITIES: CimbajuCity[] = [
   'Regional CIMBAJU',
 ];
 
-export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperAdmin }) => {
+export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({
+  isSuperAdmin,
+  onOpenLettersModule,
+}) => {
   const {
     awardConfig,
     awardCategories,
@@ -72,7 +75,7 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
   } = useFortMidia();
 
   const [subTab, setSubTab] = useState<
-    'painel' | 'empresas' | 'categorias' | 'auditoria' | 'convite'
+    'painel' | 'empresas' | 'categorias' | 'auditoria' | 'links'
   >('painel');
 
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -126,13 +129,6 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
   const [voteCatFilter, setVoteCatFilter] = useState<string>('Todas');
   const [voteSearch, setVoteSearch] = useState('');
   const [confirmRevokeVoteId, setConfirmRevokeVoteId] = useState<string | null>(null);
-
-  // PDF Carta Convite Draft
-  const [pdfCompany, setPdfCompany] = useState('');
-  const [pdfResponsible, setPdfResponsible] = useState('');
-  const [pdfCategory, setPdfCategory] = useState('');
-  const [pdfNote, setPdfNote] = useState('');
-  const [pdfBusy, setPdfBusy] = useState(false);
 
   const portalUrls = useMemo(
     () => getAwardsPortalUrls(siteSettings.siteDomain, newsPortalSettings.domain),
@@ -369,30 +365,6 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
     flash('Categoria atualizada.');
   };
 
-  const handleDownloadAdminPdf = async () => {
-    setPdfBusy(true);
-    try {
-      await downloadAwardsInvitationPdf(
-        {
-          companyName: pdfCompany,
-          responsibleName: pdfResponsible,
-          categoryName: pdfCategory,
-          customNote: pdfNote,
-          editionConfig: awardConfig,
-          categories: awardCategories,
-          registrationUrl: portalUrls.fortmidiaRegistrationUrl,
-          votingUrl: portalUrls.fortmidiaVotingUrl,
-          senderPhone: '(11) 95779-2424',
-          senderEmail: siteSettings.contactEmail || 'comercial@fortmidia.com.br',
-        },
-        siteSettings
-      );
-      flash('Carta Convite oficial em PDF gerada.');
-    } finally {
-      setPdfBusy(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -409,7 +381,7 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
             {awardConfig.title} ({awardConfig.editionYear})
           </h1>
           <p className="mt-1 text-xs text-zinc-400">
-            Gerencie categorias, aprove empresas participantes, acompanhe o gráfico ao vivo, audite votos via WhatsApp e gere a Carta Convite em PDF.
+            Gerencie categorias, aprove empresas participantes, acompanhe o gráfico ao vivo e audite votos via WhatsApp.
           </p>
         </div>
 
@@ -431,15 +403,16 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Nova Empresa
           </button>
-          <button
-            type="button"
-            disabled={pdfBusy}
-            onClick={() => void handleDownloadAdminPdf()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            {pdfBusy ? 'Gerando PDF...' : 'Carta Convite PDF'}
-          </button>
+          {onOpenLettersModule && (
+            <button
+              type="button"
+              onClick={onOpenLettersModule}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              Cartas Convite PDF
+            </button>
+          )}
         </div>
       </div>
 
@@ -505,7 +478,7 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
             ['empresas', `Empresas Inscritas (${awardNominees.length})`, Building2],
             ['categorias', 'Categorias & Edição', Sliders],
             ['auditoria', `Auditoria de Votos (${awardVotes.length})`, ShieldCheck],
-            ['convite', 'Carta Convite PDF & Links', FileText],
+            ['links', 'Links Oficiais & Divulgação', ExternalLink],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -1228,85 +1201,34 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({ isSuperA
         </div>
       )}
 
-      {/* ================= SUBTAB 5: CARTA CONVITE PDF & LINKS ================= */}
-      {subTab === 'convite' && (
+      {/* ================= SUBTAB 5: LINKS OFICIAIS & DIVULGAÇÃO ================= */}
+      {subTab === 'links' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-          <div className="lg:col-span-6 rounded-xl border border-white/10 bg-[#111114] p-5 space-y-4">
+          <div className="lg:col-span-5 rounded-xl border border-white/10 bg-[#111114] p-5 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
+              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Carta Convite em PDF no Módulo Central</span>
+            </div>
             <h2 className="font-display text-base font-bold text-white">
-              Gerar Carta Convite Oficial em PDF para Empresas
+              Emissão &amp; Personalização em Cartas Oficiais
             </h2>
-            <p className="text-xs text-zinc-400">
-              Preencha os dados da empresa convidada (ou deixe em branco para convite geral) e gere a Carta Convite A4 timbrada pronta para enviar por WhatsApp ou e-mail.
+            <p className="text-xs leading-relaxed text-zinc-400">
+              Para manter todas as cartas timbradas centralizadas no CRM (incluindo o Troféu Melhores do Ano CIMBAJU e futuros concursos ou premiações), a edição personalizada e exportação da Carta Convite em PDF ficam disponíveis exclusivamente no módulo{' '}
+              <strong className="text-zinc-200">Cartas Oficiais, Convites &amp; Propostas em PDF</strong>.
             </p>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  Nome da Empresa Convidada
-                </label>
-                <input
-                  type="text"
-                  value={pdfCompany}
-                  onChange={(e) => setPdfCompany(e.target.value)}
-                  placeholder="Ex: Clínica Sorriso CIMBAJU"
-                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Responsável</label>
-                  <input
-                    type="text"
-                    value={pdfResponsible}
-                    onChange={(e) => setPdfResponsible(e.target.value)}
-                    placeholder="Nome do diretor / proprietário"
-                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Categoria Sugerida
-                  </label>
-                  <select
-                    value={pdfCategory}
-                    onChange={(e) => setPdfCategory(e.target.value)}
-                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-                  >
-                    <option value="">Geral / Todas as Categorias</option>
-                    {sortedCategories.map((c) => (
-                      <option key={c.id} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  Observação Comercial Personalizada
-                </label>
-                <textarea
-                  rows={2}
-                  value={pdfNote}
-                  onChange={(e) => setPdfNote(e.target.value)}
-                  placeholder="Ex: Condição especial de cota patrocinadora para finalistas."
-                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
-                />
-              </div>
-
+            {onOpenLettersModule && (
               <button
                 type="button"
-                disabled={pdfBusy}
-                onClick={() => void handleDownloadAdminPdf()}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer"
+                onClick={onOpenLettersModule}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer whitespace-nowrap"
               >
-                <Download className="h-4 w-4" />
-                {pdfBusy ? 'Gerando PDF...' : 'Baixar Carta Convite em PDF'}
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                Abrir Cartas Oficiais &amp; Convites PDF
               </button>
-            </div>
+            )}
           </div>
 
-          <div className="lg:col-span-6 rounded-xl border border-white/10 bg-[#111114] p-5 space-y-4">
+          <div className="lg:col-span-7 rounded-xl border border-white/10 bg-[#111114] p-5 space-y-4">
             <h2 className="font-display text-base font-bold text-white">
               Links Diretos FortMídia &amp; FortNews
             </h2>

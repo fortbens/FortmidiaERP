@@ -742,12 +742,27 @@ function hydrateOfficialLetters(rawLetters?: OfficialLetterDocument[]): Official
     const conviteTemplate = INITIAL_OFFICIAL_LETTERS.find((l) => l.id === 'ltr-05');
     if (conviteTemplate) result = [conviteTemplate, ...result];
   }
+  const awardsLetterTemplate = INITIAL_OFFICIAL_LETTERS.find((l) => l.id === 'ltr-06');
   const hasConviteMelhoresAno = result.some(
     (l) => l.id === 'ltr-06' || l.type === 'convite_melhores_ano'
   );
-  if (!hasConviteMelhoresAno) {
-    const awardsLetterTemplate = INITIAL_OFFICIAL_LETTERS.find((l) => l.id === 'ltr-06');
-    if (awardsLetterTemplate) result = [awardsLetterTemplate, ...result];
+  if (!hasConviteMelhoresAno && awardsLetterTemplate) {
+    result = [awardsLetterTemplate, ...result];
+  } else if (awardsLetterTemplate) {
+    result = result.map((l) =>
+      l.id === 'ltr-06' && !l.contestName
+        ? {
+            ...l,
+            contestName: awardsLetterTemplate.contestName,
+            contestEdition: l.contestEdition ?? awardsLetterTemplate.contestEdition,
+            contestCategory: l.contestCategory ?? awardsLetterTemplate.contestCategory,
+            contestDeadline: l.contestDeadline ?? awardsLetterTemplate.contestDeadline,
+            contestLocation: l.contestLocation ?? awardsLetterTemplate.contestLocation,
+            contestRegistrationUrl:
+              l.contestRegistrationUrl ?? awardsLetterTemplate.contestRegistrationUrl,
+          }
+        : l
+    );
   }
   return result;
 }

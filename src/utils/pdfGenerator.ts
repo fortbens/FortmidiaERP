@@ -705,18 +705,46 @@ export async function downloadOfficialLetterPdf(
   doc.setFillColor(212, 175, 55);
   doc.rect(pageW * 0.72, 0, pageW * 0.28, 3.2, 'F');
 
-  const resolvedLogoUrl = resolveOfficialLetterLogoUrl(letter);
-  const logoInfo = await loadCleanLogoDataUrl(resolvedLogoUrl);
-
+  const isDualLogo = letter.headerLogoUrl === 'dual_fortmidia_fortnews';
   let y = 10.5;
-  if (logoInfo) {
-    try {
-      const isFortNews = resolvedLogoUrl === OFFICIAL_FORTNEWS_LOGO_URL;
-      const targetH = isFortNews ? 16 : 18.5;
-      const targetW = Math.min(54, Math.max(26, targetH * logoInfo.aspect));
-      doc.addImage(logoInfo.dataUrl, 'PNG', 16, y, targetW, targetH);
-    } catch {
-      // ignore image error
+  if (isDualLogo) {
+    const [fmLogo, fnLogo] = await Promise.all([
+      loadCleanLogoDataUrl(OFFICIAL_FORTMIDIA_LOGO_URL),
+      loadCleanLogoDataUrl(OFFICIAL_FORTNEWS_LOGO_URL),
+    ]);
+    let cursorX = 16;
+    if (fmLogo) {
+      try {
+        const targetH = 15.5;
+        const targetW = Math.min(36, Math.max(22, targetH * fmLogo.aspect));
+        doc.addImage(fmLogo.dataUrl, 'PNG', cursorX, y + 0.5, targetW, targetH);
+        cursorX += targetW + 4;
+      } catch {
+        // ignore image error
+      }
+    }
+    if (fnLogo) {
+      try {
+        const targetH = 13;
+        const targetW = Math.min(34, Math.max(20, targetH * fnLogo.aspect));
+        doc.addImage(fnLogo.dataUrl, 'PNG', cursorX, y + 1.8, targetW, targetH);
+      } catch {
+        // ignore image error
+      }
+    }
+  } else {
+    const resolvedLogoUrl = resolveOfficialLetterLogoUrl(letter);
+    const logoInfo = await loadCleanLogoDataUrl(resolvedLogoUrl);
+
+    if (logoInfo) {
+      try {
+        const isFortNews = resolvedLogoUrl === OFFICIAL_FORTNEWS_LOGO_URL;
+        const targetH = isFortNews ? 16 : 18.5;
+        const targetW = Math.min(54, Math.max(26, targetH * logoInfo.aspect));
+        doc.addImage(logoInfo.dataUrl, 'PNG', 16, y, targetW, targetH);
+      } catch {
+        // ignore image error
+      }
     }
   }
 
@@ -724,13 +752,17 @@ export async function downloadOfficialLetterPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(r, g, b);
+  const contestHeaderTitle = (letter.contestName || 'CONCURSO & PREMIAÇÃO')
+    .trim()
+    .toUpperCase()
+    .slice(0, 36);
   const typeLabelMap: Record<OfficialLetterDocument['type'], string> = {
     convite_podcast: 'CARTA CONVITE OFICIAL · PODCAST',
     apresentacao_fortmidia: 'CARTA DE APRESENTAÇÃO INSTITUCIONAL',
     convite_patrocinio: 'CARTA CONVITE DE PATROCÍNIO',
     assessoria_mandato: 'PROPOSTA EXECUTIVA DE ASSESSORIA',
     convite_empresarial: 'CONVITE EMPRESARIAL · ECOSSISTEMA FORTMÍDIA',
-    convite_melhores_ano: 'CARTA CONVITE OFICIAL · TROFÉU MELHORES DO ANO',
+    convite_melhores_ano: `CONVITE OFICIAL · ${contestHeaderTitle}`,
   };
   doc.text(typeLabelMap[letter.type], pageW - 16, 15, { align: 'right' });
 
@@ -807,6 +839,63 @@ export async function downloadOfficialLetterPdf(
       y + 16
     );
     y += 25;
+  }
+
+  // Contest / Award Custom Box if convite_melhores_ano
+  if (
+    letter.type === 'convite_melhores_ano' &&
+    (letter.contestName ||
+      letter.contestCategory ||
+      letter.contestDeadline ||
+      letter.contestLocation ||
+      letter.contestRegistrationUrl)
+  ) {
+    const contestHeading = [
+      (letter.contestName || 'TROFÉU MELHORES DO ANO').toUpperCase(),
+      letter.contestEdition ? `(${letter.contestEdition.toUpperCase()})` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const detailLines: string[] = [];
+    if (letter.contestCategory?.trim()) {
+      detailLines.push(`Categoria / Modalidade: ${letter.contestCategory.trim()}`);
+    }
+    if (letter.contestDeadline?.trim()) {
+      detailLines.push(`Cronograma / Prazos: ${letter.contestDeadline.trim()}`);
+    }
+    if (letter.contestLocation?.trim()) {
+      detailLines.push(`Local / Abrangência: ${letter.contestLocation.trim()}`);
+    }
+    if (letter.contestRegistrationUrl?.trim()) {
+      detailLines.push(`Link Oficial de Participação: ${letter.contestRegistrationUrl.trim()}`);
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.3);
+    const wrappedContestLines = detailLines.flatMap(
+      (line) => doc.splitTextToSize(line, pageW - 40) as string[]
+    );
+    const boxH = 12 + wrappedContestLines.length * 4.4;
+
+    doc.setFillColor(255, 250, 240);
+    doc.setDrawColor(r, g, b);
+    doc.roundedRect(16, y, pageW - 32, boxH, 1.5, 1.5, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(r, g, b);
+    doc.text(contestHeading.slice(0, 74), 20, y + 6.2);
+
+    let cy = y + 11.4;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.3);
+    doc.setTextColor(35, 35, 42);
+    for (const line of wrappedContestLines) {
+      doc.text(line, 20, cy);
+      cy += 4.4;
+    }
+    y += boxH + 6;
   }
 
   // Greeting
@@ -899,7 +988,7 @@ export async function downloadOfficialLetterPdf(
     y + 16
   );
   doc.text(
-    `${letter.senderPhone || '(11) 95779-2424'} · ${OFFICIAL_CONTACT_EMAIL}`,
+    `${letter.senderPhone || '(11) 95779-2424'} · ${letter.senderEmail || OFFICIAL_CONTACT_EMAIL}`,
     16,
     y + 20.5
   );

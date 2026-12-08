@@ -805,6 +805,12 @@ export interface OfficialLetterDocument {
   podcastEpisodeDate?: string;
   podcastEpisodeTime?: string;
   podcastStudioAddress?: string;
+  contestName?: string;
+  contestEdition?: string;
+  contestCategory?: string;
+  contestDeadline?: string;
+  contestLocation?: string;
+  contestRegistrationUrl?: string;
   referencePdfUrl?: string;
   headerLogoUrl: string;
   accentColor: string;

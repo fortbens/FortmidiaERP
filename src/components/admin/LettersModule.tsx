@@ -12,9 +12,11 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Trophy,
 } from 'lucide-react';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { OfficialLetterDocument, OfficialLetterType } from '../../types/fortmidia';
+import { getAwardsPortalUrls } from '../../utils/awardsShare';
 import { downloadOfficialLetterPdf } from '../../utils/pdfGenerator';
 import {
   FortMidiaLogo,
@@ -25,7 +27,7 @@ import {
 } from '../FortMidiaLogo';
 
 const LETTER_TYPE_LABELS: Record<OfficialLetterType, string> = {
-  convite_melhores_ano: 'Convite Melhores do Ano',
+  convite_melhores_ano: 'Convite Concurso / Premiação',
   convite_empresarial: 'Convite Empresarial',
   convite_podcast: 'Carta Convite Podcast',
   apresentacao_fortmidia: 'Apresentação FortMídia',
@@ -44,7 +46,14 @@ const LETTER_TYPE_PREFIX: Record<OfficialLetterType, string> = {
 
 const OFFICIAL_EMAIL = 'comercial@fortmidia.com.br';
 
-const resolveOfficialLetterBrand = (letter: OfficialLetterDocument): 'fortnews' | 'fortmidia' => {
+const DUAL_LETTERHEAD_TOKEN = 'dual_fortmidia_fortnews';
+
+const resolveOfficialLetterBrand = (
+  letter: OfficialLetterDocument
+): 'fortnews' | 'fortmidia' | 'ambos' => {
+  if (letter.headerLogoUrl === DUAL_LETTERHEAD_TOKEN) {
+    return 'ambos';
+  }
   if (
     letter.type === 'convite_podcast' ||
     isOfficialFortNewsLogo(letter.headerLogoUrl) ||
@@ -62,10 +71,19 @@ export const LettersModule: React.FC = () => {
     updateOfficialLetter,
     deleteOfficialLetter,
     podcastShows,
+    awardConfig,
+    awardCategories,
+    awardNominees,
     siteSettings,
+    newsPortalSettings,
     teamMembers,
     activeAdminUserId,
   } = useFortMidia();
+
+  const portalUrls = useMemo(
+    () => getAwardsPortalUrls(siteSettings.siteDomain, newsPortalSettings.domain),
+    [siteSettings.siteDomain, newsPortalSettings.domain]
+  );
 
   const activeOperator = teamMembers.find((m) => m.id === activeAdminUserId) ?? teamMembers[0];
   const canDelete =
@@ -250,29 +268,37 @@ export const LettersModule: React.FC = () => {
       convite_melhores_ano: {
         code,
         type: 'convite_melhores_ano',
-        title: `Carta Convite Troféu Melhores do Ano — ${code}`,
+        title: `Carta Convite Concurso / Premiação — ${code}`,
         dateCityLine: `Franco da Rocha, SP · ${todayFormatted}`,
         recipientName: 'À Diretoria Executiva / Proprietário(a)',
-        recipientRole: 'Empresa Indicada — CIMBAJU',
+        recipientRole: 'Empresa / Participante Convidado(a)',
         recipientCompany: 'Empresa Convidada',
         recipientContact: '(11) 99000-0000',
-        subjectRef: 'REF: CONVITE OFICIAL — TROFÉU MELHORES DO ANO FORTMÍDIA & FORTNEWS',
-        greeting: 'Prezado(a) Empresário(a),',
+        subjectRef: `REF: CONVITE OFICIAL DE PARTICIPAÇÃO — ${(awardConfig.title || 'TROFÉU MELHORES DO ANO CIMBAJU').toUpperCase()}`,
+        greeting: 'Prezado(a) Empresário(a) / Convidado(a),',
         bodyText:
-          'O Grupo FortMídia e o Portal Jornal FortNews têm a satisfação de convidar sua empresa para participar oficialmente da edição do Troféu Melhores do Ano CIMBAJU, premiação que reconhece os empreendimentos e profissionais mais admirados de Franco da Rocha, Caieiras, Francisco Morato, Cajamar e Mairiporã.\n\nAs empresas participantes são exibidas nos portais FortMídia e FortNews, com votação popular auditada por WhatsApp (trava anti-duplicidade por número e dispositivo) e gráfico de apuração em tempo real.\n\nPara confirmar a inscrição gratuita na sua categoria, acesse o link oficial de cadastro pelo portal e envie sua logomarca e apresentação comercial.',
+          'O Grupo FortMídia e o Portal Jornal FortNews têm a satisfação de convidá-lo(a) para participar oficialmente do nosso concurso/premiação regional, iniciativa que valoriza e dá visibilidade às marcas, profissionais e lideranças de Franco da Rocha, Caieiras, Francisco Morato, Cajamar e Mairiporã.\n\nA apuração e exibição ocorrem nos portais oficiais FortMídia e Jornal FortNews, com validação antifraude via WhatsApp e acompanhamento em gráfico ao vivo.\n\nPersonalize abaixo o nome do concurso, categoria, prazos e dados da empresa ou participante antes de gerar o PDF oficial.',
         highlights: [
-          'Cadastro gratuito diretamente pelo portal na categoria da sua empresa',
+          'Divulgação simultânea nos portais oficiais FortMídia e Jornal FortNews',
           'Votação segura validada por WhatsApp + trava anti-duplicidade',
-          'Acompanhamento de votos e ranking em gráfico ao vivo nos dois portais',
-          'Solenidade oficial de entrega do Troféu Melhores do Ano CIMBAJU',
+          'Acompanhamento do ranking em gráfico ao vivo para o público',
+          'Cobertura jornalística e solenidade oficial de premiação',
         ],
         closingLine:
-          'Dúvidas ou suporte comercial: WhatsApp (11) 95779-2424 · comercial@fortmidia.com.br.',
+          'Dúvidas ou confirmação de participação: WhatsApp (11) 95779-2424 · comercial@fortmidia.com.br.',
         senderName: 'Emerson Carneiro dos Santos',
         senderRole: 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / Jornal FortNews',
         senderEmail: OFFICIAL_EMAIL,
         senderPhone: '(11) 95779-2424',
-        headerLogoUrl: OFFICIAL_FORTMIDIA_LOGO_URL,
+        contestName: awardConfig.title || 'Troféu Melhores do Ano CIMBAJU',
+        contestEdition: `Edição ${awardConfig.editionYear || '2026'}`,
+        contestCategory: awardCategories[0]?.name || 'Geral / Todas as Categorias',
+        contestDeadline: `Inscrições até ${awardConfig.registrationDeadline || '20/12/2026'} · Votação até ${awardConfig.votingDeadline || '20/01/2027'}`,
+        contestLocation:
+          awardConfig.ceremonyLocation ||
+          'CIMBAJU — Franco da Rocha, Caieiras, Francisco Morato, Cajamar e Mairiporã',
+        contestRegistrationUrl: portalUrls.fortmidiaRegistrationUrl,
+        headerLogoUrl: DUAL_LETTERHEAD_TOKEN,
         accentColor: '#D4AF37',
       },
     };
@@ -288,10 +314,15 @@ export const LettersModule: React.FC = () => {
     updateOfficialLetter(selectedLetter.id, patch);
   };
 
+  const resolveBrandHeaderValue = (brand: 'fortnews' | 'fortmidia' | 'ambos'): string => {
+    if (brand === 'ambos') return DUAL_LETTERHEAD_TOKEN;
+    if (brand === 'fortnews') return OFFICIAL_FORTNEWS_LOGO_URL;
+    return OFFICIAL_FORTMIDIA_LOGO_URL;
+  };
+
   const handleExplicitSave = () => {
     if (!selectedLetter) return;
-    const officialLogo =
-      selectedBrand === 'fortnews' ? OFFICIAL_FORTNEWS_LOGO_URL : OFFICIAL_FORTMIDIA_LOGO_URL;
+    const officialLogo = resolveBrandHeaderValue(selectedBrand);
     updateOfficialLetter(selectedLetter.id, {
       ...selectedLetter,
       headerLogoUrl: officialLogo,
@@ -304,8 +335,7 @@ export const LettersModule: React.FC = () => {
     if (!selectedLetter) return;
     const codeNum = String(Math.floor(100 + Math.random() * 899));
     const newCode = `${LETTER_TYPE_PREFIX[selectedLetter.type]}-2026-${codeNum}`;
-    const officialLogo =
-      selectedBrand === 'fortnews' ? OFFICIAL_FORTNEWS_LOGO_URL : OFFICIAL_FORTMIDIA_LOGO_URL;
+    const officialLogo = resolveBrandHeaderValue(selectedBrand);
     const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = selectedLetter;
     const created = addOfficialLetter({
       ...rest,
@@ -332,14 +362,42 @@ export const LettersModule: React.FC = () => {
     flashNotice(`Programa "${show.title}" vinculado à Carta Convite.`);
   };
 
+  const handleSyncActiveAwardConfig = () => {
+    if (!selectedLetter) return;
+    const contestTitle = awardConfig.title || 'Troféu Melhores do Ano CIMBAJU';
+    handlePatch({
+      contestName: contestTitle,
+      contestEdition: `Edição ${awardConfig.editionYear || '2026'}`,
+      contestDeadline: `Inscrições até ${awardConfig.registrationDeadline} · Votação até ${awardConfig.votingDeadline}`,
+      contestLocation: awardConfig.ceremonyLocation,
+      contestRegistrationUrl: portalUrls.fortmidiaRegistrationUrl,
+      subjectRef: `REF: CONVITE OFICIAL DE PARTICIPAÇÃO — ${contestTitle.toUpperCase()}`,
+    });
+    flashNotice(`Dados do concurso "${contestTitle}" sincronizados na carta.`);
+  };
+
+  const handleApplyAwardNominee = (nomineeId: string) => {
+    if (!selectedLetter) return;
+    const nominee = awardNominees.find((n) => n.id === nomineeId);
+    if (!nominee) return;
+    const catName = awardCategories.find((c) => c.id === nominee.categoryId)?.name || '';
+    handlePatch({
+      recipientCompany: nominee.companyName,
+      recipientName: nominee.responsibleName || 'À Diretoria Executiva',
+      recipientRole: `Representante Legal · ${nominee.city}`,
+      recipientContact: [nominee.whatsapp, nominee.email].filter(Boolean).join(' · '),
+      contestCategory: catName || selectedLetter.contestCategory,
+    });
+    flashNotice(`Dados de "${nominee.companyName}" aplicados à Carta Convite.`);
+  };
+
   const handleDownloadPdf = async () => {
     if (!selectedLetter) return;
     setExportingPdf(true);
     try {
       const normalizedLetter: OfficialLetterDocument = {
         ...selectedLetter,
-        headerLogoUrl:
-          selectedBrand === 'fortnews' ? OFFICIAL_FORTNEWS_LOGO_URL : OFFICIAL_FORTMIDIA_LOGO_URL,
+        headerLogoUrl: resolveBrandHeaderValue(selectedBrand),
         senderEmail: selectedLetter.senderEmail?.trim() || OFFICIAL_EMAIL,
       };
       await downloadOfficialLetterPdf(normalizedLetter, siteSettings);
@@ -358,6 +416,18 @@ export const LettersModule: React.FC = () => {
       `A/C: ${selectedLetter.recipientName} (${selectedLetter.recipientCompany})`,
       selectedLetter.type === 'convite_podcast' && selectedLetter.podcastShowTitle
         ? `🎙️ Programa: ${selectedLetter.podcastShowTitle} · ${selectedLetter.podcastEpisodeDate} · ${selectedLetter.podcastEpisodeTime}`
+        : '',
+      selectedLetter.type === 'convite_melhores_ano' && selectedLetter.contestName
+        ? `🏆 Concurso/Premiação: ${selectedLetter.contestName}${selectedLetter.contestEdition ? ` (${selectedLetter.contestEdition})` : ''}`
+        : '',
+      selectedLetter.type === 'convite_melhores_ano' && selectedLetter.contestCategory
+        ? `📌 Categoria: ${selectedLetter.contestCategory}`
+        : '',
+      selectedLetter.type === 'convite_melhores_ano' && selectedLetter.contestDeadline
+        ? `📅 Prazos: ${selectedLetter.contestDeadline}`
+        : '',
+      selectedLetter.type === 'convite_melhores_ano' && selectedLetter.contestRegistrationUrl
+        ? `🔗 Link de Participação: ${selectedLetter.contestRegistrationUrl}`
         : '',
       '',
       selectedLetter.greeting,
@@ -409,7 +479,7 @@ export const LettersModule: React.FC = () => {
           </button>
           {(
             [
-              ['convite_melhores_ano', 'Convite Melhores do Ano'],
+              ['convite_melhores_ano', 'Convite Concurso / Premiação'],
               ['convite_empresarial', 'Convite Empresarial'],
               ['convite_podcast', 'Convite Podcast'],
               ['apresentacao_fortmidia', 'Apresentação FortMídia'],
@@ -565,7 +635,9 @@ export const LettersModule: React.FC = () => {
                         headerLogoUrl:
                           nextType === 'convite_podcast'
                             ? OFFICIAL_FORTNEWS_LOGO_URL
-                            : OFFICIAL_FORTMIDIA_LOGO_URL,
+                            : nextType === 'convite_melhores_ano'
+                              ? DUAL_LETTERHEAD_TOKEN
+                              : OFFICIAL_FORTMIDIA_LOGO_URL,
                       });
                     }}
                     className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
@@ -666,6 +738,179 @@ export const LettersModule: React.FC = () => {
                 </div>
               )}
 
+              {/* Customizable Contest / Award Panel when convite_melhores_ano */}
+              {selectedLetter.type === 'convite_melhores_ano' && (
+                <div className="rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/5 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4AF37]">
+                      <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                      Personalizar Concurso / Premiação (Melhores do Ano e Outros)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleSyncActiveAwardConfig}
+                        className="rounded-md border border-[#D4AF37]/40 bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/15 cursor-pointer"
+                      >
+                        Usar Troféu Atual
+                      </button>
+                      {awardNominees.length > 0 && (
+                        <select
+                          aria-label="Puxar empresa já cadastrada"
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              handleApplyAwardNominee(e.target.value);
+                              e.target.value = '';
+                            }
+                          }}
+                          defaultValue=""
+                          className="rounded-md border border-white/15 bg-[#0A0A0A] px-2 py-1 text-[11px] text-zinc-200 max-w-[180px]"
+                        >
+                          <option value="" disabled>
+                            Puxar Empresa Inscrita...
+                          </option>
+                          {awardNominees.map((nom) => (
+                            <option key={nom.id} value={nom.id}>
+                              {nom.companyName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Nome do Concurso / Premiação
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedLetter.contestName || ''}
+                        onChange={(e) => handlePatch({ contestName: e.target.value })}
+                        placeholder="Ex: Troféu Melhores do Ano CIMBAJU, Concurso Miss Regional..."
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">Edição / Ano</label>
+                      <input
+                        type="text"
+                        value={selectedLetter.contestEdition || ''}
+                        onChange={(e) => handlePatch({ contestEdition: e.target.value })}
+                        placeholder="Ex: Edição 2026"
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Categoria / Modalidade (editável para qualquer concurso)
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedLetter.contestCategory || ''}
+                        onChange={(e) => handlePatch({ contestCategory: e.target.value })}
+                        placeholder="Ex: Imobiliária, Odonto, Miss Simpatia..."
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Atalho Categoria do Troféu
+                      </label>
+                      <select
+                        aria-label="Selecionar categoria do Troféu"
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            handlePatch({ contestCategory: e.target.value });
+                            e.target.value = '';
+                          }
+                        }}
+                        defaultValue=""
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200"
+                      >
+                        <option value="" disabled>
+                          Escolher categoria rápida...
+                        </option>
+                        <option value="Todas as Categorias / Segmento Indicado">
+                          Todas as Categorias / Geral
+                        </option>
+                        {awardCategories.map((cat) => (
+                          <option key={cat.id} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Cronograma / Prazos
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedLetter.contestDeadline || ''}
+                        onChange={(e) => handlePatch({ contestDeadline: e.target.value })}
+                        placeholder="Ex: Inscrições até 20/12 · Cerimônia 30/01"
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Local / Abrangência
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedLetter.contestLocation || ''}
+                        onChange={(e) => handlePatch({ contestLocation: e.target.value })}
+                        placeholder="Ex: CIMBAJU — 5 cidades da região"
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <label className="block text-[10px] text-zinc-400">
+                        Link Oficial de Inscrição / Participação
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePatch({ contestRegistrationUrl: portalUrls.fortmidiaRegistrationUrl })
+                          }
+                          className="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-[#fa6607] cursor-pointer"
+                        >
+                          Link FortMídia
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePatch({ contestRegistrationUrl: portalUrls.fortnewsRegistrationUrl })
+                          }
+                          className="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-[#fa6607] cursor-pointer"
+                        >
+                          Link FortNews
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={selectedLetter.contestRegistrationUrl || ''}
+                      onChange={(e) => handlePatch({ contestRegistrationUrl: e.target.value })}
+                      placeholder="https://fortmidia.com.br/#/melhores-do-ano?aba=cadastro"
+                      className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Recipient Fields */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -754,34 +999,57 @@ export const LettersModule: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  Frase de Encerramento / Chamada Final
+                </label>
+                <input
+                  type="text"
+                  value={selectedLetter.closingLine}
+                  onChange={(e) => handlePatch({ closingLine: e.target.value })}
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white"
+                />
+              </div>
+
               {/* Official Brand Letterhead Toggle + Accent Color */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">
                     Timbre Oficial do PDF
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => handlePatch({ headerLogoUrl: OFFICIAL_FORTMIDIA_LOGO_URL })}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer transition-colors ${
+                      className={`rounded-lg border px-2 py-2 text-[11px] font-semibold cursor-pointer transition-colors ${
                         selectedBrand === 'fortmidia'
                           ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
                           : 'border-white/15 bg-[#0A0A0A] text-zinc-400 hover:text-white'
                       }`}
                     >
-                      FortMídia (Oficial)
+                      FortMídia
                     </button>
                     <button
                       type="button"
                       onClick={() => handlePatch({ headerLogoUrl: OFFICIAL_FORTNEWS_LOGO_URL })}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer transition-colors ${
+                      className={`rounded-lg border px-2 py-2 text-[11px] font-semibold cursor-pointer transition-colors ${
                         selectedBrand === 'fortnews'
                           ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
                           : 'border-white/15 bg-[#0A0A0A] text-zinc-400 hover:text-white'
                       }`}
                     >
-                      FortNews (Oficial)
+                      FortNews
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePatch({ headerLogoUrl: DUAL_LETTERHEAD_TOKEN })}
+                      className={`rounded-lg border px-2 py-2 text-[11px] font-semibold cursor-pointer transition-colors ${
+                        selectedBrand === 'ambos'
+                          ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-white'
+                          : 'border-white/15 bg-[#0A0A0A] text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Ambos
                     </button>
                   </div>
                 </div>
@@ -874,7 +1142,13 @@ export const LettersModule: React.FC = () => {
                 <div className="flex items-center gap-2 text-xs text-zinc-300">
                   <Sparkles className="h-4 w-4 text-[#D4AF37]" aria-hidden="true" />
                   <span>
-                    Pré-visualização Papel Timbrado A4 ({selectedBrand === 'fortnews' ? 'FortNews' : 'FortMídia'})
+                    Pré-visualização Papel Timbrado A4 (
+                    {selectedBrand === 'ambos'
+                      ? 'FortMídia + FortNews'
+                      : selectedBrand === 'fortnews'
+                        ? 'FortNews'
+                        : 'FortMídia'}
+                    )
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -919,8 +1193,21 @@ export const LettersModule: React.FC = () => {
                 <div className="p-6 sm:p-8 space-y-5">
                   {/* Letterhead — Always Official FortMídia or Official FortNews Logo */}
                   <div className="flex items-center justify-between gap-4 border-b border-zinc-200 pb-4">
-                    <div className="flex items-center">
-                      {selectedBrand === 'fortnews' ? (
+                    <div className="flex items-center gap-3">
+                      {selectedBrand === 'ambos' ? (
+                        <>
+                          <FortMidiaLogo
+                            onLightSurface
+                            className="h-10 sm:h-12"
+                            alt="Grupo FortMídia — Logo Oficial"
+                          />
+                          <FortNewsLogo
+                            onLightSurface
+                            className="h-9 sm:h-10"
+                            alt="Jornal FortNews — Logo Oficial"
+                          />
+                        </>
+                      ) : selectedBrand === 'fortnews' ? (
                         <FortNewsLogo
                           onLightSurface
                           className="h-11 sm:h-12"
@@ -939,7 +1226,9 @@ export const LettersModule: React.FC = () => {
                         className="text-[10px] font-bold uppercase tracking-wider"
                         style={{ color: selectedLetter.accentColor || '#fa6607' }}
                       >
-                        {LETTER_TYPE_LABELS[selectedLetter.type]}
+                        {selectedLetter.type === 'convite_melhores_ano' && selectedLetter.contestName
+                          ? `Convite · ${selectedLetter.contestName}`
+                          : LETTER_TYPE_LABELS[selectedLetter.type]}
                       </div>
                       <div className="text-xs text-zinc-600">{selectedLetter.dateCityLine}</div>
                       <div className="font-mono text-[10px] text-zinc-400">
@@ -994,6 +1283,54 @@ export const LettersModule: React.FC = () => {
                       </div>
                     </div>
                   )}
+
+                  {/* Contest / Award Preview Box */}
+                  {selectedLetter.type === 'convite_melhores_ano' &&
+                    (selectedLetter.contestName ||
+                      selectedLetter.contestCategory ||
+                      selectedLetter.contestDeadline ||
+                      selectedLetter.contestLocation ||
+                      selectedLetter.contestRegistrationUrl) && (
+                      <div
+                        className="rounded-lg border p-3.5 text-xs space-y-1"
+                        style={{
+                          borderColor: selectedLetter.accentColor || '#D4AF37',
+                          backgroundColor: '#FFFAF0',
+                        }}
+                      >
+                        <div
+                          className="font-bold uppercase text-[11px]"
+                          style={{ color: selectedLetter.accentColor || '#b45309' }}
+                        >
+                          {selectedLetter.contestName || 'Concurso / Premiação'}
+                          {selectedLetter.contestEdition
+                            ? ` · ${selectedLetter.contestEdition}`
+                            : ''}
+                        </div>
+                        {selectedLetter.contestCategory && (
+                          <div className="text-zinc-800">
+                            <strong>Categoria / Modalidade:</strong>{' '}
+                            {selectedLetter.contestCategory}
+                          </div>
+                        )}
+                        {selectedLetter.contestDeadline && (
+                          <div className="text-zinc-800">
+                            <strong>Prazos:</strong> {selectedLetter.contestDeadline}
+                          </div>
+                        )}
+                        {selectedLetter.contestLocation && (
+                          <div className="text-zinc-600 text-[11px]">
+                            <strong>Local / Abrangência:</strong> {selectedLetter.contestLocation}
+                          </div>
+                        )}
+                        {selectedLetter.contestRegistrationUrl && (
+                          <div className="text-zinc-700 text-[11px] break-all">
+                            <strong>Link Oficial:</strong>{' '}
+                            {selectedLetter.contestRegistrationUrl}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                   {/* Body */}
                   <div className="space-y-3 text-xs sm:text-[13px] leading-relaxed text-zinc-700">

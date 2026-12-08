@@ -1129,7 +1129,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
           )}
           {resolvedTab === 'cartas' && <LettersModule />}
-          {resolvedTab === 'melhores_ano' && <AwardsTrophyModule isSuperAdmin={isSuperAdmin} />}
+          {resolvedTab === 'melhores_ano' && (
+            <AwardsTrophyModule
+              isSuperAdmin={isSuperAdmin}
+              onOpenLettersModule={() => setActiveTab('cartas')}
+            />
+          )}
           {resolvedTab === 'clientes' && (
             <ClientPortalBoard
               adminMode
