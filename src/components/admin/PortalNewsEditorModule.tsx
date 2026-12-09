@@ -1166,17 +1166,18 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
                   disabled={photoUploading}
-                  className="flex h-36 w-full flex-col items-center justify-center gap-2 p-4 text-center text-zinc-400 hover:bg-white/[0.03] cursor-pointer"
+                  className="flex min-h-[9.5rem] w-full flex-col items-center justify-center gap-2.5 border-2 border-dashed border-[#fa6607]/45 bg-[#121216] p-4 text-center hover:border-[#fa6607] hover:bg-[#fa6607]/[0.07] transition-all cursor-pointer"
                 >
-                  {photoUploading ? (
-                    <Loader2 className="h-6 w-6 animate-spin text-[#FF6600]" />
-                  ) : (
-                    <Upload className="h-6 w-6 text-[#FF6600]" />
-                  )}
-                  <span className="text-xs font-medium text-zinc-200">
-                    {photoUploading
-                      ? 'Otimizando e carregando foto...'
-                      : 'Clique para subir foto ou arraste a imagem aqui'}
+                  <span className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#fa6607]/25 hover:bg-[#e55a00]">
+                    {photoUploading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {photoUploading ? 'Otimizando e carregando foto...' : 'Selecionar Foto de Capa'}
+                  </span>
+                  <span className="text-[11px] font-medium text-zinc-300">
+                    ou arraste e solte a imagem aqui
                   </span>
                   <span className="text-[10px] text-zinc-500">
                     JPG, PNG ou WebP · Otimização automática para publicação no Portal

@@ -4,7 +4,6 @@ import {
   Check,
   Download,
   Film,
-  Image as ImageIcon,
   Layers,
   Loader2,
   Newspaper,
@@ -24,6 +23,7 @@ import {
 import { NEWS_TERRITORIES, OFFICIAL_BRAND_LOGOS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { PautaSearchPicker } from './PautaSearchPicker';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import {
   exportFramedVideo,
   FramedVideoExportProgress,
@@ -2255,22 +2255,14 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                 {videoFileName ? 'Trocar Vídeo (MP4/MOV)' : 'Enviar Vídeo (MP4 / MOV)'}
               </button>
 
-              <input
-                ref={photoFileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleUploadPhoto}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => photoFileInputRef.current?.click()}
+              <ImageUploadDropzone
+                inputRef={photoFileInputRef}
+                variant="compact"
                 disabled={isExporting}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#16161A] px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <ImageIcon className="h-4 w-4 text-[#fa6607]" aria-hidden="true" />
-                Enviar Foto de Fundo
-              </button>
+                label="Enviar Foto de Fundo"
+                helperText="ou arraste a imagem aqui"
+                onChange={handleUploadPhoto}
+              />
             </div>
 
             {videoFileName && (
@@ -2535,21 +2527,13 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                 {showLogo ? (
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        ref={logoFileInputRef}
-                        type="file"
-                        accept="image/*"
+                      <ImageUploadDropzone
+                        inputRef={logoFileInputRef}
+                        variant="compact"
+                        label="Enviar / Trocar Logo"
+                        helperText="ou arraste e solte aqui"
                         onChange={handleUploadLogo}
-                        className="hidden"
                       />
-                      <button
-                        type="button"
-                        onClick={() => logoFileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/50 bg-[#fa6607]/15 px-3 py-2 text-xs font-semibold text-white hover:bg-[#fa6607]/25 cursor-pointer"
-                      >
-                        <Upload className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
-                        Enviar / Trocar Logo
-                      </button>
                       <button
                         type="button"
                         onClick={() => {

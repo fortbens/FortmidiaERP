@@ -26,6 +26,7 @@ import { ALL_ADMIN_TABS, ROLE_PRESETS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { AdminTabId, TeamMember, TeamRole, UserPermissions } from '../../types/fortmidia';
 import { MediaFrame } from '../MediaFrame';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 
 const TEAM_ROLES: TeamRole[] = [
   'Super Admin / Diretoria',
@@ -537,16 +538,13 @@ export const TeamUsersModule: React.FC = () => {
                   className="h-full w-full object-cover"
                 />
               </div>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#121215] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/5 cursor-pointer">
-                <Upload className="h-3.5 w-3.5 text-[#FF6600]" aria-hidden="true" />
-                Enviar Foto de Perfil
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handlePhotoUpload(e, setAvatarUrl)}
-                />
-              </label>
+              <ImageUploadDropzone
+                variant="default"
+                label="Enviar Foto de Perfil"
+                helperText="ou arraste e solte a foto aqui"
+                onChange={(e) => handlePhotoUpload(e, setAvatarUrl)}
+                className="w-full"
+              />
               <input
                 type="text"
                 value={avatarUrl}
@@ -789,8 +787,26 @@ export const TeamUsersModule: React.FC = () => {
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="relative h-14 w-14 shrink-0">
-                    <div className="h-14 w-14 overflow-hidden rounded-full border border-white/15 bg-[#0A0A0A]">
+                  <div
+                    className="relative h-14 w-14 shrink-0"
+                    onDragOver={(e) => {
+                      if (isSuperAdmin) e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                      if (!isSuperAdmin) return;
+                      e.preventDefault();
+                      const files = e.dataTransfer?.files;
+                      if (files && files.length > 0 && files[0].type.startsWith('image/')) {
+                        handlePhotoUpload(
+                          { target: { files, value: '' } } as unknown as React.ChangeEvent<HTMLInputElement>,
+                          (url) => {
+                            void updateTeamMember(member.id, { avatarUrl: url });
+                          }
+                        );
+                      }
+                    }}
+                  >
+                    <div className="h-14 w-14 overflow-hidden rounded-full border-2 border-[#fa6607]/60 bg-[#0A0A0A]">
                       <MediaFrame
                         src={member.avatarUrl}
                         alt={member.name}
@@ -799,8 +815,8 @@ export const TeamUsersModule: React.FC = () => {
                     </div>
                     {isSuperAdmin && (
                       <label
-                        title="Alterar foto de perfil"
-                        className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-[#18181B] text-[#FF6600] hover:bg-[#FF6600] hover:text-white cursor-pointer"
+                        title="Clique ou arraste uma foto para alterar"
+                        className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-white/30 bg-[#fa6607] text-white shadow-md hover:bg-[#e55a00] hover:scale-110 transition-transform cursor-pointer"
                       >
                         <Upload className="h-3 w-3" aria-hidden="true" />
                         <input
@@ -1029,20 +1045,17 @@ export const TeamUsersModule: React.FC = () => {
                     className="h-full w-full object-cover"
                   />
                 </div>
-                <label className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#121215] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/5 cursor-pointer">
-                  <Upload className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
-                  Trocar Foto
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) =>
-                      handlePhotoUpload(e, (url) =>
-                        setEditingProfileDraft((prev) => (prev ? { ...prev, avatarUrl: url } : prev))
-                      )
-                    }
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="default"
+                  label="Trocar Foto de Perfil"
+                  helperText="ou arraste e solte a foto aqui"
+                  onChange={(e) =>
+                    handlePhotoUpload(e, (url) =>
+                      setEditingProfileDraft((prev) => (prev ? { ...prev, avatarUrl: url } : prev))
+                    )
+                  }
+                  className="w-full"
+                />
                 <input
                   type="text"
                   value={editingProfileDraft.avatarUrl}

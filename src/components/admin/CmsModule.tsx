@@ -28,6 +28,7 @@ import { GalleryCategory, NewsSeal, QuotaCategory, SiteCmsPreset } from '../../t
 import { processUploadedLogo, processUploadedPhoto } from '../../utils/imageUpload';
 import { MediaFrame } from '../MediaFrame';
 import { FortMidiaLogo } from '../FortMidiaLogo';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import { CmsFaviconVideosTab } from './CmsFaviconVideosTab';
 
 type CmsSubTab =
@@ -855,40 +856,28 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                     placeholder="Nome do modelo (ex: FortMídia Nova Marca 2026)"
                     className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#121215] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FF6600] focus:outline-none disabled:opacity-50"
                   />
-                  <label
-                    className={`inline-flex items-center gap-1.5 rounded-lg bg-[#FF6600] px-3 py-1.5 text-xs font-semibold text-white ${
-                      brandLockedForOperator || uploadingLogo
-                        ? 'opacity-50 pointer-events-none'
-                        : 'hover:bg-[#e55a00] cursor-pointer'
-                    }`}
-                  >
-                    {uploadingLogo ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    {uploadingLogo ? 'Otimizando e Salvando...' : 'Subir Novo Modelo Oficial'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={brandLockedForOperator || uploadingLogo}
-                      className="hidden"
-                      onChange={(e) => {
-                        const rawName = e.target.files?.[0]?.name || '';
-                        const fallbackLabel = rawName
-                          .replace(/\.[^.]+$/, '')
-                          .replace(/[_-]+/g, ' ')
-                          .trim();
-                        const chosenLabel =
-                          newOfficialLogoLabel.trim() || fallbackLabel || undefined;
-                        void handleImageFileUpload(
-                          e,
-                          (url) => handleAddOfficialBrandLogo(url, chosenLabel, true),
-                          'logo'
-                        );
-                      }}
-                    />
-                  </label>
+                  <ImageUploadDropzone
+                    variant="inline"
+                    disabled={brandLockedForOperator || uploadingLogo}
+                    loading={uploadingLogo}
+                    loadingLabel="Otimizando e Salvando..."
+                    label="Subir Novo Modelo Oficial"
+                    helperText="ou arraste e solte o logo"
+                    onChange={(e) => {
+                      const rawName = e.target.files?.[0]?.name || '';
+                      const fallbackLabel = rawName
+                        .replace(/\.[^.]+$/, '')
+                        .replace(/[_-]+/g, ' ')
+                        .trim();
+                      const chosenLabel =
+                        newOfficialLogoLabel.trim() || fallbackLabel || undefined;
+                      void handleImageFileUpload(
+                        e,
+                        (url) => handleAddOfficialBrandLogo(url, chosenLabel, true),
+                        'logo'
+                      );
+                    }}
+                  />
                 </div>
               </div>
 
@@ -1361,22 +1350,20 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                 URL da Imagem ou Upload
               </label>
-              <div className="flex gap-2">
+              <div className="space-y-2">
                 <input
                   type="text"
                   value={qImage}
                   onChange={(e) => setQImage(e.target.value)}
-                  className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
+                  placeholder="URL da imagem ou envie abaixo..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
                 />
-                <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 cursor-pointer">
-                  <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleImageFileUpload(e, setQImage)}
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="compact"
+                  label="Enviar Imagem do Serviço"
+                  helperText="ou arraste e solte aqui"
+                  onChange={(e) => handleImageFileUpload(e, setQImage)}
+                />
               </div>
             </div>
 
@@ -1532,22 +1519,20 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                 Imagem (Upload ou URL)
               </label>
-              <div className="flex gap-2">
+              <div className="space-y-2">
                 <input
                   type="text"
                   value={gImageUrl}
                   onChange={(e) => setGImageUrl(e.target.value)}
-                  className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
+                  placeholder="URL da imagem ou envie abaixo..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
                 />
-                <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 cursor-pointer">
-                  <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleImageFileUpload(e, setGImageUrl)}
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="compact"
+                  label="Enviar Imagem para Galeria"
+                  helperText="ou arraste e solte aqui"
+                  onChange={(e) => handleImageFileUpload(e, setGImageUrl)}
+                />
               </div>
             </div>
 
@@ -1751,24 +1736,22 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                 Imagem Ilustrativa do Pop-up
               </label>
-              <div className="flex gap-2">
+              <div className="space-y-2">
                 <input
                   type="text"
                   value={popupConfig.imageUrl}
                   onChange={(e) => updatePopupConfig({ imageUrl: e.target.value })}
-                  className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
+                  placeholder="URL da imagem ou envie abaixo..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
                 />
-                <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 cursor-pointer">
-                  <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleImageFileUpload(e, (url) => updatePopupConfig({ imageUrl: url }))
-                    }
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="compact"
+                  label="Enviar Imagem do Pop-up"
+                  helperText="ou arraste e solte aqui"
+                  onChange={(e) =>
+                    handleImageFileUpload(e, (url) => updatePopupConfig({ imageUrl: url }))
+                  }
+                />
               </div>
             </div>
 
@@ -1966,44 +1949,38 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                   ))}
                 </div>
               )}
-              <div className="flex items-center gap-2">
+              <div className="space-y-2">
                 <input
                   type="text"
                   disabled={brandLockedForOperator}
                   value={newsPortalSettings.logoUrl}
                   onChange={(e) => updateNewsPortalSettings({ logoUrl: e.target.value })}
-                  className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white disabled:opacity-50"
+                  placeholder="URL do logotipo ou envie abaixo..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white disabled:opacity-50"
                 />
-                <label
-                  className={`inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 ${
-                    brandLockedForOperator || uploadingLogo
-                      ? 'opacity-50 pointer-events-none'
-                      : 'cursor-pointer'
-                  }`}
-                >
-                  <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={brandLockedForOperator || uploadingLogo}
-                    className="hidden"
-                    onChange={(e) =>
-                      void handleImageFileUpload(
-                        e,
-                        async (url) => {
-                          updateNewsPortalSettings({ logoUrl: url });
-                          const res = await saveCmsChangesNow();
-                          flashNotice(
-                            res.ok
-                              ? 'Logo do Jornal FortNews enviado e salvo permanentemente!'
-                              : res.message
-                          );
-                        },
-                        'logo'
-                      )
-                    }
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="compact"
+                  disabled={brandLockedForOperator || uploadingLogo}
+                  loading={uploadingLogo}
+                  loadingLabel="Enviando logo..."
+                  label="Enviar Logo do Jornal FortNews"
+                  helperText="ou arraste e solte aqui"
+                  onChange={(e) =>
+                    void handleImageFileUpload(
+                      e,
+                      async (url) => {
+                        updateNewsPortalSettings({ logoUrl: url });
+                        const res = await saveCmsChangesNow();
+                        flashNotice(
+                          res.ok
+                            ? 'Logo do Jornal FortNews enviado e salvo permanentemente!'
+                            : res.message
+                        );
+                      },
+                      'logo'
+                    )
+                  }
+                />
               </div>
             </div>
 

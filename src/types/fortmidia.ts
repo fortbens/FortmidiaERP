@@ -771,6 +771,10 @@ export interface MarketingArtPreset {
   broadcastGuestLogoScale?: number;
   broadcastGuestLogoPosition?: 'near_guest' | 'top_right' | 'bottom_corner' | 'center_below';
   broadcastGuestLogoBg?: 'none' | 'white_pill' | 'dark_pill';
+  broadcastTextPosV?: 'auto' | 'top' | 'center' | 'bottom';
+  broadcastTextAlign?: 'auto' | 'left' | 'center' | 'right';
+  broadcastTextOffsetX?: number;
+  broadcastTextOffsetY?: number;
   lockedBySuperAdmin: boolean;
   updatedBy: string;
   updatedAt: string;

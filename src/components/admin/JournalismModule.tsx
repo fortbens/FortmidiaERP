@@ -40,6 +40,7 @@ import {
 } from '../../types/fortmidia';
 import { SocialCreativeModal } from './SocialCreativeModal';
 import { FloatingHorizontalScroll } from '../FloatingHorizontalScroll';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import { matchesPautaQuery } from '../../utils/pautaCode';
 import {
   getVideoEmbedUrl,
@@ -925,18 +926,16 @@ export const JournalismModule: React.FC = () => {
                     className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#121215] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
                   />
                 )}
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF6600]/40 bg-[#FF6600]/15 px-3 py-2 text-xs font-semibold text-[#FF6600] hover:bg-[#FF6600]/25 cursor-pointer">
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  Foto
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
+                <div className="w-full sm:w-auto sm:min-w-[260px]">
+                  <ImageUploadDropzone
+                    variant="compact"
+                    label="Enviar Foto de Capa"
+                    helperText="ou arraste e solte aqui"
                     onChange={(e) => {
                       void handleImageUpload(e, setNewImageUrl);
                     }}
                   />
-                </label>
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1761,13 +1760,11 @@ export const JournalismModule: React.FC = () => {
                     className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#121215] px-3 py-2 text-xs text-white focus:border-[#FF6600] focus:outline-none"
                   />
                 )}
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF6600]/40 bg-[#FF6600]/15 px-3 py-2 text-xs font-semibold text-[#FF6600] hover:bg-[#FF6600]/25 cursor-pointer shrink-0">
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  Foto Capa
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
+                <div className="w-full sm:w-auto sm:min-w-[260px]">
+                  <ImageUploadDropzone
+                    variant="compact"
+                    label="Enviar Foto Capa"
+                    helperText="ou arraste e solte aqui"
                     onChange={(e) => {
                       void handleImageUpload(e, (url) => {
                         setReviewingArticle({ ...reviewingArticle, imageUrl: url });
@@ -1775,7 +1772,7 @@ export const JournalismModule: React.FC = () => {
                       });
                     }}
                   />
-                </label>
+                </div>
               </div>
             </div>
 

@@ -19,7 +19,6 @@ import {
   Sliders,
   Trash2,
   Trophy,
-  Upload,
   X,
   XCircle,
 } from 'lucide-react';
@@ -35,6 +34,7 @@ import {
 } from '../../utils/awardsShare';
 import { processUploadedLogo } from '../../utils/imageUpload';
 import { MediaFrame } from '../MediaFrame';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 
 interface AwardsTrophyModuleProps {
   isSuperAdmin: boolean;
@@ -1460,27 +1460,17 @@ export const AwardsTrophyModule: React.FC<AwardsTrophyModuleProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#0A0A0A] p-3">
-              <div className="flex items-center gap-3">
-                {nomFormLogoUrl && (
-                  <MediaFrame
-                    src={nomFormLogoUrl}
-                    alt="Logo"
-                    className="h-10 w-10 rounded bg-white object-contain p-0.5"
-                  />
-                )}
-                <span className="text-xs text-zinc-300">Logomarca da Empresa</span>
-              </div>
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-zinc-200 hover:border-[#fa6607] cursor-pointer">
-                <Upload className="h-3.5 w-3.5 text-[#fa6607]" />
-                Enviar Logo
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleNomineeLogoUpload}
-                  className="sr-only"
-                />
-              </label>
+            <div className="space-y-2 rounded-lg border border-white/10 bg-[#0A0A0A] p-3">
+              <div className="text-xs font-medium text-zinc-300">Logomarca da Empresa</div>
+              <ImageUploadDropzone
+                variant="compact"
+                accept="image/png,image/jpeg,image/webp"
+                label={nomFormLogoUrl ? 'Trocar Logo da Empresa' : 'Enviar Logo da Empresa'}
+                helperText="ou arraste e solte PNG/JPG/WebP"
+                previewUrl={nomFormLogoUrl || undefined}
+                onClear={() => setNomFormLogoUrl('')}
+                onChange={handleNomineeLogoUpload}
+              />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

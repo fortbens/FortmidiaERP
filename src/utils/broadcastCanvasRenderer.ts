@@ -18,6 +18,8 @@ export type BroadcastGuestLogoPosition =
   | 'bottom_corner'
   | 'center_below';
 export type BroadcastGuestLogoBg = 'none' | 'white_pill' | 'dark_pill';
+export type BroadcastTextPosV = 'auto' | 'top' | 'center' | 'bottom';
+export type BroadcastTextAlign = 'auto' | 'left' | 'center' | 'right';
 
 export interface BroadcastRenderConfig {
   W: number;
@@ -58,6 +60,10 @@ export interface BroadcastRenderConfig {
   dateLine: string;
   channelLine: string;
   showFooterSlogan: boolean;
+  textPosV?: BroadcastTextPosV;
+  textAlign?: BroadcastTextAlign;
+  textOffsetX?: number;
+  textOffsetY?: number;
 
   // Speakers
   personCount: 1 | 2;
@@ -772,6 +778,10 @@ export function renderFortNewsBroadcastCanvas(
     guestLogoScale = 100,
     guestLogoPosition = 'near_guest',
     guestLogoBg = 'white_pill',
+    textPosV = 'auto',
+    textAlign = 'auto',
+    textOffsetX = 0,
+    textOffsetY = 0,
   } = config;
 
   const isVertical = H > W * 1.05;
@@ -1042,6 +1052,18 @@ export function renderFortNewsBroadcastCanvas(
   // ------------------------------------------------------------------
   if (isVertical) {
     let cursorY = Math.round(H * 0.032);
+    const shiftX = (textOffsetX / 100) * (W * 0.22);
+    const shiftY = (textOffsetY / 100) * (H * 0.22);
+    const resolvedVAlign: 'left' | 'center' | 'right' =
+      textAlign === 'auto' ? 'center' : textAlign;
+    const textAnchorX =
+      (resolvedVAlign === 'left'
+        ? Math.round(W * 0.065)
+        : resolvedVAlign === 'right'
+          ? Math.round(W * 0.935)
+          : W / 2) + shiftX;
+    const maxTextW = W * 0.88;
+    const useCustomVerticalFlow = textPosV !== 'auto';
 
     if (showTopBrandBadge) {
       const badgeW = Math.round(W * 0.42);
@@ -1055,12 +1077,14 @@ export function renderFortNewsBroadcastCanvas(
         brandLogoImg,
         useCustomTopBrandLogo
       );
-      cursorY += badgeH + Math.round(H * 0.022);
+      cursorY += badgeH + Math.round(H * 0.02);
     }
 
-    // Top Title Block (Program Logo/Gold Title OR Two-tone Stacked Headline)
+    // Program Logo/Gold Title when duo_center
     if (template === 'duo_center' && config.programBadgeStyle !== 'none') {
-      const progBoxH = Math.round(H * (isTall916 ? 0.135 : 0.145));
+      const progBoxH = Math.round(
+        H * (useCustomVerticalFlow && textPosV === 'top' ? 0.1 : isTall916 ? 0.135 : 0.145)
+      );
       drawProgramBadgeOrGoldTitle(
         ctx,
         W / 2,
@@ -1069,14 +1093,269 @@ export function renderFortNewsBroadcastCanvas(
         progBoxH,
         config
       );
-      cursorY += progBoxH + Math.round(H * 0.014);
-    } else if (upperLine1 || upperLine2) {
-      // Stacked Bold Two-Tone Headline at Top (like Attachments #3 & #7)
+      cursorY += progBoxH + Math.round(H * 0.012);
+    }
+
+    // Helper to draw full vertical typography stack at any Y
+    const headPxV = Math.round(
+      Math.max(46, headlineSize * (useCustomVerticalFlow ? 1.25 : 1.48)) *
+        unitX *
+        (isTall916 ? 1 : 0.85)
+    );
+    const namesPxV = Math.round((isTall916 ? 50 : 42) * unitX);
+    const rolePxV = Math.round((isTall916 ? 33 : 27) * unitX);
+    const datePxV = Math.round((isTall916 ? 40 : 34) * unitX);
+    const chPxV = Math.round((isTall916 ? 30 : 24) * unitX);
+
+    const measureVerticalStack = () => {
+      ctx.save();
+      ctx.font = `900 ${headPxV}px "Plus Jakarta Sans", Impact, sans-serif`;
+      const l1 = upperLine1 ? wrapBroadcastLines(ctx, upperLine1, maxTextW).slice(0, 2) : [];
+      const l2 = upperLine2 ? wrapBroadcastLines(ctx, upperLine2, maxTextW).slice(0, 2) : [];
+      ctx.font = `900 ${namesPxV}px "Plus Jakarta Sans", Inter, sans-serif`;
+      const nLines = wrapBroadcastLines(ctx, upperNames, maxTextW).slice(0, 2);
+      ctx.restore();
+
+      let totalH =
+        l1.length * Math.round(headPxV * 1.06) +
+        l2.length * Math.round(headPxV * 1.06) +
+        (l1.length + l2.length > 0 ? Math.round(H * 0.012) : 0) +
+        nLines.length * Math.round(namesPxV * 1.12);
+      if (upperRole) totalH += 4 + Math.round(rolePxV * 1.32);
+      if (showDateTag && dateLine.trim()) totalH += 8 + Math.round(datePxV * 1.24);
+      if (showDateTag && channelLine.trim()) totalH += 4 + Math.round(chPxV * 1.25);
+      return { l1, l2, nLines, totalH };
+    };
+
+    const drawVerticalStack = (startY: number) => {
+      const { l1, l2, nLines, totalH } = measureVerticalStack();
+      let y = startY;
+      ctx.save();
+      ctx.textAlign = resolvedVAlign;
+      ctx.textBaseline = 'top';
+      ctx.shadowColor = 'rgba(0,0,0,0.72)';
+      ctx.shadowBlur = 14;
+
+      if (l1.length > 0) {
+        ctx.font = `900 ${headPxV}px "Plus Jakarta Sans", Impact, sans-serif`;
+        ctx.fillStyle = '#FFFFFF';
+        for (const ln of l1) {
+          ctx.fillText(ln, textAnchorX, y, maxTextW);
+          y += Math.round(headPxV * 1.06);
+        }
+      }
+      if (l2.length > 0) {
+        ctx.font = `900 ${headPxV}px "Plus Jakarta Sans", Impact, sans-serif`;
+        ctx.fillStyle = accentColor;
+        for (const ln of l2) {
+          ctx.fillText(ln, textAnchorX, y, maxTextW);
+          y += Math.round(headPxV * 1.06);
+        }
+      }
+      if (l1.length + l2.length > 0) {
+        y += Math.round(H * 0.012);
+      }
+
+      ctx.font = `900 ${namesPxV}px "Plus Jakarta Sans", Inter, sans-serif`;
+      ctx.fillStyle = '#FFFFFF';
+      for (const ln of nLines) {
+        ctx.fillText(ln, textAnchorX, y, maxTextW);
+        y += Math.round(namesPxV * 1.12);
+      }
+
+      if (upperRole) {
+        ctx.fillStyle = template === 'duo_split_right' ? '#D4D4D8' : accentColor;
+        ctx.font = `700 ${rolePxV}px "Plus Jakarta Sans", Inter, sans-serif`;
+        ctx.fillText(upperRole, textAnchorX, y + 4, maxTextW);
+        y += Math.round(rolePxV * 1.32);
+      }
+
+      if (showDateTag && (dateLine.trim() || channelLine.trim())) {
+        if (dateLine.trim()) {
+          ctx.fillStyle = template === 'duo_split_right' ? '#FFFFFF' : accentColor;
+          ctx.font = `900 ${datePxV}px "Plus Jakarta Sans", Inter, sans-serif`;
+          ctx.fillText(dateLine.trim().toUpperCase(), textAnchorX, y + 8, maxTextW);
+          y += Math.round(datePxV * 1.24);
+        }
+        if (channelLine.trim()) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `800 ${chPxV}px "Plus Jakarta Sans", Inter, sans-serif`;
+          ctx.fillText(channelLine.trim().toUpperCase(), textAnchorX, y + 4, maxTextW);
+          y += Math.round(chPxV * 1.25);
+        }
+      }
+
+      ctx.restore();
+      return { endY: y, totalH };
+    };
+
+    if (useCustomVerticalFlow) {
+      const stackMetrics = measureVerticalStack();
+      const footerReserve = showFooterSlogan ? Math.round(H * 0.075) : Math.round(H * 0.035);
+      let portraitTop = Math.max(cursorY, Math.round(H * 0.25));
+      let portraitBottom = H - Math.round(H * 0.08);
+      let topDoneEndY = cursorY;
+
+      if (textPosV === 'top') {
+        const topStartY = Math.max(Math.round(H * 0.04), cursorY + shiftY);
+        const res = drawVerticalStack(topStartY);
+        topDoneEndY = res.endY;
+        portraitTop = Math.min(H - 380, Math.max(Math.round(H * 0.34), topDoneEndY + Math.round(H * 0.018)));
+      }
+
+      const portraitH = Math.max(340, portraitBottom - portraitTop);
+      if (personCount === 1 || template === 'solo_right') {
+        const soloSpeaker = secondaryRight.img ? secondaryRight : primaryLeft;
+        drawStudioSpeakerPortrait(
+          ctx,
+          soloSpeaker.img,
+          soloSpeaker.name || 'FN',
+          {
+            x: Math.round(W * 0.1),
+            y: portraitTop,
+            w: Math.round(W * 0.8),
+            h: portraitH,
+          },
+          {
+            photoStyle,
+            scalePct: soloSpeaker.scale,
+            offsetXPct: soloSpeaker.ox,
+            offsetYPct: soloSpeaker.oy,
+            accentColor,
+            fadeBottomStartPct: textPosV === 'bottom' ? 0.52 : 0.78,
+            fadeBottomColor: baseDark,
+            fadeBottomAlpha: portraitFadeAlpha,
+          }
+        );
+      } else {
+        drawStudioSpeakerPortrait(
+          ctx,
+          primaryLeft.img,
+          primaryLeft.name || 'H1',
+          { x: Math.round(-W * 0.02), y: portraitTop, w: Math.round(W * 0.54), h: portraitH },
+          {
+            photoStyle,
+            scalePct: primaryLeft.scale,
+            offsetXPct: primaryLeft.ox,
+            offsetYPct: primaryLeft.oy,
+            accentColor,
+            fadeBottomStartPct: textPosV === 'bottom' ? 0.52 : 0.78,
+            fadeBottomColor: baseDark,
+            fadeBottomAlpha: portraitFadeAlpha,
+          }
+        );
+        drawStudioSpeakerPortrait(
+          ctx,
+          secondaryRight.img,
+          secondaryRight.name || 'G1',
+          { x: Math.round(W * 0.48), y: portraitTop, w: Math.round(W * 0.54), h: portraitH },
+          {
+            photoStyle,
+            scalePct: secondaryRight.scale,
+            offsetXPct: secondaryRight.ox,
+            offsetYPct: secondaryRight.oy,
+            accentColor: '#D4AF37',
+            fadeBottomStartPct: textPosV === 'bottom' ? 0.52 : 0.78,
+            fadeBottomColor: baseDark,
+            fadeBottomAlpha: portraitFadeAlpha,
+          }
+        );
+      }
+
+      let ty = topDoneEndY;
+      if (textPosV === 'center') {
+        const centerStartY = Math.max(
+          cursorY,
+          Math.min(H - footerReserve - stackMetrics.totalH, Math.round((H - stackMetrics.totalH) * 0.52 + shiftY))
+        );
+        const scrimPad = Math.round(H * 0.045);
+        const midGrad = ctx.createLinearGradient(0, centerStartY - scrimPad, 0, centerStartY + stackMetrics.totalH + scrimPad);
+        midGrad.addColorStop(0, hexToRgba(baseDark, 0));
+        midGrad.addColorStop(0.25, hexToRgba(baseDark, 0.84));
+        midGrad.addColorStop(0.75, hexToRgba(baseDark, 0.84));
+        midGrad.addColorStop(1, hexToRgba(baseDark, 0));
+        ctx.fillStyle = midGrad;
+        ctx.fillRect(0, centerStartY - scrimPad, W, stackMetrics.totalH + scrimPad * 2);
+        ty = drawVerticalStack(centerStartY).endY;
+      } else if (textPosV === 'bottom') {
+        const botStartY = Math.max(
+          cursorY,
+          Math.min(H - footerReserve - stackMetrics.totalH, Math.round(H - footerReserve - stackMetrics.totalH - Math.round(H * 0.02) + shiftY))
+        );
+        const scrimStart = Math.max(0, botStartY - Math.round(H * 0.14));
+        const botGrad = ctx.createLinearGradient(0, scrimStart, 0, H);
+        botGrad.addColorStop(0, hexToRgba(baseDark, 0));
+        botGrad.addColorStop(0.38, hexToRgba(baseDark, 0.86));
+        botGrad.addColorStop(0.75, hexToRgba(baseDark, 0.96));
+        botGrad.addColorStop(1, hexToRgba(baseDark, 0.99));
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, scrimStart, W, H - scrimStart);
+        ty = drawVerticalStack(botStartY).endY;
+      } else {
+        // 'top' already drawn above portraits — ensure footer readability strip
+        const botGrad = ctx.createLinearGradient(0, H - Math.round(H * 0.16), 0, H);
+        botGrad.addColorStop(0, hexToRgba(baseDark, 0));
+        botGrad.addColorStop(0.7, hexToRgba(baseDark, 0.88));
+        botGrad.addColorStop(1, hexToRgba(baseDark, 0.96));
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, H - Math.round(H * 0.16), W, Math.round(H * 0.16));
+      }
+
+      if (showFooterSlogan) {
+        ctx.save();
+        const slogPx = Math.round((isTall916 ? 30 : 24) * unitX);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `800 ${slogPx}px "Plus Jakarta Sans", Inter, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(upperSlogan, W / 2, H - Math.round(H * 0.025), W * 0.9);
+        ctx.restore();
+      }
+
+      // Guest Company / Brand Logo in Vertical Mode
+      if (showGuestLogo && guestLogoImg) {
+        const maxLogoW = Math.round(230 * unitX);
+        const maxLogoH = Math.round(92 * unitX);
+        let anchor: { x: number; y: number; align: 'left' | 'center' | 'right' } = {
+          x: Math.round(W * 0.94),
+          y: Math.round(H * 0.65),
+          align: 'right',
+        };
+        if (guestLogoPosition === 'top_right') {
+          anchor = { x: Math.round(W * 0.94), y: Math.round(H * 0.075), align: 'right' };
+        } else if (guestLogoPosition === 'bottom_corner') {
+          anchor = { x: Math.round(W * 0.94), y: Math.round(H * 0.935), align: 'right' };
+        } else if (guestLogoPosition === 'center_below') {
+          anchor = { x: W / 2, y: Math.min(H * 0.9, ty + Math.round(42 * unitX)), align: 'center' };
+        } else {
+          anchor =
+            personCount === 1 || template === 'solo_right'
+              ? { x: Math.round(W * 0.92), y: Math.round(H * 0.64), align: 'right' }
+              : swapSides
+                ? { x: Math.round(W * 0.06), y: Math.round(H * 0.64), align: 'left' }
+                : { x: Math.round(W * 0.94), y: Math.round(H * 0.64), align: 'right' };
+        }
+        drawGuestBrandLogo(
+          ctx,
+          guestLogoImg,
+          anchor,
+          maxLogoW,
+          maxLogoH,
+          guestLogoScale,
+          guestLogoBg,
+          accentColor
+        );
+      }
+      return;
+    }
+
+    // Default 'auto' Vertical Composition
+    if (template !== 'duo_center' && (upperLine1 || upperLine2)) {
       const headPx = Math.round(
         Math.max(52, headlineSize * 1.48) * unitX * (isTall916 ? 1 : 0.85)
       );
       ctx.save();
-      ctx.textAlign = 'center';
+      ctx.textAlign = resolvedVAlign;
       ctx.textBaseline = 'top';
       ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
       const maxTW = W * 0.88;
@@ -1085,7 +1364,7 @@ export function renderFortNewsBroadcastCanvas(
         const l1Lines = wrapBroadcastLines(ctx, upperLine1, maxTW).slice(0, 2);
         for (const ln of l1Lines) {
           ctx.fillStyle = '#FFFFFF';
-          ctx.fillText(ln, W / 2, cursorY, maxTW);
+          ctx.fillText(ln, textAnchorX, cursorY + shiftY, maxTW);
           cursorY += Math.round(headPx * 1.06);
         }
       }
@@ -1093,7 +1372,7 @@ export function renderFortNewsBroadcastCanvas(
         const l2Lines = wrapBroadcastLines(ctx, upperLine2, maxTW).slice(0, 2);
         for (const ln of l2Lines) {
           ctx.fillStyle = accentColor;
-          ctx.fillText(ln, W / 2, cursorY, maxTW);
+          ctx.fillText(ln, textAnchorX, cursorY + shiftY, maxTW);
           cursorY += Math.round(headPx * 1.06);
         }
       }
@@ -1104,14 +1383,14 @@ export function renderFortNewsBroadcastCanvas(
     // Optional Solo Guest Name / Show Name above portrait in solo_right vertical
     if (template === 'solo_right') {
       ctx.save();
-      ctx.textAlign = 'center';
+      ctx.textAlign = resolvedVAlign;
       ctx.textBaseline = 'top';
       ctx.fillStyle = accentColor;
       ctx.font = `900 ${Math.round(44 * unitX)}px "Plus Jakarta Sans", Inter, sans-serif`;
       ctx.fillText(
         (guestName || hostName || 'CONVIDADO').toUpperCase(),
-        W / 2,
-        cursorY,
+        textAnchorX,
+        cursorY + shiftY,
         W * 0.88
       );
       cursorY += Math.round(52 * unitX);
@@ -1195,10 +1474,10 @@ export function renderFortNewsBroadcastCanvas(
     ctx.fillRect(0, scrimStart, W, H - scrimStart);
 
     // Bottom Typography Stack
-    let ty = H - textFooterReserve;
+    let ty = H - textFooterReserve + shiftY;
     const maxBottomW = W * 0.9;
     ctx.save();
-    ctx.textAlign = 'center';
+    ctx.textAlign = resolvedVAlign;
     ctx.textBaseline = 'top';
 
     // If duo_center had headline lines that haven't been shown yet, show concise headline
@@ -1207,7 +1486,7 @@ export function renderFortNewsBroadcastCanvas(
       const shPx = Math.round(32 * unitX);
       ctx.fillStyle = accentColor;
       ctx.font = `800 ${shPx}px "Plus Jakarta Sans", Inter, sans-serif`;
-      ctx.fillText(subHead, W / 2, ty, maxBottomW);
+      ctx.fillText(subHead, textAnchorX, ty, maxBottomW);
       ty += Math.round(shPx * 1.28);
     }
 
@@ -1217,7 +1496,7 @@ export function renderFortNewsBroadcastCanvas(
     ctx.font = `900 ${namesPx}px "Plus Jakarta Sans", Inter, sans-serif`;
     const nameLines = wrapBroadcastLines(ctx, upperNames, maxBottomW).slice(0, 2);
     for (const ln of nameLines) {
-      ctx.fillText(ln, W / 2, ty, maxBottomW);
+      ctx.fillText(ln, textAnchorX, ty, maxBottomW);
       ty += Math.round(namesPx * 1.12);
     }
 
@@ -1226,7 +1505,7 @@ export function renderFortNewsBroadcastCanvas(
       const rolePx = Math.round((isTall916 ? 34 : 28) * unitX);
       ctx.fillStyle = template === 'duo_split_right' ? '#D4D4D8' : accentColor;
       ctx.font = `700 ${rolePx}px "Plus Jakarta Sans", Inter, sans-serif`;
-      ctx.fillText(upperRole, W / 2, ty + 4, maxBottomW);
+      ctx.fillText(upperRole, textAnchorX, ty + 4, maxBottomW);
       ty += Math.round(rolePx * 1.32);
     }
 
@@ -1236,14 +1515,14 @@ export function renderFortNewsBroadcastCanvas(
       if (dateLine.trim()) {
         ctx.fillStyle = template === 'duo_split_right' ? '#FFFFFF' : accentColor;
         ctx.font = `900 ${datePx}px "Plus Jakarta Sans", Inter, sans-serif`;
-        ctx.fillText(dateLine.trim().toUpperCase(), W / 2, ty + 8, maxBottomW);
+        ctx.fillText(dateLine.trim().toUpperCase(), textAnchorX, ty + 8, maxBottomW);
         ty += Math.round(datePx * 1.24);
       }
       if (channelLine.trim()) {
         const chPx = Math.round((isTall916 ? 32 : 26) * unitX);
         ctx.fillStyle = '#FFFFFF';
         ctx.font = `800 ${chPx}px "Plus Jakarta Sans", Inter, sans-serif`;
-        ctx.fillText(channelLine.trim().toUpperCase(), W / 2, ty + 4, maxBottomW);
+        ctx.fillText(channelLine.trim().toUpperCase(), textAnchorX, ty + 4, maxBottomW);
         ty += Math.round(chPx * 1.25);
       }
     }
@@ -1252,6 +1531,7 @@ export function renderFortNewsBroadcastCanvas(
       const slogPx = Math.round((isTall916 ? 30 : 24) * unitX);
       ctx.fillStyle = '#FFFFFF';
       ctx.font = `800 ${slogPx}px "Plus Jakarta Sans", Inter, sans-serif`;
+      ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillText(upperSlogan, W / 2, H - Math.round(H * 0.025), maxBottomW);
     }
@@ -1298,6 +1578,8 @@ export function renderFortNewsBroadcastCanvas(
   // ------------------------------------------------------------------
   // B) HORIZONTAL 16:9 FORMATS (1280×720 / 1920×1080)
   // ------------------------------------------------------------------
+  const shiftHX = (textOffsetX / 100) * (W * 0.24);
+  const shiftHY = (textOffsetY / 100) * (H * 0.26);
 
   // Top-Left FortNews Slanted Broadcast Badge
   if (showTopBrandBadge) {
@@ -1341,45 +1623,101 @@ export function renderFortNewsBroadcastCanvas(
       }
     );
 
-    // Left Typography Column
     const leftX = Math.round(W * 0.052);
-    const maxLeftW = Math.round(W * 0.51);
-    let ty = Math.round(H * (showTopBrandBadge ? 0.27 : 0.14));
+    const maxSoloW = Math.round(W * 0.51);
+    const resolvedAlign: 'left' | 'center' | 'right' =
+      textAlign === 'auto' ? 'left' : textAlign;
+    const anchorX =
+      (resolvedAlign === 'left'
+        ? leftX
+        : resolvedAlign === 'center'
+          ? W * 0.5
+          : Math.round(W * 0.952)) + shiftHX;
+
+    const headPx = Math.round(Math.min(84, Math.max(38, headlineSize * 1.15)) * unitX);
+    const guestPx = Math.round(48 * unitX);
+    const progPx = Math.round(34 * unitX);
+    ctx.save();
+    ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
+    const l1 = upperLine1 ? wrapBroadcastLines(ctx, upperLine1, maxSoloW).slice(0, 2) : [];
+    const l2 = upperLine2 ? wrapBroadcastLines(ctx, upperLine2, maxSoloW).slice(0, 2) : [];
+    ctx.restore();
+
+    let blockH =
+      l1.length * Math.round(headPx * 1.08) +
+      l2.length * Math.round(headPx * 1.08) +
+      Math.round(H * 0.02) +
+      Math.round(guestPx * 1.24) +
+      Math.round(progPx * 1.35);
+    if (upperRole) blockH += Math.round(30 * unitX);
+    if (showDateTag && dateLine.trim()) blockH += Math.round(34 * unitX);
+
+    const defaultSoloY = Math.round(H * (showTopBrandBadge ? 0.27 : 0.14));
+    let ty =
+      textPosV === 'top'
+        ? Math.round(H * (showTopBrandBadge && resolvedAlign === 'left' ? 0.24 : 0.065))
+        : textPosV === 'center'
+          ? Math.round((H - blockH) * 0.5)
+          : textPosV === 'bottom'
+            ? Math.round(H - Math.round(H * 0.115) - blockH)
+            : defaultSoloY;
+    ty = Math.max(Math.round(H * 0.04), Math.min(Math.round(H * 0.88 - blockH), ty + shiftHY));
+
+    if (
+      textPosV !== 'auto' ||
+      resolvedAlign !== 'left' ||
+      Math.abs(textOffsetX) > 5 ||
+      Math.abs(textOffsetY) > 5
+    ) {
+      const glowCenterX =
+        resolvedAlign === 'left'
+          ? anchorX + maxSoloW * 0.42
+          : resolvedAlign === 'right'
+            ? anchorX - maxSoloW * 0.42
+            : anchorX;
+      const glowCenterY = ty + blockH * 0.5;
+      const glow = ctx.createRadialGradient(
+        glowCenterX,
+        glowCenterY,
+        W * 0.04,
+        glowCenterX,
+        glowCenterY,
+        W * 0.36
+      );
+      glow.addColorStop(0, hexToRgba(baseDark, 0.85));
+      glow.addColorStop(0.65, hexToRgba(baseDark, 0.45));
+      glow.addColorStop(1, hexToRgba(baseDark, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+    }
 
     ctx.save();
-    ctx.textAlign = 'left';
+    ctx.textAlign = resolvedAlign;
     ctx.textBaseline = 'top';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 12;
 
-    const headPx = Math.round(Math.min(84, Math.max(46, headlineSize * 1.15)) * unitX);
     ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
-    if (upperLine1) {
-      const l1 = wrapBroadcastLines(ctx, upperLine1, maxLeftW).slice(0, 2);
-      for (const ln of l1) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(ln, leftX, ty, maxLeftW);
-        ty += Math.round(headPx * 1.08);
-      }
+    for (const ln of l1) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(ln, anchorX, ty, maxSoloW);
+      ty += Math.round(headPx * 1.08);
     }
-    if (upperLine2) {
-      const l2 = wrapBroadcastLines(ctx, upperLine2, maxLeftW).slice(0, 2);
-      for (const ln of l2) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(ln, leftX, ty, maxLeftW);
-        ty += Math.round(headPx * 1.08);
-      }
+    for (const ln of l2) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(ln, anchorX, ty, maxSoloW);
+      ty += Math.round(headPx * 1.08);
     }
 
     ty += Math.round(H * 0.02);
 
-    // Guest / Subject Name in Bold Orange
-    const guestPx = Math.round(48 * unitX);
     ctx.fillStyle = accentColor;
     ctx.font = `900 ${guestPx}px "Plus Jakarta Sans", Inter, sans-serif`;
     ctx.fillText(
       (guestName || upperNames || 'CONVIDADO ESPECIAL').toUpperCase(),
-      leftX,
+      anchorX,
       ty,
-      maxLeftW
+      maxSoloW
     );
     ty += Math.round(guestPx * 1.24);
 
@@ -1387,21 +1725,25 @@ export function renderFortNewsBroadcastCanvas(
     const showWords = (programName || 'FORTNEWS PODCAST').toUpperCase().split(/\s+/);
     const showFirst = showWords[0] || 'FORTNEWS';
     const showRest = showWords.slice(1).join(' ');
-    const progPx = Math.round(34 * unitX);
     ctx.font = `900 ${progPx}px "Plus Jakarta Sans", Inter, sans-serif`;
-    ctx.fillStyle = '#71717A';
-    ctx.fillText(showFirst, leftX, ty);
-    if (showRest) {
-      const w1 = ctx.measureText(showFirst + ' ').width;
+    if (resolvedAlign === 'left') {
+      ctx.fillStyle = '#71717A';
+      ctx.fillText(showFirst, anchorX, ty);
+      if (showRest) {
+        const w1 = ctx.measureText(showFirst + ' ').width;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(showRest, anchorX + w1, ty, maxSoloW - w1);
+      }
+    } else {
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(showRest, leftX + w1, ty, maxLeftW - w1);
+      ctx.fillText((programName || 'FORTNEWS PODCAST').toUpperCase(), anchorX, ty, maxSoloW);
     }
     ty += Math.round(progPx * 1.35);
 
     if (upperRole) {
       ctx.fillStyle = '#D4D4D8';
       ctx.font = `600 ${Math.round(24 * unitX)}px "Plus Jakarta Sans", Inter, sans-serif`;
-      ctx.fillText(upperRole, leftX, ty, maxLeftW);
+      ctx.fillText(upperRole, anchorX, ty, maxSoloW);
       ty += Math.round(30 * unitX);
     }
 
@@ -1410,9 +1752,9 @@ export function renderFortNewsBroadcastCanvas(
       ctx.font = `800 ${Math.round(26 * unitX)}px "Plus Jakarta Sans", Inter, sans-serif`;
       ctx.fillText(
         [dateLine.trim(), channelLine.trim()].filter(Boolean).join(' · ').toUpperCase(),
-        leftX,
+        anchorX,
         ty + 4,
-        maxLeftW
+        maxSoloW
       );
       ty += Math.round(34 * unitX);
     }
@@ -1425,13 +1767,14 @@ export function renderFortNewsBroadcastCanvas(
       const p2 = slogWords.slice(mid).join(' ');
       const slogPx = Math.round(28 * unitX);
       ctx.font = `800 ${slogPx}px "Plus Jakarta Sans", Inter, sans-serif`;
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
       const w1 = ctx.measureText(p1).width;
       ctx.fillStyle = '#FFFFFF';
       ctx.fillText(p1, leftX, H - Math.round(H * 0.055));
       if (p2) {
         ctx.fillStyle = accentColor;
-        ctx.fillText(p2, leftX + w1, H - Math.round(H * 0.055), maxLeftW - w1);
+        ctx.fillText(p2, leftX + w1, H - Math.round(H * 0.055), maxSoloW - w1);
       }
     }
     ctx.restore();
@@ -1447,7 +1790,7 @@ export function renderFortNewsBroadcastCanvas(
       if (guestLogoPosition === 'top_right') {
         anchor = { x: Math.round(W * 0.96), y: Math.round(H * 0.11), align: 'right' };
       } else if (guestLogoPosition === 'center_below') {
-        anchor = { x: leftX, y: Math.min(H * 0.83, ty + Math.round(44 * unitX)), align: 'left' };
+        anchor = { x: anchorX, y: Math.min(H * 0.83, ty + Math.round(44 * unitX)), align: resolvedAlign };
       } else if (guestLogoPosition === 'bottom_corner') {
         anchor = { x: Math.round(W * 0.96), y: Math.round(H * 0.89), align: 'right' };
       }
@@ -1513,37 +1856,86 @@ export function renderFortNewsBroadcastCanvas(
       }
     );
 
-    // Soft dark scrim behind bottom-right headline block so text stays 100% legible over chest
-    const scrimTop = Math.round(H * 0.47);
-    const rightGrad = ctx.createLinearGradient(0, scrimTop, 0, H);
-    rightGrad.addColorStop(0, hexToRgba(baseDark, 0));
-    rightGrad.addColorStop(0.32, hexToRgba(baseDark, 0.88 * Math.max(0.2, portraitFadeAlpha)));
-    rightGrad.addColorStop(1, hexToRgba(baseDark, 0.98 * Math.max(0.2, portraitFadeAlpha)));
-    ctx.fillStyle = rightGrad;
-    ctx.fillRect(Math.round(W * 0.44), scrimTop, Math.round(W * 0.56), H - scrimTop);
-
-    const rx = Math.round(W * 0.955);
     const maxRW = Math.round(W * 0.49);
-    let ty = Math.round(H * 0.53);
+    const resolvedAlign: 'left' | 'center' | 'right' =
+      textAlign === 'auto' ? 'right' : textAlign;
+    const rx =
+      (resolvedAlign === 'right'
+        ? Math.round(W * 0.955)
+        : resolvedAlign === 'center'
+          ? Math.round(W * 0.5)
+          : Math.round(W * 0.045)) + shiftHX;
+
+    const headPx = Math.round(Math.min(76, Math.max(36, headlineSize * 1.1)) * unitX);
+    const namesPx = Math.round(36 * unitX);
 
     ctx.save();
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-
-    const headPx = Math.round(Math.min(76, Math.max(44, headlineSize * 1.1)) * unitX);
     ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
-    if (upperLine1) {
+    const l1 = upperLine1 ? wrapBroadcastLines(ctx, upperLine1, maxRW).slice(0, 2) : [];
+    const l2 = upperLine2 ? wrapBroadcastLines(ctx, upperLine2, maxRW).slice(0, 2) : [];
+    ctx.restore();
+
+    let blockH =
+      l1.length * Math.round(headPx * 1.02) +
+      l2.length * Math.round(headPx * 1.08) +
+      Math.round(namesPx * 1.18);
+    if (upperRole) blockH += Math.round(28 * unitX);
+    if (showDateTag && (dateLine.trim() || channelLine.trim())) blockH += Math.round(28 * unitX);
+
+    const defaultSplitY = Math.round(H * 0.53);
+    let ty =
+      textPosV === 'top'
+        ? Math.round(H * (showTopBrandBadge && resolvedAlign === 'left' ? 0.24 : 0.065))
+        : textPosV === 'center'
+          ? Math.round((H - blockH) * 0.5)
+          : textPosV === 'bottom'
+            ? Math.round(H - Math.round(H * 0.1) - blockH)
+            : defaultSplitY;
+    ty = Math.max(Math.round(H * 0.04), Math.min(Math.round(H * 0.89 - blockH), ty + shiftHY));
+
+    // Adaptive readability scrim behind text zone
+    if (textPosV === 'auto' && resolvedAlign === 'right' && shiftHX === 0 && shiftHY === 0) {
+      const scrimTop = Math.round(H * 0.47);
+      const rightGrad = ctx.createLinearGradient(0, scrimTop, 0, H);
+      rightGrad.addColorStop(0, hexToRgba(baseDark, 0));
+      rightGrad.addColorStop(0.32, hexToRgba(baseDark, 0.88 * Math.max(0.2, portraitFadeAlpha)));
+      rightGrad.addColorStop(1, hexToRgba(baseDark, 0.98 * Math.max(0.2, portraitFadeAlpha)));
+      ctx.fillStyle = rightGrad;
+      ctx.fillRect(Math.round(W * 0.44), scrimTop, Math.round(W * 0.56), H - scrimTop);
+    } else {
+      const glowCX =
+        resolvedAlign === 'right'
+          ? rx - maxRW * 0.42
+          : resolvedAlign === 'left'
+            ? rx + maxRW * 0.42
+            : rx;
+      const glowCY = ty + blockH * 0.5;
+      const glow = ctx.createRadialGradient(glowCX, glowCY, W * 0.05, glowCX, glowCY, W * 0.36);
+      glow.addColorStop(0, hexToRgba(baseDark, 0.88));
+      glow.addColorStop(0.65, hexToRgba(baseDark, 0.52));
+      glow.addColorStop(1, hexToRgba(baseDark, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.save();
+    ctx.textAlign = resolvedAlign;
+    ctx.textBaseline = 'top';
+    ctx.shadowColor = 'rgba(0,0,0,0.68)';
+    ctx.shadowBlur = 12;
+
+    ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
+    for (const ln of l1) {
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(upperLine1, rx, ty, maxRW);
+      ctx.fillText(ln, rx, ty, maxRW);
       ty += Math.round(headPx * 1.02);
     }
-    if (upperLine2) {
+    for (const ln of l2) {
       ctx.fillStyle = accentColor;
-      ctx.fillText(upperLine2, rx, ty, maxRW);
+      ctx.fillText(ln, rx, ty, maxRW);
       ty += Math.round(headPx * 1.08);
     }
 
-    const namesPx = Math.round(36 * unitX);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `900 ${namesPx}px "Plus Jakarta Sans", Inter, sans-serif`;
     ctx.fillText(upperNames, rx, ty, maxRW);
@@ -1571,8 +1963,9 @@ export function renderFortNewsBroadcastCanvas(
     if (showFooterSlogan) {
       ctx.fillStyle = accentColor;
       ctx.font = `800 ${Math.round(22 * unitX)}px "Plus Jakarta Sans", Inter, sans-serif`;
+      ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(upperSlogan, rx, H - Math.round(H * 0.036), maxRW);
+      ctx.fillText(upperSlogan, Math.round(W * 0.955), H - Math.round(H * 0.036), maxRW);
     }
     ctx.restore();
 
@@ -1653,72 +2046,130 @@ export function renderFortNewsBroadcastCanvas(
     }
   );
 
-  // Subtle dark center radial glow behind typography so center text never fights shoulders
-  const centerGlow = ctx.createRadialGradient(
-    W * 0.5,
-    H * 0.64,
-    W * 0.05,
-    W * 0.5,
-    H * 0.64,
-    W * 0.34
-  );
-  centerGlow.addColorStop(0, hexToRgba(baseDark, 0.88 * Math.max(0.25, portraitFadeAlpha)));
-  centerGlow.addColorStop(0.7, hexToRgba(baseDark, 0.52 * Math.max(0.25, portraitFadeAlpha)));
+  const maxCenterW = Math.round(W * 0.42);
+  const resolvedAlign: 'left' | 'center' | 'right' =
+    textAlign === 'auto' ? 'center' : textAlign;
+  const centerX =
+    (resolvedAlign === 'center'
+      ? W * 0.49
+      : resolvedAlign === 'left'
+        ? Math.round(W * 0.048)
+        : Math.round(W * 0.952)) + shiftHX;
+
+  const headPx = Math.round(Math.min(68, Math.max(32, headlineSize * 0.92)) * unitX);
+  const namesPx = Math.round(35 * unitX);
+  const rolePx = Math.round(32 * unitX);
+
+  ctx.save();
+  ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
+  const l1 = upperLine1 ? wrapBroadcastLines(ctx, upperLine1, maxCenterW).slice(0, 2) : [];
+  const l2 = upperLine2 ? wrapBroadcastLines(ctx, upperLine2, maxCenterW).slice(0, 2) : [];
+  ctx.font = `900 ${namesPx}px "Plus Jakarta Sans", Inter, sans-serif`;
+  const nLines = wrapBroadcastLines(ctx, upperNames, maxCenterW).slice(0, 2);
+  ctx.restore();
+
+  let blockH =
+    l1.length * Math.round(headPx * 1.05) +
+    l2.length * Math.round(headPx * 1.08) +
+    Math.round(H * 0.014) +
+    nLines.length * Math.round(namesPx * 1.15);
+  if (upperRole) blockH += 4 + Math.round(rolePx * 1.25);
+  if (showDateTag && (dateLine.trim() || channelLine.trim())) blockH += Math.round(28 * unitX);
+
+  // Determine where Program Badge & Text Block sit vertically
+  const hasProgramBadge = config.programBadgeStyle !== 'none';
+  const progH = Math.round(H * (textPosV === 'top' ? 0.2 : 0.28));
+  let centerY = Math.round(H * 0.07);
+
+  if (textPosV === 'top') {
+    // Text block moves to TOP safe zone so it never collides with chest/shoulders
+    centerY = Math.round(H * (showTopBrandBadge && resolvedAlign === 'left' ? 0.24 : 0.06)) + shiftHY;
+  } else if (textPosV === 'center') {
+    if (hasProgramBadge) {
+      drawProgramBadgeOrGoldTitle(
+        ctx,
+        W * 0.49,
+        Math.round(H * 0.05) + progH * 0.42,
+        Math.round(W * 0.32),
+        Math.round(progH * 0.84),
+        config
+      );
+    }
+    centerY = Math.max(
+      hasProgramBadge ? Math.round(H * 0.26) : Math.round(H * 0.06),
+      Math.round((H - blockH) * 0.54) + shiftHY
+    );
+  } else if (textPosV === 'bottom') {
+    if (hasProgramBadge) {
+      drawProgramBadgeOrGoldTitle(
+        ctx,
+        W * 0.49,
+        Math.round(H * 0.07) + progH / 2,
+        Math.round(W * 0.34),
+        progH,
+        config
+      );
+    }
+    const footerRes = showFooterSlogan ? Math.round(H * 0.1) : Math.round(H * 0.05);
+    centerY = Math.max(
+      Math.round(H * 0.08),
+      Math.min(Math.round(H - footerRes - blockH), Math.round(H - footerRes - blockH + shiftHY))
+    );
+  } else {
+    // 'auto' — signature Duo Center layout
+    if (hasProgramBadge) {
+      drawProgramBadgeOrGoldTitle(
+        ctx,
+        W * 0.49,
+        centerY + progH / 2,
+        Math.round(W * 0.34),
+        progH,
+        config
+      );
+      centerY += progH + Math.round(H * 0.03);
+    } else {
+      centerY = Math.round(H * 0.28);
+    }
+    centerY = Math.max(Math.round(H * 0.05), Math.min(Math.round(H * 0.86 - blockH), centerY + shiftHY));
+  }
+
+  // Subtle dark glow behind typography so text never fights shoulders/faces
+  const glowCX =
+    resolvedAlign === 'center'
+      ? centerX
+      : resolvedAlign === 'left'
+        ? centerX + maxCenterW * 0.42
+        : centerX - maxCenterW * 0.42;
+  const glowCY = centerY + blockH * 0.5;
+  const centerGlow = ctx.createRadialGradient(glowCX, glowCY, W * 0.05, glowCX, glowCY, W * 0.36);
+  centerGlow.addColorStop(0, hexToRgba(baseDark, 0.9 * Math.max(0.3, portraitFadeAlpha)));
+  centerGlow.addColorStop(0.7, hexToRgba(baseDark, 0.56 * Math.max(0.3, portraitFadeAlpha)));
   centerGlow.addColorStop(1, hexToRgba(baseDark, 0));
   ctx.fillStyle = centerGlow;
-  ctx.fillRect(W * 0.24, H * 0.25, W * 0.52, H * 0.75);
-
-  const centerX = W * 0.49;
-  const maxCenterW = Math.round(W * 0.38);
-
-  // Upper-Center Program Badge / Gold Show Title
-  let centerY = Math.round(H * 0.07);
-  if (config.programBadgeStyle !== 'none') {
-    const progH = Math.round(H * 0.28);
-    drawProgramBadgeOrGoldTitle(
-      ctx,
-      centerX,
-      centerY + progH / 2,
-      Math.round(W * 0.34),
-      progH,
-      config
-    );
-    centerY += progH + Math.round(H * 0.03);
-  } else {
-    centerY = Math.round(H * 0.28);
-  }
+  ctx.fillRect(0, Math.max(0, centerY - H * 0.14), W, Math.min(H, blockH + H * 0.28));
 
   // Center Bold Two-Tone Headline + Names + Role + Slogan
   ctx.save();
-  ctx.textAlign = 'center';
+  ctx.textAlign = resolvedAlign;
   ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0,0,0,0.68)';
+  ctx.shadowBlur = 12;
 
-  const headPx = Math.round(Math.min(64, Math.max(38, headlineSize * 0.92)) * unitX);
   ctx.font = `900 ${headPx}px "Plus Jakarta Sans", Impact, sans-serif`;
-
-  if (upperLine1) {
-    const l1 = wrapBroadcastLines(ctx, upperLine1, maxCenterW).slice(0, 2);
-    for (const ln of l1) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(ln, centerX, centerY, maxCenterW);
-      centerY += Math.round(headPx * 1.05);
-    }
+  for (const ln of l1) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(ln, centerX, centerY, maxCenterW);
+    centerY += Math.round(headPx * 1.05);
   }
-  if (upperLine2) {
-    const l2 = wrapBroadcastLines(ctx, upperLine2, maxCenterW).slice(0, 2);
-    for (const ln of l2) {
-      ctx.fillStyle = accentColor;
-      ctx.fillText(ln, centerX, centerY, maxCenterW);
-      centerY += Math.round(headPx * 1.08);
-    }
+  for (const ln of l2) {
+    ctx.fillStyle = accentColor;
+    ctx.fillText(ln, centerX, centerY, maxCenterW);
+    centerY += Math.round(headPx * 1.08);
   }
 
   centerY += Math.round(H * 0.014);
 
-  // Bold Speaker Names
-  const namesPx = Math.round(35 * unitX);
   ctx.font = `900 ${namesPx}px "Plus Jakarta Sans", Inter, sans-serif`;
-  const nLines = wrapBroadcastLines(ctx, upperNames, maxCenterW).slice(0, 2);
   nLines.forEach((ln, idx) => {
     ctx.fillStyle = idx === 0 ? '#FFFFFF' : '#A1A1AA';
     ctx.fillText(ln, centerX, centerY, maxCenterW);
@@ -1726,7 +2177,6 @@ export function renderFortNewsBroadcastCanvas(
   });
 
   if (upperRole) {
-    const rolePx = Math.round(32 * unitX);
     ctx.fillStyle = accentColor;
     ctx.font = `900 ${rolePx}px "Plus Jakarta Sans", Inter, sans-serif`;
     ctx.fillText(upperRole, centerX, centerY + 4, maxCenterW);
@@ -1745,14 +2195,23 @@ export function renderFortNewsBroadcastCanvas(
     centerY += Math.round(28 * unitX);
   }
 
-  if (showFooterSlogan) {
-    ctx.fillStyle = accentColor;
-    ctx.font = `800 ${Math.round(23 * unitX)}px "Plus Jakarta Sans", Inter, sans-serif`;
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(upperSlogan, centerX, H - Math.round(H * 0.04), maxCenterW + 40);
+  ctx.restore();
+
+  // If textPosV === 'top' and programBadge is enabled, render program badge cleanly below text
+  if (textPosV === 'top' && hasProgramBadge) {
+    const badgeMidY = Math.min(H - Math.round(H * 0.19), centerY + Math.round(H * 0.04) + progH / 2);
+    drawProgramBadgeOrGoldTitle(ctx, W * 0.49, badgeMidY, Math.round(W * 0.32), progH, config);
   }
 
-  ctx.restore();
+  if (showFooterSlogan) {
+    ctx.save();
+    ctx.fillStyle = accentColor;
+    ctx.font = `800 ${Math.round(23 * unitX)}px "Plus Jakarta Sans", Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(upperSlogan, W * 0.49, H - Math.round(H * 0.04), maxCenterW + 40);
+    ctx.restore();
+  }
 
   // Guest Company / Partner Logo in DUO CENTER 16:9
   if (showGuestLogo && guestLogoImg) {

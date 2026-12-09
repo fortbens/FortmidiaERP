@@ -29,6 +29,7 @@ import {
   isVideoArticle,
 } from '../../utils/videoEmbed';
 import { MediaFrame } from '../MediaFrame';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 
 interface CmsFaviconVideosTabProps {
   onNotice: (msg: string) => void;
@@ -356,30 +357,27 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-2">
             <input
               type="text"
               value={siteSettings.faviconUrl || ''}
               onChange={(e) => updateSiteSettings({ faviconUrl: e.target.value })}
               placeholder="URL do favicon (PNG, ICO, SVG ou WEBP)"
-              className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
             />
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/40 bg-[#fa6607]/10 px-3 py-2 text-xs font-semibold text-[#fa6607] hover:bg-[#fa6607]/20 cursor-pointer shrink-0">
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              Enviar Favicon
-              <input
-                type="file"
-                accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,image/webp,image/jpeg"
-                className="hidden"
-                onChange={(e) =>
-                  handleReadFaviconFile(
-                    e,
-                    (dataUrl) => updateSiteSettings({ faviconUrl: dataUrl }),
-                    'Favicon do Site FortMídia otimizado e salvo permanentemente!'
-                  )
-                }
-              />
-            </label>
+            <ImageUploadDropzone
+              variant="compact"
+              accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,image/webp,image/jpeg"
+              label="Enviar Favicon FortMídia"
+              helperText="ou arraste e solte o ícone aqui"
+              onChange={(e) =>
+                handleReadFaviconFile(
+                  e,
+                  (dataUrl) => updateSiteSettings({ faviconUrl: dataUrl }),
+                  'Favicon do Site FortMídia otimizado e salvo permanentemente!'
+                )
+              }
+            />
           </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
@@ -460,30 +458,27 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-2">
             <input
               type="text"
               value={newsPortalSettings.faviconUrl || ''}
               onChange={(e) => updateNewsPortalSettings({ faviconUrl: e.target.value })}
               placeholder="URL do favicon (PNG, ICO, SVG ou WEBP)"
-              className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
             />
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/40 bg-[#fa6607]/10 px-3 py-2 text-xs font-semibold text-[#fa6607] hover:bg-[#fa6607]/20 cursor-pointer shrink-0">
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              Enviar Favicon
-              <input
-                type="file"
-                accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,image/webp,image/jpeg"
-                className="hidden"
-                onChange={(e) =>
-                  handleReadFaviconFile(
-                    e,
-                    (dataUrl) => updateNewsPortalSettings({ faviconUrl: dataUrl }),
-                    'Favicon do Portal FortNews otimizado e salvo permanentemente!'
-                  )
-                }
-              />
-            </label>
+            <ImageUploadDropzone
+              variant="compact"
+              accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,image/webp,image/jpeg"
+              label="Enviar Favicon FortNews"
+              helperText="ou arraste e solte o ícone aqui"
+              onChange={(e) =>
+                handleReadFaviconFile(
+                  e,
+                  (dataUrl) => updateNewsPortalSettings({ faviconUrl: dataUrl }),
+                  'Favicon do Portal FortNews otimizado e salvo permanentemente!'
+                )
+              }
+            />
           </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
@@ -609,31 +604,27 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
               <label className="block text-[11px] text-zinc-400 mb-1">
                 Imagem de Capa / Poster do Vídeo (opcional)
               </label>
-              <div className="flex flex-wrap gap-2">
+              <div className="space-y-2">
                 <input
                   type="text"
                   value={siteSettings.heroVideoPosterUrl || ''}
                   onChange={(e) => updateSiteSettings({ heroVideoPosterUrl: e.target.value })}
                   placeholder="URL da imagem de capa do vídeo"
-                  className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
                 />
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 hover:bg-white/5 cursor-pointer shrink-0">
-                  <Upload className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
-                  Capa
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleReadFile(
-                        e,
-                        4,
-                        (dataUrl) => updateSiteSettings({ heroVideoPosterUrl: dataUrl }),
-                        'Capa do vídeo principal atualizada.'
-                      )
-                    }
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="compact"
+                  label="Enviar Capa / Poster do Vídeo"
+                  helperText="ou arraste e solte a imagem aqui"
+                  onChange={(e) =>
+                    handleReadFile(
+                      e,
+                      4,
+                      (dataUrl) => updateSiteSettings({ heroVideoPosterUrl: dataUrl }),
+                      'Capa do vídeo principal atualizada.'
+                    )
+                  }
+                />
               </div>
             </div>
           </div>
@@ -892,7 +883,7 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
               <label className="block text-[11px] text-zinc-400 mb-1">
                 Imagem de Capa / Poster (opcional)
               </label>
-              <div className="flex flex-wrap gap-2">
+              <div className="space-y-2">
                 <input
                   type="text"
                   value={newsPortalSettings.featuredVideoPosterUrl || ''}
@@ -900,26 +891,22 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
                     updateNewsPortalSettings({ featuredVideoPosterUrl: e.target.value })
                   }
                   placeholder="URL da imagem de capa"
-                  className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
                 />
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 hover:bg-white/5 cursor-pointer shrink-0">
-                  <Upload className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
-                  Capa
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleReadFile(
-                        e,
-                        4,
-                        (dataUrl) =>
-                          updateNewsPortalSettings({ featuredVideoPosterUrl: dataUrl }),
-                        'Poster do vídeo destaque FortNews atualizado.'
-                      )
-                    }
-                  />
-                </label>
+                <ImageUploadDropzone
+                  variant="compact"
+                  label="Enviar Capa / Poster FortNews TV"
+                  helperText="ou arraste e solte a imagem aqui"
+                  onChange={(e) =>
+                    handleReadFile(
+                      e,
+                      4,
+                      (dataUrl) =>
+                        updateNewsPortalSettings({ featuredVideoPosterUrl: dataUrl }),
+                      'Poster do vídeo destaque FortNews atualizado.'
+                    )
+                  }
+                />
               </div>
             </div>
           </div>

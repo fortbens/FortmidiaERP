@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowLeftRight,
   Camera,
   Check,
@@ -42,8 +45,11 @@ import {
   BroadcastPhotoStyle,
   BroadcastProgramBadgeStyle,
   BroadcastTemplateId,
+  BroadcastTextAlign,
+  BroadcastTextPosV,
   renderFortNewsBroadcastCanvas,
 } from '../../utils/broadcastCanvasRenderer';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import { FortNewsVideoFrameStudio } from './FortNewsVideoFrameStudio';
 import { PautaSearchPicker } from './PautaSearchPicker';
 import {
@@ -570,6 +576,10 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     useState<BroadcastGuestLogoPosition>('near_guest');
   const [broadcastGuestLogoBg, setBroadcastGuestLogoBg] =
     useState<BroadcastGuestLogoBg>('white_pill');
+  const [broadcastTextPosV, setBroadcastTextPosV] = useState<BroadcastTextPosV>('auto');
+  const [broadcastTextAlign, setBroadcastTextAlign] = useState<BroadcastTextAlign>('auto');
+  const [broadcastTextOffsetX, setBroadcastTextOffsetX] = useState(0);
+  const [broadcastTextOffsetY, setBroadcastTextOffsetY] = useState(0);
 
   // AI Thumbnail Generation State
   const [aiThumbPrompt, setAiThumbPrompt] = useState(
@@ -936,6 +946,18 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     if (preset.broadcastGuestLogoBg) {
       setBroadcastGuestLogoBg(preset.broadcastGuestLogoBg);
     }
+    if (preset.broadcastTextPosV) {
+      setBroadcastTextPosV(preset.broadcastTextPosV);
+    }
+    if (preset.broadcastTextAlign) {
+      setBroadcastTextAlign(preset.broadcastTextAlign);
+    }
+    if (typeof preset.broadcastTextOffsetX === 'number') {
+      setBroadcastTextOffsetX(preset.broadcastTextOffsetX);
+    }
+    if (typeof preset.broadcastTextOffsetY === 'number') {
+      setBroadcastTextOffsetY(preset.broadcastTextOffsetY);
+    }
     flashPresetNotice(`Preset "${preset.name}" aplicado.`);
   };
 
@@ -1020,6 +1042,10 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       broadcastGuestLogoScale,
       broadcastGuestLogoPosition,
       broadcastGuestLogoBg,
+      broadcastTextPosV,
+      broadcastTextAlign,
+      broadcastTextOffsetX,
+      broadcastTextOffsetY,
       lockedBySuperAdmin: marketingPresetsLocked,
       updatedBy: activeOperator?.name || 'Super Admin',
       updatedAt: `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
@@ -1150,6 +1176,10 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           ringsOffsetY: broadcastRingsOffsetY,
           showWaveBars: broadcastShowWaveBars,
           showCornerBrackets: H > W && activeTemplate === 'duo_center',
+          textPosV: broadcastTextPosV,
+          textAlign: broadcastTextAlign,
+          textOffsetX: broadcastTextOffsetX,
+          textOffsetY: broadcastTextOffsetY,
         });
 
         // Optional Play button overlay in Capas mode when requested
@@ -1932,6 +1962,10 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     hostPhotoOffsetY,
     guestPhotoOffsetX,
     guestPhotoOffsetY,
+    broadcastTextPosV,
+    broadcastTextAlign,
+    broadcastTextOffsetX,
+    broadcastTextOffsetY,
     newsPortalSettings.domain,
   ]);
 
@@ -2854,16 +2888,13 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                   placeholder="Nome do Apresentador"
                                   className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-white"
                                 />
-                                <label className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#D4AF37]/40 bg-[#0A0A0A] py-1.5 text-[11px] text-zinc-200 hover:border-[#D4AF37] cursor-pointer">
-                                  <Upload className="h-3 w-3 text-[#D4AF37]" />
-                                  Enviar Foto (PNG sem fundo ou retrato)
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="hidden"
-                                    onChange={(e) => readFileAsUrl(e, setHostPhotoUrl)}
-                                  />
-                                </label>
+                                <ImageUploadDropzone
+                                  variant="compact"
+                                  accentColor="gold"
+                                  label="Enviar Foto (PNG ou Retrato)"
+                                  helperText="ou arraste e solte aqui"
+                                  onChange={(e) => readFileAsUrl(e, setHostPhotoUrl)}
+                                />
                                 <div className="space-y-1 pt-1 text-[10px] text-zinc-400">
                                   <div className="flex justify-between">
                                     <span>Zoom Foto 1</span>
@@ -2935,16 +2966,13 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                 placeholder="Cargo / Cidade (ex: EMPREENDEDOR · FRANCO DA ROCHA)"
                                 className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-zinc-300"
                               />
-                              <label className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#fa6607]/40 bg-[#0A0A0A] py-1.5 text-[11px] text-zinc-200 hover:border-[#fa6607] cursor-pointer">
-                                <Upload className="h-3 w-3 text-[#fa6607]" />
-                                Enviar Foto (PNG sem fundo ou retrato)
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  className="hidden"
-                                  onChange={(e) => readFileAsUrl(e, setGuestPhotoUrl)}
-                                />
-                              </label>
+                              <ImageUploadDropzone
+                                variant="compact"
+                                accentColor="orange"
+                                label="Enviar Foto (PNG ou Retrato)"
+                                helperText="ou arraste e solte aqui"
+                                onChange={(e) => readFileAsUrl(e, setGuestPhotoUrl)}
+                              />
                               <div className="space-y-1 pt-1 text-[10px] text-zinc-400">
                                 <div className="flex justify-between">
                                   <span>Zoom Foto</span>
@@ -3057,6 +3085,173 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                             </div>
                           </div>
 
+                          {/* Ajuste de Posição & Alinhamento dos Textos (para não sobrepor a foto) */}
+                          <div className="rounded-lg border border-[#fa6607]/35 bg-[#121215] p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[#fa6607]">
+                                Posição &amp; Alinhamento dos Textos (Evitar Sobrepor Foto)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBroadcastTextPosV('auto');
+                                  setBroadcastTextAlign('auto');
+                                  setBroadcastTextOffsetX(0);
+                                  setBroadcastTextOffsetY(0);
+                                  setHeadlineSize(56);
+                                }}
+                                className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white cursor-pointer"
+                              >
+                                Resetar Posição
+                              </button>
+                            </div>
+
+                            <div className="grid gap-2.5 sm:grid-cols-2">
+                              <div>
+                                <span className="block text-[10px] text-zinc-400 mb-1">
+                                  Posição Vertical do Bloco de Texto
+                                </span>
+                                <div className="grid grid-cols-4 gap-1 rounded-md border border-white/10 bg-[#0A0A0A] p-0.5 text-[10px]">
+                                  {(
+                                    [
+                                      { id: 'auto', label: 'Padrão' },
+                                      { id: 'top', label: 'Superior' },
+                                      { id: 'center', label: 'Centro' },
+                                      { id: 'bottom', label: 'Inferior' },
+                                    ] as const
+                                  ).map((pos) => (
+                                    <button
+                                      key={pos.id}
+                                      type="button"
+                                      onClick={() => setBroadcastTextPosV(pos.id)}
+                                      className={`rounded px-1.5 py-1 font-semibold cursor-pointer transition-colors ${
+                                        broadcastTextPosV === pos.id
+                                          ? 'bg-[#fa6607] text-white'
+                                          : 'text-zinc-400 hover:text-white'
+                                      }`}
+                                    >
+                                      {pos.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div>
+                                <span className="block text-[10px] text-zinc-400 mb-1">
+                                  Alinhamento Horizontal
+                                </span>
+                                <div className="grid grid-cols-4 gap-1 rounded-md border border-white/10 bg-[#0A0A0A] p-0.5 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => setBroadcastTextAlign('auto')}
+                                    className={`rounded px-1.5 py-1 font-semibold cursor-pointer ${
+                                      broadcastTextAlign === 'auto'
+                                        ? 'bg-[#fa6607] text-white'
+                                        : 'text-zinc-400 hover:text-white'
+                                    }`}
+                                  >
+                                    Auto
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setBroadcastTextAlign('left')}
+                                    className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-1 font-semibold cursor-pointer ${
+                                      broadcastTextAlign === 'left'
+                                        ? 'bg-[#fa6607] text-white'
+                                        : 'text-zinc-400 hover:text-white'
+                                    }`}
+                                  >
+                                    <AlignLeft className="h-3 w-3" />
+                                    Esq
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setBroadcastTextAlign('center')}
+                                    className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-1 font-semibold cursor-pointer ${
+                                      broadcastTextAlign === 'center'
+                                        ? 'bg-[#fa6607] text-white'
+                                        : 'text-zinc-400 hover:text-white'
+                                    }`}
+                                  >
+                                    <AlignCenter className="h-3 w-3" />
+                                    Centro
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setBroadcastTextAlign('right')}
+                                    className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-1 font-semibold cursor-pointer ${
+                                      broadcastTextAlign === 'right'
+                                        ? 'bg-[#fa6607] text-white'
+                                        : 'text-zinc-400 hover:text-white'
+                                    }`}
+                                  >
+                                    <AlignRight className="h-3 w-3" />
+                                    Dir
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-3 text-[10px] text-zinc-300">
+                              <div>
+                                <div className="flex justify-between mb-1">
+                                  <span>Tamanho Manchete</span>
+                                  <span className="font-mono text-[#fa6607]">{headlineSize}px</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  aria-label="Tamanho da manchete broadcast"
+                                  min={28}
+                                  max={90}
+                                  step={2}
+                                  value={headlineSize}
+                                  onChange={(e) => setHeadlineSize(Number(e.target.value))}
+                                  className="w-full accent-[#fa6607] cursor-pointer"
+                                />
+                              </div>
+                              <div>
+                                <div className="flex justify-between mb-1">
+                                  <span>Deslocar Vertical (Y)</span>
+                                  <span className="font-mono text-zinc-200">
+                                    {broadcastTextOffsetY > 0
+                                      ? `+${broadcastTextOffsetY}`
+                                      : broadcastTextOffsetY}
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  aria-label="Deslocamento vertical dos textos"
+                                  min={-100}
+                                  max={100}
+                                  step={5}
+                                  value={broadcastTextOffsetY}
+                                  onChange={(e) => setBroadcastTextOffsetY(Number(e.target.value))}
+                                  className="w-full accent-[#fa6607] cursor-pointer"
+                                />
+                              </div>
+                              <div>
+                                <div className="flex justify-between mb-1">
+                                  <span>Deslocar Horizontal (X)</span>
+                                  <span className="font-mono text-zinc-200">
+                                    {broadcastTextOffsetX > 0
+                                      ? `+${broadcastTextOffsetX}`
+                                      : broadcastTextOffsetX}
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  aria-label="Deslocamento horizontal dos textos"
+                                  min={-100}
+                                  max={100}
+                                  step={5}
+                                  value={broadcastTextOffsetX}
+                                  onChange={(e) => setBroadcastTextOffsetX(Number(e.target.value))}
+                                  className="w-full accent-[#fa6607] cursor-pointer"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
                           {/* Estilo do Logo do Programa + Upload */}
                           <div className="space-y-2 border-t border-white/10 pt-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3101,18 +3296,14 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                             </div>
 
                             {broadcastProgramBadgeStyle === 'white_pill' && (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <label className="inline-flex items-center gap-1 rounded border border-[#fa6607]/40 bg-[#121215] px-2.5 py-1 text-[10px] text-white cursor-pointer">
-                                  <Upload className="h-3 w-3 text-[#fa6607]" />
-                                  Enviar Logo do Programa (ex: Estou na Vez)
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="hidden"
-                                    onChange={(e) => readFileAsUrl(e, setProgramLogoUrl)}
-                                  />
-                                </label>
-                                <div className="flex items-center gap-2 flex-1 min-w-[140px] text-[10px] text-zinc-400">
+                              <div className="space-y-2">
+                                <ImageUploadDropzone
+                                  variant="compact"
+                                  label="Enviar Logo do Programa (ex: Estou na Vez)"
+                                  helperText="ou arraste e solte aqui"
+                                  onChange={(e) => readFileAsUrl(e, setProgramLogoUrl)}
+                                />
+                                <div className="flex items-center gap-2 text-[10px] text-zinc-400">
                                   <span>Escala ({programLogoScale}%)</span>
                                   <input
                                     type="range"
@@ -3467,16 +3658,14 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                           {bg.label}
                                         </button>
                                       ))}
-                                      <label className="inline-flex items-center gap-1 rounded border border-[#fa6607]/40 bg-[#0A0A0A] px-2 py-0.5 text-[10px] text-white cursor-pointer">
-                                        <Upload className="h-3 w-3 text-[#fa6607]" />
-                                        Subir Foto
-                                        <input
-                                          type="file"
-                                          accept="image/*"
-                                          className="hidden"
+                                      <div className="w-full pt-1">
+                                        <ImageUploadDropzone
+                                          variant="inline"
+                                          label="Subir Foto de Fundo"
+                                          helperText="ou arraste e solte aqui"
                                           onChange={(e) => readFileAsUrl(e, setBgImageUrl)}
                                         />
-                                      </label>
+                                      </div>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-2 text-[10px] text-zinc-400">
@@ -3508,36 +3697,28 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                   />
                                   Incluir Logo do Convidado / Empresa
                                 </label>
-                                <div className="flex items-center gap-1.5">
-                                  <label className="inline-flex items-center gap-1 rounded border border-[#fa6607]/45 bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-semibold text-white hover:border-[#fa6607] cursor-pointer">
-                                    <Upload className="h-3 w-3 text-[#fa6607]" />
-                                    {guestLogoUrl ? 'Trocar Logo' : 'Enviar Logo do Convidado'}
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      className="hidden"
-                                      onChange={(e) => {
-                                        readFileAsUrl(e, (url) => {
-                                          setGuestLogoUrl(url);
-                                          setBroadcastShowGuestLogo(true);
-                                        });
-                                      }}
-                                    />
-                                  </label>
-                                  {guestLogoUrl && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
+                              </div>
+                              <ImageUploadDropzone
+                                variant="compact"
+                                label={guestLogoUrl ? 'Trocar Logo do Convidado' : 'Enviar Logo do Convidado / Empresa'}
+                                helperText="ou arraste e solte aqui"
+                                previewUrl={guestLogoUrl || undefined}
+                                previewAlt="Prévia logo convidado"
+                                onClear={
+                                  guestLogoUrl
+                                    ? () => {
                                         setGuestLogoUrl('');
                                         setBroadcastShowGuestLogo(false);
-                                      }}
-                                      className="rounded border border-white/10 px-2 py-1 text-[10px] text-zinc-400 hover:border-red-500/40 hover:text-red-300 cursor-pointer"
-                                    >
-                                      Remover
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
+                                      }
+                                    : undefined
+                                }
+                                onChange={(e) => {
+                                  readFileAsUrl(e, (url) => {
+                                    setGuestLogoUrl(url);
+                                    setBroadcastShowGuestLogo(true);
+                                  });
+                                }}
+                              />
 
                               {(broadcastShowGuestLogo || guestLogoUrl) && (
                                 <div className="space-y-2 pt-1 border-t border-white/10">
@@ -3649,16 +3830,12 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                           placeholder="Cargo / Empresa"
                           className="w-full rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-zinc-300"
                         />
-                        <label className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-white/15 bg-[#121215] py-1.5 text-[11px] text-zinc-200 cursor-pointer">
-                          <Upload className="h-3 w-3 text-[#FF6600]" />
-                          Foto Convidado
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => readFileAsUrl(e, setGuestPhotoUrl)}
-                          />
-                        </label>
+                        <ImageUploadDropzone
+                          variant="compact"
+                          label="Enviar Foto Convidado"
+                          helperText="ou arraste e solte aqui"
+                          onChange={(e) => readFileAsUrl(e, setGuestPhotoUrl)}
+                        />
                         <div className="pt-1">
                           <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1">
                             <span>Tamanho Foto Convidado</span>
@@ -3693,16 +3870,13 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                           placeholder="Nome do Programa"
                           className="w-full rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-zinc-300"
                         />
-                        <label className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-white/15 bg-[#121215] py-1.5 text-[11px] text-zinc-200 cursor-pointer">
-                          <Upload className="h-3 w-3 text-[#D4AF37]" />
-                          Foto Apresentador
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => readFileAsUrl(e, setHostPhotoUrl)}
-                          />
-                        </label>
+                        <ImageUploadDropzone
+                          variant="compact"
+                          accentColor="gold"
+                          label="Enviar Foto Apresentador"
+                          helperText="ou arraste e solte aqui"
+                          onChange={(e) => readFileAsUrl(e, setHostPhotoUrl)}
+                        />
                         <div className="pt-1">
                           <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1">
                             <span>Tamanho Foto Apresentador</span>
@@ -3724,19 +3898,15 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
 
                     {/* Program Logo Selector & Size */}
                     <div className="rounded-lg border border-white/10 bg-[#0A0A0A] p-3 space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-zinc-300">
                         <span>Logo do Programa / Canal</span>
-                        <label className="inline-flex items-center gap-1 text-[#FF6600] cursor-pointer">
-                          <Upload className="h-3 w-3" />
-                          Upload Logo
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => readFileAsUrl(e, setProgramLogoUrl)}
-                          />
-                        </label>
                       </div>
+                      <ImageUploadDropzone
+                        variant="compact"
+                        label="Enviar Logo do Programa"
+                        helperText="ou arraste e solte aqui"
+                        onChange={(e) => readFileAsUrl(e, setProgramLogoUrl)}
+                      />
                       <div className="flex items-center gap-3 text-[10px] text-zinc-400">
                         <span>Tamanho do Logo ({programLogoScale}%)</span>
                         <input
@@ -3872,16 +4042,12 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
 
                               {showEditorialLogo && (
                                 <div className="flex items-center gap-1.5">
-                                  <label className="inline-flex items-center gap-1 rounded-md border border-[#fa6607]/50 bg-[#fa6607]/15 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#fa6607]/25 cursor-pointer">
-                                    <Upload className="h-3 w-3 text-[#fa6607]" aria-hidden="true" />
-                                    Enviar Logo
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      className="hidden"
-                                      onChange={(e) => readFileAsUrl(e, setEditorialLogoUrl)}
-                                    />
-                                  </label>
+                                  <ImageUploadDropzone
+                                    variant="inline"
+                                    label="Enviar Logo"
+                                    helperText="ou arraste"
+                                    onChange={(e) => readFileAsUrl(e, setEditorialLogoUrl)}
+                                  />
                                   <div className="inline-flex rounded-md border border-white/15 bg-[#121215] p-0.5 text-[10px]">
                                     <button
                                       type="button"
@@ -4322,23 +4488,20 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex gap-2">
+                      <div className="space-y-2">
                         <input
                           type="text"
                           value={bgImageUrl}
                           onChange={(e) => setBgImageUrl(e.target.value)}
-                          className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
+                          placeholder="URL da imagem de fundo..."
+                          className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
                         />
-                        <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200 cursor-pointer shrink-0">
-                          <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                          Upload
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => readFileAsUrl(e, setBgImageUrl)}
-                          />
-                        </label>
+                        <ImageUploadDropzone
+                          variant="compact"
+                          label="Enviar Imagem de Fundo"
+                          helperText="ou arraste e solte a foto aqui"
+                          onChange={(e) => readFileAsUrl(e, setBgImageUrl)}
+                        />
                       </div>
 
                       <div className="grid grid-cols-2 gap-3 text-[11px] text-zinc-400">
@@ -4594,22 +4757,18 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                           </button>
                         ))}
                       </div>
-                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121215] px-3 py-1.5 text-xs text-zinc-200 cursor-pointer">
-                        <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                        Enviar PNG/Logo Próprio
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) =>
-                            readFileAsUrl(e, (url) => {
-                              setWatermarkLogoUrl(url);
-                              setWatermarkType('logo');
-                              setWatermarkEnabled(true);
-                            })
-                          }
-                        />
-                      </label>
+                      <ImageUploadDropzone
+                        variant="compact"
+                        label="Enviar PNG / Logo Próprio"
+                        helperText="ou arraste e solte aqui"
+                        onChange={(e) =>
+                          readFileAsUrl(e, (url) => {
+                            setWatermarkLogoUrl(url);
+                            setWatermarkType('logo');
+                            setWatermarkEnabled(true);
+                          })
+                        }
+                      />
                     </div>
                   ) : (
                     <input

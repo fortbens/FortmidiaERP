@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   Sparkles,
   Trophy,
-  Upload,
   X,
 } from 'lucide-react';
 import { useFortMidia } from '../../context/FortMidiaContext';
@@ -37,6 +36,7 @@ import {
 } from '../../utils/awardsShare';
 import { processUploadedLogo } from '../../utils/imageUpload';
 import { MediaFrame } from '../MediaFrame';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 
 const CITIES: CimbajuCity[] = [
   'Franco da Rocha',
@@ -1256,43 +1256,27 @@ export const AwardsTrophyPortal: React.FC<AwardsTrophyPortalProps> = ({
                   </div>
 
                   {/* Logo Upload */}
-                  <div className={`rounded-lg border p-3.5 ${innerCardBg}`}>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <div className="text-xs font-semibold">
-                          Logomarca Oficial da Empresa (PNG/JPG)
-                        </div>
-                        <p className={`text-[11px] ${mutedText}`}>
-                          Exibida nos cards de votação do FortMídia e Jornal FortNews.
-                        </p>
+                  <div className={`rounded-lg border p-3.5 space-y-2.5 ${innerCardBg}`}>
+                    <div>
+                      <div className="text-xs font-semibold">
+                        Logomarca Oficial da Empresa (PNG/JPG)
                       </div>
-                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/50 bg-[#fa6607]/10 px-3 py-2 text-xs font-semibold text-[#fa6607] hover:bg-[#fa6607]/20 cursor-pointer whitespace-nowrap shrink-0">
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        {regUploadingLogo ? 'Processando...' : 'Enviar Logomarca'}
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={handleLogoFileChange}
-                          className="sr-only"
-                        />
-                      </label>
+                      <p className={`text-[11px] ${mutedText}`}>
+                        Exibida nos cards de votação do FortMídia e Jornal FortNews.
+                      </p>
                     </div>
-                    {regLogoUrl && (
-                      <div className="mt-3 flex items-center gap-3">
-                        <MediaFrame
-                          src={regLogoUrl}
-                          alt="Prévia da logomarca"
-                          className="h-14 w-14 rounded-lg border border-zinc-300 bg-white object-contain p-1"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setRegLogoUrl('')}
-                          className="text-xs text-red-500 hover:underline cursor-pointer"
-                        >
-                          Remover logomarca
-                        </button>
-                      </div>
-                    )}
+                    <ImageUploadDropzone
+                      theme={isDark ? 'dark' : 'light'}
+                      variant="compact"
+                      accept="image/png,image/jpeg,image/webp"
+                      loading={regUploadingLogo}
+                      loadingLabel="Processando..."
+                      label={regLogoUrl ? 'Trocar Logomarca' : 'Enviar Logomarca'}
+                      helperText="ou arraste e solte aqui"
+                      previewUrl={regLogoUrl || undefined}
+                      onClear={() => setRegLogoUrl('')}
+                      onChange={handleLogoFileChange}
+                    />
                   </div>
 
                   <div className="flex justify-end pt-2">

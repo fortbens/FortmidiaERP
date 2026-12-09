@@ -14,7 +14,6 @@ import {
   Star,
   Store,
   Trash2,
-  Upload,
   XCircle,
 } from 'lucide-react';
 import { CLASSIFIED_CATEGORIES, NEWS_TERRITORIES } from '../../data/initialData';
@@ -33,6 +32,7 @@ import {
 import { formatBrazilianPhone, formatCurrencyBrl } from '../../utils/classifiedSafety';
 import { processUploadedPhoto } from '../../utils/imageUpload';
 import { MediaFrame } from '../MediaFrame';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 
 interface ClassifiedsModuleProps {
   onOpenFortNewsPortal?: () => void;
@@ -568,33 +568,17 @@ export const ClassifiedsModule: React.FC<ClassifiedsModuleProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
             <div className="flex flex-wrap items-center gap-3">
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
+              <ImageUploadDropzone
+                inputRef={photoInputRef}
+                variant="compact"
+                loading={photoUploading}
+                loadingLabel="Processando..."
+                label="Subir Foto do Anúncio"
+                helperText="ou arraste e solte aqui"
+                previewUrl={formImageUrl || undefined}
+                onClear={() => setFormImageUrl('')}
                 onChange={handlePhotoSelect}
               />
-              <button
-                type="button"
-                disabled={photoUploading}
-                onClick={() => photoInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF6600]/40 bg-[#FF6600]/10 px-3 py-2 text-xs font-semibold text-[#FF6600] hover:bg-[#FF6600]/20 cursor-pointer"
-              >
-                {photoUploading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5" />
-                )}
-                {photoUploading ? 'Processando...' : 'Subir Foto'}
-              </button>
-              {formImageUrl && (
-                <img
-                  src={formImageUrl}
-                  alt="Prévia"
-                  className="h-10 w-14 rounded object-cover border border-white/15"
-                />
-              )}
               <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
                 <input
                   type="checkbox"

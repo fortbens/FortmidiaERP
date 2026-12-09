@@ -13,7 +13,6 @@ import {
   Phone,
   Sparkles,
   Trash2,
-  Upload,
   User,
   UserCheck,
   X,
@@ -25,6 +24,7 @@ import {
   TeamMember,
 } from '../../types/fortmidia';
 import { MediaFrame } from '../MediaFrame';
+import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import { OFFICIAL_FORTNEWS_LOGO_URL } from '../FortMidiaLogo';
 
 export const MIN_STUDIO_RESERVATION_DAYS = 5;
@@ -787,25 +787,24 @@ export const StudioSpaceReservationPanel: React.FC<StudioSpaceReservationPanelPr
                   <Camera className="h-7 w-7 text-zinc-600" aria-hidden="true" />
                 )}
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <label className="inline-flex items-center gap-1 rounded-md border border-[#fa6607]/50 bg-[#fa6607]/15 px-2.5 py-1 text-[10px] font-semibold text-[#ff9d5c] hover:bg-[#fa6607]/25 cursor-pointer">
-                  <Upload className="h-3 w-3" aria-hidden="true" />
-                  <span>{uploadingPhoto ? 'Processando...' : guestPhotoUrl ? 'Trocar Foto' : 'Enviar Foto'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => void handlePhotoFileChange(e)}
-                    className="hidden"
-                  />
-                </label>
+              <div className="w-full space-y-1.5">
+                <ImageUploadDropzone
+                  variant="inline"
+                  loading={uploadingPhoto}
+                  loadingLabel="Processando..."
+                  label={guestPhotoUrl ? 'Trocar Foto' : 'Enviar Foto'}
+                  helperText="ou arraste a foto aqui"
+                  onChange={(e) => void handlePhotoFileChange(e)}
+                />
                 {guestPhotoUrl && (
                   <button
                     type="button"
                     onClick={() => setGuestPhotoUrl('')}
                     title="Remover foto do convidado"
-                    className="rounded-md border border-red-500/30 p-1 text-red-400 hover:bg-red-500/15 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-red-500/30 px-2 py-1 text-[10px] font-medium text-red-400 hover:bg-red-500/15 cursor-pointer"
                   >
                     <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    Remover foto
                   </button>
                 )}
               </div>
