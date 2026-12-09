@@ -14,6 +14,7 @@ import {
   Copy,
   Edit3,
   FileBarChart2,
+  FileText,
   Image as ImageIcon,
   Layers,
   Mic2,
@@ -35,12 +36,14 @@ import { FloatingHorizontalScroll } from '../FloatingHorizontalScroll';
 import { OFFICIAL_FORTMIDIA_LOGO_URL, OFFICIAL_FORTNEWS_LOGO_URL } from '../FortMidiaLogo';
 import { NO_OCCURRENCE_VALUE, StudioPostEventModal } from './StudioPostEventModal';
 import { StudioOccurrencesReport } from './StudioOccurrencesReport';
+import { StudioImageReleaseModule } from './StudioImageReleaseModule';
 import {
   MIN_STUDIO_RESERVATION_DAYS,
   StudioSpaceReservationPanel,
   compressStudioImageFile,
   getDaysUntilIso,
 } from './StudioSpaceReservationPanel';
+import { processUploadedLogo, processUploadedPhoto } from '../../utils/imageUpload';
 
 const DEFAULT_GOAL = 2000;
 const DEFAULT_QUOTA_VALUE = 400;
@@ -529,6 +532,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     deletePodcastShow,
     teamMembers,
     activeAdminUserId,
+    siteSettings,
   } = useFortMidia();
 
   const activeOperator = useMemo(
@@ -561,9 +565,10 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
   const todayIso = useMemo(() => getTodayIso(), []);
 
   /* ---------------- Workspace Tabs & Real Calendar State ---------------- */
-  const [activeView, setActiveView] = useState<'schedule' | 'reserve' | 'lineup' | 'report'>(() =>
-    isClientProfile ? 'reserve' : 'schedule'
-  );
+  const [activeView, setActiveView] = useState<
+    'schedule' | 'reserve' | 'lineup' | 'report' | 'release'
+  >(() => (isClientProfile ? 'reserve' : 'schedule'));
+  const [releaseBookingId, setReleaseBookingId] = useState<string>('');
 
   useEffect(() => {
     if (isClientProfile && activeView !== 'reserve') {
@@ -617,6 +622,11 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
   const showTempNotice = (msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(null), 4500);
+  };
+
+  const openImageReleaseForBooking = (bookingId: string) => {
+    setReleaseBookingId(bookingId);
+    setActiveView('release');
   };
 
   /* ---------------- Dynamic Week & Month Derivations ---------------- */
@@ -708,20 +718,52 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     return podcastShows.find((s) => lower.includes(s.title.toLowerCase()));
   };
 
-  const readImageFile = (
+  const uploadStudioLogoFile = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    onLoaded: (dataUrl: string) => void
+    onLoaded: (url: string) => void,
+    successNotice?: string
   ) => {
     const file = e.target.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onLoaded(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+    try {
+      const result = await processUploadedLogo(file, {
+        maxBytes: 85_000,
+        maxDimension: 600,
+      });
+      onLoaded(result.dataUrl);
+      if (successNotice) showTempNotice(successNotice);
+    } catch (err) {
+      showTempNotice(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível processar o logotipo selecionado.'
+      );
+    }
+  };
+
+  const uploadStudioPhotoFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    onLoaded: (url: string) => void,
+    successNotice?: string
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const result = await processUploadedPhoto(file, {
+        maxBytes: 58_000,
+        maxDimension: 720,
+      });
+      onLoaded(result.dataUrl);
+      if (successNotice) showTempNotice(successNotice);
+    } catch (err) {
+      showTempNotice(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível processar a foto selecionada.'
+      );
+    }
   };
 
   const handleLinkShowOnCreate = (showId: string) => {
@@ -1133,6 +1175,11 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     [studioBookings]
   );
 
+  const savedReleasesCount = useMemo(
+    () => studioBookings.filter((b) => Boolean(b.guestAuthorizationSurvey)).length,
+    [studioBookings]
+  );
+
   return (
     <div className="space-y-6">
       {/* Header & Production KPIs */}
@@ -1284,7 +1331,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
             <button
               type="button"
               onClick={() => setActiveView('report')}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'report'
                   ? 'bg-[#fa6607] text-white'
                   : 'text-zinc-300 hover:text-white hover:bg-white/5'
@@ -1304,6 +1351,21 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                   {pendingRecordedCount} pend.
                 </span>
               )}
+            </button>
+          )}
+
+          {!isClientProfile && (
+            <button
+              type="button"
+              onClick={() => setActiveView('release')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeView === 'release'
+                  ? 'bg-[#fa6607] text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Termo de Imagem &amp; Pesquisa ({savedReleasesCount})</span>
             </button>
           )}
         </div>
@@ -1835,14 +1897,14 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                   </div>
                                 )}
 
-                                <div className="mt-1.5 grid grid-cols-2 gap-1">
+                                <div className="mt-1.5 grid grid-cols-3 gap-1">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       openEditModal(bk);
                                     }}
-                                    className="inline-flex items-center justify-center gap-1 rounded border border-white/15 bg-black/40 px-1.5 py-1 text-[10px] font-medium text-zinc-200 hover:border-[#fa6607] hover:text-white cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1 rounded border border-white/15 bg-black/40 px-1 py-1 text-[10px] font-medium text-zinc-200 hover:border-[#fa6607] hover:text-white cursor-pointer"
                                   >
                                     <Edit3 className="h-2.5 w-2.5 text-[#fa6607]" aria-hidden="true" />
                                     Editar
@@ -1854,7 +1916,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                       setFeedbackBooking(bk);
                                     }}
                                     title="Registrar ocorrências, convidado recorrente e estrelas"
-                                    className={`inline-flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium cursor-pointer ${
+                                    className={`inline-flex items-center justify-center gap-1 rounded border px-1 py-1 text-[10px] font-medium cursor-pointer ${
                                       bk.postEventReport
                                         ? 'border-amber-400/45 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
                                         : 'border-white/15 bg-black/40 text-zinc-200 hover:border-amber-400 hover:text-amber-200'
@@ -1866,6 +1928,25 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                       aria-hidden="true"
                                     />
                                     {bk.postEventReport ? `${bk.postEventReport.starRating}★` : 'Avaliar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openImageReleaseForBooking(bk.id);
+                                    }}
+                                    title="Autorização de direito de imagem, cortes e pesquisa em PDF"
+                                    className={`inline-flex items-center justify-center gap-1 rounded border px-1 py-1 text-[10px] font-medium cursor-pointer ${
+                                      bk.guestAuthorizationSurvey
+                                        ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                        : 'border-white/15 bg-black/40 text-zinc-200 hover:border-emerald-400 hover:text-emerald-200'
+                                    }`}
+                                  >
+                                    <FileText
+                                      className="h-2.5 w-2.5 text-emerald-400"
+                                      aria-hidden="true"
+                                    />
+                                    Termo
                                   </button>
                                 </div>
                               </div>
@@ -2132,7 +2213,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => readImageFile(e, (url) => setBookingLogoUrl(url))}
+                      onChange={(e) => void uploadStudioLogoFile(e, (url) => setBookingLogoUrl(url))}
                       className="hidden"
                     />
                   </label>
@@ -2400,6 +2481,19 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                 <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
+                                    onClick={() => openImageReleaseForBooking(b.id)}
+                                    title="Abrir Autorização de Direito de Imagem, Cortes e Pesquisa PDF"
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                                      b.guestAuthorizationSurvey
+                                        ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                                        : 'border-white/15 bg-white/5 text-zinc-200 hover:border-emerald-400/50 hover:text-emerald-200'
+                                    }`}
+                                  >
+                                    <FileText className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                                    Termo PDF
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => setFeedbackBooking(b)}
                                     title="Registrar ocorrências, convidado recorrente e avaliação em estrelas"
                                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer ${
@@ -2533,7 +2627,9 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={(e) => readImageFile(e, (url) => setNewShowLogoUrl(url))}
+                    onChange={(e) =>
+                      void uploadStudioLogoFile(e, (url) => setNewShowLogoUrl(url), 'Logo selecionado para o novo programa.')
+                    }
                     className="hidden"
                   />
                 </label>
@@ -2613,8 +2709,10 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                               type="file"
                               accept="image/*"
                               onChange={(e) =>
-                                readImageFile(e, (url) =>
-                                  updatePodcastShow(show.id, { programLogoUrl: url })
+                                void uploadStudioLogoFile(
+                                  e,
+                                  (url) => updatePodcastShow(show.id, { programLogoUrl: url }),
+                                  `Logo de "${show.title}" salvo permanentemente.`
                                 )
                               }
                               className="hidden"
@@ -2640,8 +2738,10 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                               type="file"
                               accept="image/*"
                               onChange={(e) =>
-                                readImageFile(e, (url) =>
-                                  updatePodcastShow(show.id, { hostAvatarUrl: url })
+                                void uploadStudioPhotoFile(
+                                  e,
+                                  (url) => updatePodcastShow(show.id, { hostAvatarUrl: url }),
+                                  `Foto de ${show.host || show.title} salva permanentemente.`
                                 )
                               }
                               className="hidden"
@@ -2697,6 +2797,9 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                   updatePodcastShow(show.id, {
                                     hostAvatarUrl: member.avatarUrl,
                                   });
+                                  showTempNotice(
+                                    `Foto de ${member.name} aplicada e fixada no programa.`
+                                  );
                                 }
                               }}
                               className="rounded border border-white/15 bg-[#121215] px-2 py-1 text-[10px] text-zinc-300"
@@ -2903,11 +3006,19 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                           </div>
                           <input
                             type="text"
-                            value={show.programLogoUrl || ''}
+                            value={
+                              show.programLogoUrl?.startsWith('data:')
+                                ? ''
+                                : show.programLogoUrl || ''
+                            }
                             onChange={(e) =>
                               updatePodcastShow(show.id, { programLogoUrl: e.target.value })
                             }
-                            placeholder="URL da logo do programa..."
+                            placeholder={
+                              show.programLogoUrl?.startsWith('data:')
+                                ? 'Logotipo enviado e fixado (ou cole uma nova URL...)'
+                                : 'URL da logo do programa...'
+                            }
                             className="w-full rounded-lg border border-white/15 bg-[#121215] px-2.5 py-1 font-mono text-[10px] text-zinc-400 focus:border-[#fa6607] focus:outline-none"
                           />
                         </div>
@@ -3110,6 +3221,25 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
           onJumpToDate={(iso) => {
             jumpToDate(iso);
             setActiveView('schedule');
+          }}
+        />
+      )}
+
+      {/* =====================================================================
+       * ABA 4: TERMO DE DIREITO DE IMAGEM, CORTES & PESQUISA INICIAL PDF
+       * ===================================================================== */}
+      {activeView === 'release' && !isClientProfile && (
+        <StudioImageReleaseModule
+          bookings={studioBookings}
+          siteSettings={siteSettings}
+          operatorName={activeOperator?.name || 'Produção FortNews'}
+          selectedBookingId={releaseBookingId}
+          onSelectBookingId={setReleaseBookingId}
+          onSaveToBooking={(bookingId, survey) => {
+            updateStudioBooking(bookingId, { guestAuthorizationSurvey: survey });
+            showTempNotice(
+              `Autorização de imagem e pesquisa de "${survey.guestFullName}" salva no agendamento.`
+            );
           }}
         />
       )}
@@ -3375,6 +3505,19 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                   ? `Ver Ocorrências (${editingBooking.postEventReport.starRating}★)`
                   : 'Ocorrências & ★'}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = editingBooking.id;
+                  setEditingBooking(null);
+                  setConfirmModalDelete(false);
+                  openImageReleaseForBooking(targetId);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer shrink-0"
+              >
+                <FileText className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                Termo &amp; PDF
+              </button>
             </div>
 
             <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3 space-y-2.5">
@@ -3520,7 +3663,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                       type="file"
                       accept="image/*"
                       onChange={(e) =>
-                        readImageFile(e, (url) =>
+                        void uploadStudioLogoFile(e, (url) =>
                           setEditingBooking((prev) =>
                             prev ? { ...prev, programLogoUrl: url } : null
                           )

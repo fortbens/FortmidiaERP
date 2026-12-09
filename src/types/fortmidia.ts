@@ -244,6 +244,30 @@ export interface StudioPostEventReport {
 
 export type StudioBookingRequesterType = 'Apresentador' | 'Cliente' | 'Produção';
 
+export interface StudioGuestAuthorizationSurvey {
+  guestFullName: string;
+  guestDocument: string;
+  guestCompanyRole: string;
+  phone: string;
+  email: string;
+  instagram: string;
+  otherSocials: string;
+  authorizeImageAndClips: boolean;
+  authorizeCollabAndTagging: boolean;
+  authorizeCommercialShowcase: boolean;
+  isFirstTime: 'sim' | 'nao';
+  previousVisitsInfo: string;
+  likedInterview: 'Excelente' | 'Muito Boa' | 'Boa' | 'Regular';
+  satisfactionStars: 1 | 2 | 3 | 4 | 5;
+  studioSupportRating: 'Excelente' | 'Bom' | 'Regular';
+  wouldRecommend: boolean;
+  suggestions: string;
+  cityLocation: string;
+  signedDateIso: string;
+  updatedAt: string;
+  recordedBy: string;
+}
+
 export interface StudioBooking {
   id: string;
   date: string;
@@ -265,6 +289,7 @@ export interface StudioBooking {
   podcastShowId?: string;
   programLogoUrl?: string;
   postEventReport?: StudioPostEventReport;
+  guestAuthorizationSurvey?: StudioGuestAuthorizationSurvey;
 }
 
 /* ---------------- GESTÃO DE PUBLICIDADE ---------------- */

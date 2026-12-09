@@ -9,6 +9,7 @@ import {
   OfficialLetterDocument,
   OutdoorPoint,
   SiteSettings,
+  StudioGuestAuthorizationSurvey,
 } from '../types/fortmidia';
 
 import {
@@ -1469,5 +1470,398 @@ export async function downloadAwardsInvitationPdf(
     .slice(0, 24);
   doc.save(`Carta_Convite_Melhores_do_Ano_${editionConfig.editionYear}_${safeSlug}.pdf`);
 }
+
+function drawPdfCheckbox(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  checked: boolean,
+  label: string,
+  maxWidth = 170
+): number {
+  doc.setDrawColor(90, 90, 100);
+  doc.setFillColor(checked ? 250 : 255, checked ? 102 : 255, checked ? 7 : 255);
+  doc.rect(x, y - 3.1, 3.6, 3.6, checked ? 'FD' : 'D');
+  if (checked) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('X', x + 1.8, y - 0.3, { align: 'center' });
+  }
+  doc.setFont('helvetica', checked ? 'bold' : 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(32, 32, 38);
+  const lines = doc.splitTextToSize(label, maxWidth) as string[];
+  doc.text(lines, x + 5.2, y - 0.3);
+  return Math.max(4.8, lines.length * 4.0 + 1.2);
+}
+
+export async function downloadStudioImageReleasePdf(
+  params: {
+    programName: string;
+    hostName: string;
+    recordingDateIso: string;
+    recordingTime: string;
+    episodeTheme?: string;
+    blankTemplate?: boolean;
+    record: StudioGuestAuthorizationSurvey;
+  },
+  siteSettings: SiteSettings
+): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const blank = Boolean(params.blankTemplate);
+  const r = params.record;
+
+  // Top Orange & Gold Bar
+  doc.setFillColor(250, 102, 7);
+  doc.rect(0, 0, pageW * 0.72, 3.5, 'F');
+  doc.setFillColor(212, 175, 55);
+  doc.rect(pageW * 0.72, 0, pageW * 0.28, 3.5, 'F');
+
+  const [fnLogo, fmLogo] = await Promise.all([
+    loadCleanLogoDataUrl(OFFICIAL_FORTNEWS_LOGO_URL),
+    loadCleanLogoDataUrl(OFFICIAL_FORTMIDIA_LOGO_URL),
+  ]);
+
+  let cursorX = 14;
+  if (fnLogo) {
+    try {
+      const h = 13;
+      const w = Math.min(34, Math.max(20, h * fnLogo.aspect));
+      doc.addImage(fnLogo.dataUrl, 'PNG', cursorX, 9, w, h);
+      cursorX += w + 3.5;
+    } catch {
+      // ignore
+    }
+  }
+  if (fmLogo) {
+    try {
+      const h = 13.5;
+      const w = Math.min(34, Math.max(20, h * fmLogo.aspect));
+      doc.addImage(fmLogo.dataUrl, 'PNG', cursorX, 9, w, h);
+    } catch {
+      // ignore
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(250, 102, 7);
+  doc.text('ESTÚDIO PODCAST · DIREITO DE IMAGEM & PESQUISA', pageW - 14, 12.5, {
+    align: 'right',
+  });
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('AUTORIZAÇÃO DE IMAGEM, CORTES & FICHA INICIAL', pageW - 14, 17.5, {
+    align: 'right',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(95, 95, 105);
+  doc.text(
+    `Grupo FortMídia / Jornal FortNews · CNPJ 66.550.817/0001-41 · Emissão: ${new Date().toLocaleDateString('pt-BR')}`,
+    pageW - 14,
+    22,
+    { align: 'right' }
+  );
+
+  let y = 26.5;
+  doc.setDrawColor(224, 224, 232);
+  doc.line(14, y, pageW - 14, y);
+  y += 4.5;
+
+  // BLOCO 1: PROGRAMA & DADOS DO CONVIDADO (REDES SOCIAIS, TELEFONE, E-MAIL)
+  doc.setFillColor(24, 24, 27);
+  doc.roundedRect(14, y, pageW - 28, 6.2, 1, 1, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text('1. IDENTIFICAÇÃO DO PROGRAMA, DADOS DO CONVIDADO & REDES SOCIAIS', 17, y + 4.3);
+  y += 8;
+
+  const drawField = (
+    label: string,
+    val: string,
+    fx: number,
+    fy: number,
+    fw: number,
+    lineFallback = true
+  ) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.1);
+    doc.setTextColor(100, 100, 112);
+    doc.text(label.toUpperCase(), fx, fy);
+    const displayVal = blank ? '' : (val || '').trim();
+    if (displayVal) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.6);
+      doc.setTextColor(20, 20, 24);
+      doc.text(displayVal.slice(0, 68), fx, fy + 4.3, { maxWidth: fw - 2 });
+    } else if (lineFallback) {
+      doc.setDrawColor(195, 195, 205);
+      doc.line(fx, fy + 4.8, fx + fw - 3, fy + 4.8);
+    }
+  };
+
+  doc.setFillColor(249, 249, 251);
+  doc.setDrawColor(225, 225, 232);
+  doc.roundedRect(14, y, pageW - 28, 46.5, 1.5, 1.5, 'FD');
+
+  const col1X = 17.5;
+  const col2X = 109;
+  const halfW = 86;
+
+  drawField('Programa / Podcast', params.programName, col1X, y + 4.2, halfW);
+  drawField(
+    'Data & Horário da Gravação',
+    `${formatDateBR(params.recordingDateIso)}${params.recordingTime ? ` · ${params.recordingTime}` : ''}`,
+    col2X,
+    y + 4.2,
+    halfW
+  );
+
+  drawField('Apresentador(es)', params.hostName, col1X, y + 12.2, halfW);
+  drawField('Tema / Pauta do Episódio', params.episodeTheme || '', col2X, y + 12.2, halfW);
+
+  drawField('Nome Completo do(a) Convidado(a)', r.guestFullName, col1X, y + 20.2, halfW);
+  drawField('CPF / RG (Documento)', r.guestDocument, col2X, y + 20.2, halfW);
+
+  drawField('Empresa / Cargo / Profissão', r.guestCompanyRole, col1X, y + 28.2, halfW);
+  drawField('Telefone / WhatsApp', r.phone, col2X, y + 28.2, halfW);
+
+  drawField('E-mail para Envio dos Cortes & Links', r.email, col1X, y + 36.2, halfW);
+  drawField(
+    'Instagram (@) & Outras Redes (TikTok / YouTube / Site)',
+    [r.instagram, r.otherSocials].filter(Boolean).join(' · '),
+    col2X,
+    y + 36.2,
+    halfW
+  );
+
+  y += 50.5;
+
+  // BLOCO 2: TERMO DE AUTORIZAÇÃO DE DIREITO DE IMAGEM, CORTES E REDES SOCIAIS
+  doc.setFillColor(250, 102, 7);
+  doc.roundedRect(14, y, pageW - 28, 6.2, 1, 1, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text(
+    '2. TERMO DE AUTORIZAÇÃO DE DIREITO DE IMAGEM, VOZ, CORTES E REDES SOCIAIS',
+    17,
+    y + 4.3
+  );
+  y += 8.2;
+
+  const guestDisplayName =
+    !blank && r.guestFullName.trim()
+      ? r.guestFullName.trim()
+      : '__________________________________________________';
+  const docDisplay =
+    !blank && r.guestDocument.trim() ? r.guestDocument.trim() : '_______________________';
+  const progDisplay = params.programName?.trim() || 'FortNews Podcast';
+
+  const legalParagraphs = [
+    `Pelo presente instrumento particular, eu, ${guestDisplayName}, portador(a) do documento nº ${docDisplay}, na qualidade de convidado(a)/entrevistado(a) do programa "${progDisplay}", AUTORIZO, a título gratuito, definitivo e sem ônus, o Grupo FortMídia e o Portal Jornal FortNews (CNPJ 66.550.817/0001-41) a captar, gravar, editar e veicular minha imagem, voz, nome e declarações prestadas durante a gravação.`,
+    `A presente autorização abrange a transmissão integral do episódio, bem como a criação e edição de CORTES DE VÍDEO (formatos verticais 9:16 e horizontais 16:9), trechos em áudio, fotografias e thumbnails promocionais para vinculação e impulsionamento orgânico ou institucional nas redes sociais oficiais (Instagram Reels, YouTube, YouTube Shorts, TikTok, Facebook, LinkedIn, Spotify), Portal Jornal FortNews (${siteSettings.newsPortalUrl}) e rede de parceiros, em conformidade com a Lei Geral de Proteção de Dados (LGPD - Lei nº 13.709/2018).`,
+  ];
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.1);
+  doc.setTextColor(35, 35, 42);
+  for (const para of legalParagraphs) {
+    const wrapped = doc.splitTextToSize(para, pageW - 28) as string[];
+    doc.text(wrapped, 14, y);
+    y += wrapped.length * 3.7 + 2;
+  }
+
+  y += 1;
+  y += drawPdfCheckbox(
+    doc,
+    14,
+    y,
+    !blank && r.authorizeImageAndClips,
+    'Autorizo a gravação completa, produção de cortes de vídeo e veiculação nas redes sociais e portais do Grupo FortMídia / FortNews.'
+  );
+  y += drawPdfCheckbox(
+    doc,
+    14,
+    y,
+    !blank && r.authorizeCollabAndTagging,
+    'Autorizo a marcação do meu perfil / convite de Collab nas postagens do Instagram, YouTube e demais redes sociais informadas.'
+  );
+  y += drawPdfCheckbox(
+    doc,
+    14,
+    y,
+    !blank && r.authorizeCommercialShowcase,
+    'Autorizo o uso de trechos como portfólio institucional e chamadas de divulgação do programa/estúdio.'
+  );
+
+  y += 2.5;
+
+  // BLOCO 3: PESQUISA INICIAL & AVALIAÇÃO DA ENTREVISTA
+  doc.setFillColor(24, 24, 27);
+  doc.roundedRect(14, y, pageW - 28, 6.2, 1, 1, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text('3. PESQUISA INICIAL & AVALIAÇÃO DA EXPERIÊNCIA NO ESTÚDIO', 17, y + 4.3);
+  y += 8.2;
+
+  doc.setFillColor(252, 251, 248);
+  doc.setDrawColor(220, 220, 228);
+  doc.roundedRect(14, y, pageW - 28, 52, 1.5, 1.5, 'FD');
+
+  let sy = y + 5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.1);
+  doc.setTextColor(20, 20, 24);
+  doc.text('a) É a sua primeira vez participando do estúdio / programa?', 17.5, sy);
+  sy += 4.6;
+  drawPdfCheckbox(doc, 19, sy, !blank && r.isFirstTime === 'sim', 'Sim, é minha primeira vez', 52);
+  drawPdfCheckbox(
+    doc,
+    72,
+    sy,
+    !blank && r.isFirstTime === 'nao',
+    `Não, já participei antes${!blank && r.previousVisitsInfo ? ` (${r.previousVisitsInfo})` : ' — Qual/Quantas vezes: __________________'}`,
+    118
+  );
+  sy += 6.2;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.1);
+  doc.setTextColor(20, 20, 24);
+  doc.text('b) O que achou / Gostou da entrevista e condução?', 17.5, sy);
+  const starsText = blank
+    ? 'Nota (1 a 5): [  ] 1   [  ] 2   [  ] 3   [  ] 4   [  ] 5'
+    : `Nota atribuida: ${r.satisfactionStars} / 5 estrelas`;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(180, 120, 10);
+  doc.text(starsText, pageW - 18, sy, { align: 'right' });
+  sy += 4.6;
+
+  drawPdfCheckbox(doc, 19, sy, !blank && r.likedInterview === 'Excelente', 'Excelente / Amei', 40);
+  drawPdfCheckbox(doc, 60, sy, !blank && r.likedInterview === 'Muito Boa', 'Muito Boa', 35);
+  drawPdfCheckbox(doc, 96, sy, !blank && r.likedInterview === 'Boa', 'Boa', 30);
+  drawPdfCheckbox(
+    doc,
+    126,
+    sy,
+    !blank && r.likedInterview === 'Regular',
+    'Regular / Pode melhorar',
+    62
+  );
+  sy += 6.2;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.1);
+  doc.setTextColor(20, 20, 24);
+  doc.text('c) Como avalia a estrutura, recepção e atendimento da equipe?', 17.5, sy);
+  sy += 4.6;
+  drawPdfCheckbox(
+    doc,
+    19,
+    sy,
+    !blank && r.studioSupportRating === 'Excelente',
+    'Excelente',
+    35
+  );
+  drawPdfCheckbox(doc, 54, sy, !blank && r.studioSupportRating === 'Bom', 'Bom', 30);
+  drawPdfCheckbox(doc, 84, sy, !blank && r.studioSupportRating === 'Regular', 'Regular', 32);
+  drawPdfCheckbox(
+    doc,
+    122,
+    sy,
+    !blank && r.wouldRecommend,
+    'Indicaria o estúdio/podcast a outros convidados',
+    72
+  );
+  sy += 6.5;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.1);
+  doc.setTextColor(20, 20, 24);
+  doc.text('d) Alguma sugestão de tema, pauta futura ou melhoria?', 17.5, sy);
+  sy += 4.4;
+
+  if (!blank && r.suggestions.trim()) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.1);
+    doc.setTextColor(40, 40, 48);
+    const sugLines = doc.splitTextToSize(r.suggestions.trim(), pageW - 36) as string[];
+    doc.text(sugLines.slice(0, 3), 18, sy);
+  } else {
+    doc.setDrawColor(190, 190, 200);
+    doc.line(18, sy + 2.5, pageW - 18, sy + 2.5);
+    doc.line(18, sy + 8.5, pageW - 18, sy + 8.5);
+  }
+
+  y += 56;
+
+  // BLOCO 4: LOCAL, DATA & ASSINATURAS
+  if (y > pageH - 42) {
+    doc.addPage();
+    y = 22;
+  }
+
+  const cityDisplay = !blank && r.cityLocation.trim() ? r.cityLocation.trim() : 'Franco da Rocha / SP';
+  const dateDisplay =
+    !blank && r.signedDateIso
+      ? formatDateBR(r.signedDateIso)
+      : '_____ / _____ / _________';
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(40, 40, 48);
+  doc.text(`${cityDisplay}, ${dateDisplay}`, 14, y);
+  y += 14;
+
+  doc.setDrawColor(120, 120, 130);
+  doc.line(14, y, 98, y);
+  doc.line(112, y, pageW - 14, y);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(20, 20, 24);
+  doc.text(
+    !blank && r.guestFullName.trim()
+      ? r.guestFullName.trim().slice(0, 42)
+      : 'Assinatura do(a) Convidado(a) / Entrevistado(a)',
+    56,
+    y + 4.5,
+    { align: 'center' }
+  );
+  doc.text('Produção Estúdio FortNews / Grupo FortMídia', 154, y + 4.5, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(95, 95, 105);
+  doc.text(
+    !blank && r.guestDocument.trim()
+      ? `Convidado(a) · Doc: ${r.guestDocument.trim()}`
+      : 'Autorização de Uso de Imagem, Voz e Cortes',
+    56,
+    y + 8.5,
+    { align: 'center' }
+  );
+  doc.text(
+    !blank && r.recordedBy.trim() ? `Recebido por: ${r.recordedBy.trim()}` : 'Conferência de Estúdio',
+    154,
+    y + 8.5,
+    { align: 'center' }
+  );
+
+  drawFooter(doc, siteSettings);
+  const safeGuest = (blank ? 'Formulario_Em_Branco' : r.guestFullName || params.programName || 'Convidado')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .slice(0, 28);
+  doc.save(`Autorizacao_Imagem_e_Pesquisa_${safeGuest}.pdf`);
+}
+
 
 

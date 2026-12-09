@@ -499,6 +499,7 @@ interface FortMidiaContextValue extends FortMidiaState {
 const STORAGE_KEY = 'fortmidia_portal_state_v7';
 const FAVICON_STORAGE_KEY = 'fortmidia_favicons_v1';
 const BRAND_LOGOS_STORAGE_KEY = 'fortmidia_brand_logos_v1';
+const PODCAST_MEDIA_STORAGE_KEY = 'fortmidia_podcast_media_v1';
 const LEGACY_SITE_FAVICON = '/assets/aistudio/Logo_FortM_dia_ded2b7d7.png';
 const LEGACY_NEWS_FAVICON =
   '/assets/aistudio/Logo_FortNews_Vetorizado_Nova_Marca__Usar_Esse__9741accd.png';
@@ -520,6 +521,19 @@ interface PersistedBrandLogos {
   newsLogoUrl?: string;
   newsLogoHeightPx?: number;
   newsLogoFitMode?: NewsPortalSettings['logoFitMode'];
+  unsyncedChanges?: boolean;
+  updatedAt?: number;
+}
+
+interface PersistedPodcastShowMediaEntry {
+  programLogoUrl?: string;
+  hostAvatarUrl?: string;
+  title?: string;
+  host?: string;
+}
+
+interface PersistedPodcastMediaMap {
+  byId?: Record<string, PersistedPodcastShowMediaEntry>;
   unsyncedChanges?: boolean;
   updatedAt?: number;
 }
@@ -581,53 +595,177 @@ function markBrandLogosSynced() {
   }
 }
 
+function readPersistedPodcastMedia(): PersistedPodcastMediaMap {
+  try {
+    const raw = localStorage.getItem(PODCAST_MEDIA_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as PersistedPodcastMediaMap;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedPodcastMedia(shows: PodcastShow[], unsyncedChanges?: boolean) {
+  try {
+    const byId: Record<string, PersistedPodcastShowMediaEntry> = {};
+    for (const s of shows) {
+      if (!s?.id) continue;
+      const logo = typeof s.programLogoUrl === 'string' ? s.programLogoUrl.trim() : '';
+      const avatar = typeof s.hostAvatarUrl === 'string' ? s.hostAvatarUrl.trim() : '';
+      byId[s.id] = {
+        title: s.title,
+        host: s.host,
+        ...(logo && logo.length <= 220_000 ? { programLogoUrl: logo } : {}),
+        ...(avatar && avatar.length <= 220_000 ? { hostAvatarUrl: avatar } : {}),
+      };
+    }
+    const current = readPersistedPodcastMedia();
+    const next: PersistedPodcastMediaMap = {
+      byId,
+      unsyncedChanges:
+        typeof unsyncedChanges === 'boolean' ? unsyncedChanges : current.unsyncedChanges,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(PODCAST_MEDIA_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function markPodcastMediaSynced() {
+  const current = readPersistedPodcastMedia();
+  if (current.unsyncedChanges) {
+    try {
+      localStorage.setItem(
+        PODCAST_MEDIA_STORAGE_KEY,
+        JSON.stringify({
+          ...current,
+          unsyncedChanges: false,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+}
+
+function mergePodcastShowsWithPersistedMedia(
+  shows: PodcastShow[],
+  preferPersisted: boolean
+): PodcastShow[] {
+  const persisted = readPersistedPodcastMedia();
+  const byId = persisted.byId;
+  if (!byId || typeof byId !== 'object') return shows;
+
+  return shows.map((show) => {
+    const entry = byId[show.id];
+    if (!entry) return show;
+    const savedLogo = entry.programLogoUrl?.trim();
+    const savedAvatar = entry.hostAvatarUrl?.trim();
+    const currentLogo = show.programLogoUrl?.trim();
+    const currentAvatar = show.hostAvatarUrl?.trim();
+
+    return {
+      ...show,
+      programLogoUrl:
+        preferPersisted && savedLogo
+          ? savedLogo
+          : !currentLogo && savedLogo
+            ? savedLogo
+            : show.programLogoUrl,
+      hostAvatarUrl:
+        preferPersisted && savedAvatar
+          ? savedAvatar
+          : !currentAvatar && savedAvatar
+            ? savedAvatar
+            : show.hostAvatarUrl,
+    };
+  });
+}
+
 function persistStateSafely(nextState: FortMidiaState): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
     return true;
   } catch {
-    // If localStorage quota is exceeded by heavy embedded media, compact heavy items while preserving brand logos & favicons
-    try {
-      const stripHeavyMedia = (url?: string) =>
-        url && url.startsWith('data:') && url.length > 40_000 ? undefined : url;
-      const compactState: FortMidiaState = {
-        ...nextState,
-        pautas: nextState.pautas.map((p) => ({
-          ...p,
-          videoUrl: p.videoUrl?.startsWith('data:video/') ? undefined : p.videoUrl,
-          imageUrl: stripHeavyMedia(p.imageUrl),
-        })),
-        galleryItems: nextState.galleryItems.map((g) => ({
-          ...g,
-          imageUrl: stripHeavyMedia(g.imageUrl) || '/assets/aistudio/Microfone_dc305011.jpg',
-        })),
-        globalLayoutPresets: nextState.globalLayoutPresets.map((gp) => ({
-          ...gp,
-          siteSettings: {
-            ...gp.siteSettings,
-            officialBrandLogos: undefined,
-            siteVideos: undefined,
-          },
-        })),
+    // If localStorage quota is exceeded by heavy embedded media, compact heavy items while preserving brand logos, podcast logos/photos & favicons
+    const stripHeavyMedia = (url?: string, limit = 60_000) =>
+      url && url.startsWith('data:') && url.length > limit ? undefined : url;
+    const buildCompact = (podcastLimit: number): FortMidiaState => ({
+      ...nextState,
+      pautas: nextState.pautas.map((p) => ({
+        ...p,
+        videoUrl: p.videoUrl?.startsWith('data:video/') ? undefined : p.videoUrl,
+        imageUrl: stripHeavyMedia(p.imageUrl, 40_000),
+      })),
+      galleryItems: nextState.galleryItems.map((g) => ({
+        ...g,
+        imageUrl: stripHeavyMedia(g.imageUrl, 40_000) || '/assets/aistudio/Microfone_dc305011.jpg',
+      })),
+      studioBookings: nextState.studioBookings.map((b) => ({
+        ...b,
+        guestPhotoUrl: stripHeavyMedia(b.guestPhotoUrl, 45_000),
+        programLogoUrl: stripHeavyMedia(b.programLogoUrl, 60_000),
+      })),
+      podcastShows: nextState.podcastShows.map((s) => ({
+        ...s,
+        programLogoUrl:
+          stripHeavyMedia(s.programLogoUrl, podcastLimit) || s.programLogoUrl,
+        hostAvatarUrl:
+          stripHeavyMedia(s.hostAvatarUrl, podcastLimit) || s.hostAvatarUrl,
+      })),
+      marketingPresets: nextState.marketingPresets.map((mp) => ({
+        ...mp,
+        bgImageUrl: stripHeavyMedia(mp.bgImageUrl, 45_000),
+        watermarkLogoUrl: stripHeavyMedia(mp.watermarkLogoUrl, 45_000) || '',
+        guestLogoUrl: stripHeavyMedia(mp.guestLogoUrl, 45_000),
+      })),
+      officialLetters: nextState.officialLetters.map((l) => ({
+        ...l,
+        referencePdfUrl: stripHeavyMedia(l.referencePdfUrl, 25_000),
+      })),
+      siteAdBanners: nextState.siteAdBanners.map((b) => ({
+        ...b,
+        imageUrl: stripHeavyMedia(b.imageUrl, 45_000),
+      })),
+      globalLayoutPresets: nextState.globalLayoutPresets.map((gp) => ({
+        ...gp,
         siteSettings: {
-          ...nextState.siteSettings,
-          heroVideoUrl:
-            nextState.siteSettings.heroVideoUrl?.startsWith('data:video/')
-              ? INITIAL_SITE_SETTINGS.heroVideoUrl
-              : nextState.siteSettings.heroVideoUrl,
+          ...gp.siteSettings,
+          officialBrandLogos: undefined,
+          siteVideos: undefined,
         },
-        newsPortalSettings: {
-          ...nextState.newsPortalSettings,
-          featuredVideoUrl:
-            nextState.newsPortalSettings.featuredVideoUrl?.startsWith('data:video/')
-              ? INITIAL_NEWS_PORTAL_SETTINGS.featuredVideoUrl
-              : nextState.newsPortalSettings.featuredVideoUrl,
-        },
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(compactState));
+      })),
+      notifications: nextState.notifications.slice(0, 60),
+      presetAuditLogs: nextState.presetAuditLogs.slice(0, 60),
+      siteSettings: {
+        ...nextState.siteSettings,
+        heroVideoUrl:
+          nextState.siteSettings.heroVideoUrl?.startsWith('data:video/')
+            ? INITIAL_SITE_SETTINGS.heroVideoUrl
+            : nextState.siteSettings.heroVideoUrl,
+      },
+      newsPortalSettings: {
+        ...nextState.newsPortalSettings,
+        featuredVideoUrl:
+          nextState.newsPortalSettings.featuredVideoUrl?.startsWith('data:video/')
+            ? INITIAL_NEWS_PORTAL_SETTINGS.featuredVideoUrl
+            : nextState.newsPortalSettings.featuredVideoUrl,
+      },
+    });
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(buildCompact(220_000)));
       return true;
     } catch {
-      return false;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(buildCompact(95_000)));
+        return true;
+      } catch {
+        return false;
+      }
     }
   }
 }
@@ -956,9 +1094,10 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               : INITIAL_GLOBAL_LAYOUT_PRESETS[0].id,
           onlySuperAdminCreatesGlobalPresets:
             parsed.onlySuperAdminCreatesGlobalPresets ?? false,
-          podcastShows: Array.isArray(parsed.podcastShows)
-            ? parsed.podcastShows
-            : OFFICIAL_PODCASTS,
+          podcastShows: mergePodcastShowsWithPersistedMedia(
+            Array.isArray(parsed.podcastShows) ? parsed.podcastShows : OFFICIAL_PODCASTS,
+            true
+          ),
           officialLetters: hydrateOfficialLetters(parsed.officialLetters),
           presetAuditLogs:
             parsed.presetAuditLogs && parsed.presetAuditLogs.length > 0
@@ -1003,6 +1142,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     return {
       ...DEFAULT_STATE,
+      podcastShows: mergePodcastShowsWithPersistedMedia(DEFAULT_STATE.podcastShows, true),
       siteSettings: {
         ...DEFAULT_STATE.siteSettings,
         officialBrandLogos:
@@ -1355,6 +1495,18 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               publicSnapshot?.outdoorPoints && publicSnapshot.outdoorPoints.length > 0
                 ? publicSnapshot.outdoorPoints
                 : prev.outdoorPoints,
+            podcastShows: (() => {
+              const persistedPod = readPersistedPodcastMedia();
+              const baseShows =
+                Array.isArray(publicSnapshot?.podcastShows) &&
+                publicSnapshot.podcastShows.length > 0
+                  ? publicSnapshot.podcastShows
+                  : prev.podcastShows;
+              return mergePodcastShowsWithPersistedMedia(
+                baseShows,
+                Boolean(persistedPod.unsyncedChanges)
+              );
+            })(),
             siteSettings: (() => {
               const serverSite = publicSnapshot?.siteSettings;
               const useLocalUnsyncedBrand = Boolean(persistedBrand.unsyncedChanges);
@@ -1515,10 +1667,12 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const currentAuthUser = resolvedAuthUser;
 
         const persistedBrandBeforeMerge = readPersistedBrandLogos();
+        const persistedPodcastBeforeMerge = readPersistedPodcastMedia();
         const serverSnapshotObj =
           snapshotRes.ok && snapshotRes.data?.state ? snapshotRes.data.state : null;
         const shouldAutoPushLocalUnsyncedBrand = Boolean(
           persistedBrandBeforeMerge.unsyncedChanges ||
+            persistedPodcastBeforeMerge.unsyncedChanges ||
             (!serverSnapshotObj?.siteSettings?.logoUrl && persistedBrandBeforeMerge.siteLogoUrl?.trim())
         );
 
@@ -1653,6 +1807,13 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return merged;
         })();
 
+        const finalPodcastShows = mergePodcastShowsWithPersistedMedia(
+          Array.isArray(snapshot?.podcastShows) && snapshot.podcastShows.length > 0
+            ? snapshot.podcastShows
+            : baseState.podcastShows,
+          Boolean(persistedPodcastBeforeMerge.unsyncedChanges)
+        );
+
         skipNextSnapshotSave.current = !shouldAutoPushLocalUnsyncedBrand;
         setState((prev) => {
           const matchedActiveId = currentAuthUser?.id
@@ -1719,6 +1880,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             activeAdminUserId: matchedActiveId,
             siteSettings: finalSiteSettings,
             newsPortalSettings: finalNewsSettings,
+            podcastShows: finalPodcastShows,
             marketingPresets: migrateMarketingPresets(snapshot?.marketingPresets ?? prev.marketingPresets),
             officialLetters: hydrateOfficialLetters(snapshot?.officialLetters ?? prev.officialLetters),
             budgetCatalog: snapshot?.budgetCatalog
@@ -1738,6 +1900,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             newsLogoFitMode: finalNewsSettings.logoFitMode,
             unsyncedChanges: false,
           });
+          writePersistedPodcastMedia(finalPodcastShows, false);
         }
 
         const contractsCount = nextContracts?.length ?? 0;
@@ -1780,6 +1943,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (flushRes.ok) {
             lastSyncedSnapshotJsonRef.current = serialized;
             markBrandLogosSynced();
+            markPodcastMediaSynced();
           }
         }
       } catch {
@@ -2053,6 +2217,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           lastSyncedSnapshotJsonRef.current = payloadJson;
           snapshotRetryCountRef.current = 0;
           markBrandLogosSynced();
+          markPodcastMediaSynced();
           if (snapshotRetryTimerRef.current !== null) {
             window.clearTimeout(snapshotRetryTimerRef.current);
             snapshotRetryTimerRef.current = null;
@@ -2129,6 +2294,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             lastSyncedSnapshotJsonRef.current = payloadJson;
             snapshotRetryCountRef.current = 0;
             markBrandLogosSynced();
+            markPodcastMediaSynced();
             setApiSyncError((prev) =>
               prev && prev.includes(operationLabel) ? null : prev
             );
@@ -3614,6 +3780,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // Ignora
       }
       markBrandLogosSynced();
+      markPodcastMediaSynced();
       snapshotRetryCountRef.current = 0;
       setApiSyncError(null);
       return {
@@ -3624,6 +3791,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const saved = persistStateSafely(current);
     markBrandLogosSynced();
+    markPodcastMediaSynced();
     if (!saved) {
       return {
         ok: true,
@@ -4307,17 +4475,37 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   /* Grade de Podcasts & Fotos dos Apresentadores */
   const addPodcastShow = (show: Omit<PodcastShow, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      podcastShows: [...prev.podcastShows, { ...show, id: `pod-${Date.now()}` }],
-    }));
+    const nextShows = [...stateRef.current.podcastShows, { ...show, id: `pod-${Date.now()}` }];
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      podcastShows: nextShows,
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+    writePersistedPodcastMedia(nextShows, apiModeRef.current === 'online');
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    } else {
+      flushSnapshotNow(nextState, 'incluir programa na grade oficial de podcasts');
+    }
   };
 
   const updatePodcastShow = (id: string, patch: Partial<PodcastShow>) => {
-    setState((prev) => ({
-      ...prev,
-      podcastShows: prev.podcastShows.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    }));
+    const nextShows = stateRef.current.podcastShows.map((s) =>
+      s.id === id ? { ...s, ...patch } : s
+    );
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      podcastShows: nextShows,
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+    writePersistedPodcastMedia(nextShows, apiModeRef.current === 'online');
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    } else {
+      flushSnapshotNow(nextState, 'salvar logo/foto e dados do programa na grade oficial');
+    }
   };
 
   const deletePodcastShow = (id: string) => {
@@ -4325,16 +4513,19 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setApiSyncError('Apenas o Super Admin pode excluir programas da Grade Oficial do Estúdio.');
       return;
     }
-    setState((prev) => {
-      const next: FortMidiaState = {
-        ...prev,
-        podcastShows: prev.podcastShows.filter((s) => s.id !== id),
-      };
-      if (apiModeRef.current !== 'online') {
-        persistStateSafely(next);
-      }
-      return next;
-    });
+    const nextShows = stateRef.current.podcastShows.filter((s) => s.id !== id);
+    const nextState: FortMidiaState = {
+      ...stateRef.current,
+      podcastShows: nextShows,
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+    writePersistedPodcastMedia(nextShows, apiModeRef.current === 'online');
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    } else {
+      flushSnapshotNow(nextState, 'excluir programa da grade oficial de podcasts');
+    }
   };
 
   /* Cartas Oficiais, Convites & Propostas PDF */
@@ -5432,13 +5623,14 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resetDemoData = () => {
-    // Preserva logotipos configurados, identidades visuais e notícias criadas pelo usuário
+    // Preserva logotipos configurados, grade de podcasts com fotos/logos, identidades visuais e notícias criadas pelo usuário
     setState((prev) => {
       const userCreatedPautas = prev.pautas.filter((p) => !/^pau-0\d$/.test(p.id));
       const next: FortMidiaState = {
         ...DEFAULT_STATE,
         siteSettings: prev.siteSettings,
         newsPortalSettings: prev.newsPortalSettings,
+        podcastShows: prev.podcastShows,
         officialLetters: prev.officialLetters,
         pautas:
           userCreatedPautas.length > 0
