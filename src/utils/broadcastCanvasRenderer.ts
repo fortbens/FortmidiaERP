@@ -6,6 +6,18 @@ export type BroadcastTemplateId =
 
 export type BroadcastPhotoStyle = 'cutout' | 'circle';
 export type BroadcastProgramBadgeStyle = 'none' | 'white_pill' | 'gold_title';
+export type BroadcastMaskStyle =
+  | 'vignette'
+  | 'bottom_fade'
+  | 'top_bottom'
+  | 'radial_spotlight'
+  | 'solid';
+export type BroadcastGuestLogoPosition =
+  | 'near_guest'
+  | 'top_right'
+  | 'bottom_corner'
+  | 'center_below';
+export type BroadcastGuestLogoBg = 'none' | 'white_pill' | 'dark_pill';
 
 export interface BroadcastRenderConfig {
   W: number;
@@ -17,6 +29,12 @@ export interface BroadcastRenderConfig {
   bgImg: HTMLImageElement | null;
   photoZoom: number;
   scrimOpacity: number;
+
+  // Masks & Atmosphere
+  maskColor?: string;
+  maskStyle?: BroadcastMaskStyle;
+  maskOpacity?: number;
+  portraitFadeOpacity?: number;
 
   // Header & Brand
   showTopBrandBadge: boolean;
@@ -57,8 +75,19 @@ export interface BroadcastRenderConfig {
   guestOffsetX: number;
   guestOffsetY: number;
 
+  // Guest Company / Brand Logo
+  showGuestLogo?: boolean;
+  guestLogoImg?: HTMLImageElement | null;
+  guestLogoScale?: number;
+  guestLogoPosition?: BroadcastGuestLogoPosition;
+  guestLogoBg?: BroadcastGuestLogoBg;
+
   // Broadcast Graphic Accents
   showRings: boolean;
+  ringsScale?: number;
+  ringsThickness?: number;
+  ringsOpacity?: number;
+  ringsOffsetY?: number;
   showWaveBars: boolean;
   showCornerBrackets: boolean;
 }
@@ -276,15 +305,25 @@ function drawConcentricBroadcastArcs(
   cy: number,
   radii: number[],
   accentColor: string,
-  segments: Array<{ start: number; end: number; color: 'accent' | 'grey'; width: number }>
+  segments: Array<{ start: number; end: number; color: 'accent' | 'grey'; width: number }>,
+  ringsScalePct = 100,
+  ringsThicknessPct = 100,
+  ringsOpacityPct = 90
 ) {
+  const scaleFactor = Math.max(0.45, Math.min(2.0, ringsScalePct / 100));
+  const thickFactor = Math.max(0.45, Math.min(2.0, ringsThicknessPct / 100));
+  const alphaFactor = Math.max(0.1, Math.min(1, ringsOpacityPct / 100));
+
   ctx.save();
+  ctx.globalAlpha = alphaFactor;
   ctx.lineCap = 'round';
-  radii.forEach((r, idx) => {
+  radii.forEach((baseR, idx) => {
+    const r = baseR * scaleFactor;
     const seg = segments[idx % segments.length];
+    const lineW = Math.max(2, seg.width * thickFactor);
     ctx.beginPath();
     ctx.arc(cx, cy, r, seg.start, seg.end);
-    ctx.lineWidth = seg.width;
+    ctx.lineWidth = lineW;
     ctx.strokeStyle = seg.color === 'accent' ? accentColor : 'rgba(212, 212, 216, 0.34)';
     ctx.stroke();
 
@@ -292,12 +331,149 @@ function drawConcentricBroadcastArcs(
     if (idx % 2 === 0) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, seg.start + Math.PI * 0.95, seg.end + Math.PI * 0.85);
-      ctx.lineWidth = Math.max(3, seg.width * 0.72);
+      ctx.lineWidth = Math.max(2, lineW * 0.72);
       ctx.strokeStyle =
         seg.color === 'accent' ? 'rgba(255,255,255,0.18)' : hexToRgba(accentColor, 0.58);
       ctx.stroke();
     }
   });
+  ctx.restore();
+}
+
+function drawBroadcastBackdropMask(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  maskColor: string,
+  maskStyle: BroadcastMaskStyle,
+  maskOpacityPct: number
+) {
+  const alpha = Math.max(0, Math.min(1, maskOpacityPct / 100));
+  if (alpha <= 0.01) return;
+
+  ctx.save();
+  if (maskStyle === 'solid') {
+    ctx.fillStyle = hexToRgba(maskColor, alpha * 0.82);
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    return;
+  }
+
+  if (maskStyle === 'bottom_fade') {
+    const grad = ctx.createLinearGradient(0, H * 0.3, 0, H);
+    grad.addColorStop(0, hexToRgba(maskColor, 0));
+    grad.addColorStop(0.5, hexToRgba(maskColor, alpha * 0.52));
+    grad.addColorStop(1, hexToRgba(maskColor, Math.min(0.98, alpha * 0.96)));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, H * 0.3, W, H * 0.7);
+    ctx.restore();
+    return;
+  }
+
+  if (maskStyle === 'top_bottom') {
+    const topGrad = ctx.createLinearGradient(0, 0, 0, H * 0.36);
+    topGrad.addColorStop(0, hexToRgba(maskColor, Math.min(0.94, alpha * 0.9)));
+    topGrad.addColorStop(1, hexToRgba(maskColor, 0));
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(0, 0, W, H * 0.36);
+
+    const botGrad = ctx.createLinearGradient(0, H * 0.5, 0, H);
+    botGrad.addColorStop(0, hexToRgba(maskColor, 0));
+    botGrad.addColorStop(0.55, hexToRgba(maskColor, alpha * 0.65));
+    botGrad.addColorStop(1, hexToRgba(maskColor, Math.min(0.98, alpha * 0.98)));
+    ctx.fillStyle = botGrad;
+    ctx.fillRect(0, H * 0.5, W, H * 0.5);
+    ctx.restore();
+    return;
+  }
+
+  if (maskStyle === 'radial_spotlight') {
+    const rad = ctx.createRadialGradient(
+      W * 0.5,
+      H * 0.45,
+      Math.min(W, H) * 0.08,
+      W * 0.5,
+      H * 0.45,
+      Math.max(W, H) * 0.68
+    );
+    rad.addColorStop(0, hexToRgba(maskColor, alpha * 0.45));
+    rad.addColorStop(0.55, hexToRgba(maskColor, alpha * 0.16));
+    rad.addColorStop(1, 'rgba(6, 7, 10, 0.72)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    return;
+  }
+
+  // Default 'vignette': balanced edge vignette + subtle bottom anchoring
+  const edgeRad = ctx.createRadialGradient(
+    W * 0.5,
+    H * 0.46,
+    Math.min(W, H) * 0.22,
+    W * 0.5,
+    H * 0.48,
+    Math.max(W, H) * 0.72
+  );
+  edgeRad.addColorStop(0, hexToRgba(maskColor, alpha * 0.12));
+  edgeRad.addColorStop(0.65, hexToRgba(maskColor, alpha * 0.48));
+  edgeRad.addColorStop(1, hexToRgba(maskColor, Math.min(0.96, alpha * 0.94)));
+  ctx.fillStyle = edgeRad;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+function drawGuestBrandLogo(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | null | undefined,
+  anchor: { x: number; y: number; align: 'left' | 'center' | 'right' },
+  maxW: number,
+  maxH: number,
+  scalePct = 100,
+  bgMode: BroadcastGuestLogoBg = 'white_pill',
+  accentColor = '#fa6607'
+) {
+  if (!img) return;
+  const scale = Math.max(0.45, Math.min(1.85, scalePct / 100));
+  const targetMaxW = maxW * scale;
+  const targetMaxH = maxH * scale;
+  const ratio = img.width / Math.max(1, img.height);
+
+  let drawW = targetMaxW;
+  let drawH = drawW / Math.max(0.25, ratio);
+  if (drawH > targetMaxH) {
+    drawH = targetMaxH;
+    drawW = drawH * ratio;
+  }
+
+  const padX = bgMode === 'none' ? 0 : Math.round(Math.max(12, drawW * 0.14));
+  const padY = bgMode === 'none' ? 0 : Math.round(Math.max(8, drawH * 0.14));
+  const boxW = drawW + padX * 2;
+  const boxH = drawH + padY * 2;
+
+  let boxX = anchor.x;
+  if (anchor.align === 'center') boxX = anchor.x - boxW / 2;
+  else if (anchor.align === 'right') boxX = anchor.x - boxW;
+  const boxY = anchor.y - boxH / 2;
+
+  ctx.save();
+  if (bgMode !== 'none') {
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = bgMode === 'white_pill' ? 'rgba(255, 255, 255, 0.96)' : 'rgba(15, 16, 21, 0.86)';
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, Math.min(22, boxH * 0.28));
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle =
+      bgMode === 'white_pill' ? 'rgba(0,0,0,0.08)' : hexToRgba(accentColor, 0.55);
+    ctx.stroke();
+  } else {
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 14;
+  }
+
+  ctx.drawImage(img, boxX + padX, boxY + padY, drawW, drawH);
   ctx.restore();
 }
 
@@ -314,6 +490,7 @@ function drawStudioSpeakerPortrait(
     accentColor: string;
     fadeBottomStartPct?: number;
     fadeBottomColor?: string;
+    fadeBottomAlpha?: number;
     shadowColor?: string;
   }
 ) {
@@ -325,6 +502,7 @@ function drawStudioSpeakerPortrait(
     accentColor,
     fadeBottomStartPct = 0.74,
     fadeBottomColor = '#0A0B0E',
+    fadeBottomAlpha = 0.98,
   } = options;
 
   if (photoStyle === 'circle') {
@@ -410,13 +588,13 @@ function drawStudioSpeakerPortrait(
   ctx.restore();
 
   // Smooth bottom blend fade so waist/bottom edge melts seamlessly into the dark broadcast backdrop
-  if (fadeBottomStartPct < 0.99) {
+  if (fadeBottomStartPct < 0.99 && fadeBottomAlpha > 0.02) {
     const fadeStartY = box.y + box.h * fadeBottomStartPct;
     const fadeEndY = box.y + box.h + 4;
     const grad = ctx.createLinearGradient(0, fadeStartY, 0, fadeEndY);
     grad.addColorStop(0, hexToRgba(fadeBottomColor, 0));
-    grad.addColorStop(0.65, hexToRgba(fadeBottomColor, 0.78));
-    grad.addColorStop(1, hexToRgba(fadeBottomColor, 0.98));
+    grad.addColorStop(0.65, hexToRgba(fadeBottomColor, 0.78 * fadeBottomAlpha));
+    grad.addColorStop(1, hexToRgba(fadeBottomColor, Math.min(0.99, fadeBottomAlpha)));
     ctx.fillStyle = grad;
     ctx.fillRect(box.x - 40, fadeStartY, box.w + 80, fadeEndY - fadeStartY);
   }
@@ -579,17 +757,33 @@ export function renderFortNewsBroadcastCanvas(
     guestOffsetX,
     guestOffsetY,
     showRings,
+    ringsScale = 100,
+    ringsThickness = 100,
+    ringsOpacity = 90,
+    ringsOffsetY = 0,
     showWaveBars,
     showCornerBrackets,
+    maskColor = '#0B0C10',
+    maskStyle = 'vignette',
+    maskOpacity = 78,
+    portraitFadeOpacity = 95,
+    showGuestLogo = false,
+    guestLogoImg = null,
+    guestLogoScale = 100,
+    guestLogoPosition = 'near_guest',
+    guestLogoBg = 'white_pill',
   } = config;
 
   const isVertical = H > W * 1.05;
   const isTall916 = H / W >= 1.5;
   const baseDark = bgColor && bgColor !== '#FFFFFF' ? bgColor : '#0B0C10';
+  const effectiveMaskColor = maskColor || baseDark;
+  const portraitFadeAlpha = Math.max(0, Math.min(1, portraitFadeOpacity / 100));
+  const ringsShiftY = (ringsOffsetY / 100) * (H * 0.22);
   const unitX = isVertical ? W / 1080 : W / 1280;
   const unitY = isVertical ? H / 1920 : H / 720;
 
-  // ==================== 1. STUDIO BACKDROP ====================
+  // ==================== 1. STUDIO BACKDROP & MASKING ====================
   ctx.fillStyle = baseDark;
   ctx.fillRect(0, 0, W, H);
 
@@ -599,13 +793,8 @@ export function renderFortNewsBroadcastCanvas(
     const dh = bgImg.height * scale;
     ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
 
-    const alpha = Math.min(0.92, Math.max(0.35, scrimOpacity / 100));
-    const vignette = ctx.createLinearGradient(0, 0, 0, H);
-    vignette.addColorStop(0, hexToRgba('#06070A', alpha * 0.78));
-    vignette.addColorStop(0.48, hexToRgba('#06070A', alpha * 0.56));
-    vignette.addColorStop(1, hexToRgba('#06070A', Math.min(0.96, alpha + 0.18)));
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, W, H);
+    const photoScrimAlpha = Math.min(0.95, Math.max(0.15, (maskOpacity ?? scrimOpacity) / 100));
+    drawBroadcastBackdropMask(ctx, W, H, effectiveMaskColor, maskStyle, photoScrimAlpha * 100);
   } else {
     // Organic studio curves + dark architectural grid matching the reference attachments
     ctx.save();
@@ -632,6 +821,8 @@ export function renderFortNewsBroadcastCanvas(
       ctx.stroke();
     }
     ctx.restore();
+
+    drawBroadcastBackdropMask(ctx, W, H, effectiveMaskColor, maskStyle, maskOpacity);
   }
 
   // Resolve Speaker Slots (supporting swapSides & personCount = 1 or 2)
@@ -687,7 +878,7 @@ export function renderFortNewsBroadcastCanvas(
         drawConcentricBroadcastArcs(
           ctx,
           W * 0.5,
-          H * 0.62,
+          H * 0.62 + ringsShiftY,
           [240 * unitX, 315 * unitX, 390 * unitX, 465 * unitX],
           accentColor,
           [
@@ -695,14 +886,17 @@ export function renderFortNewsBroadcastCanvas(
             { start: -Math.PI * 0.65, end: Math.PI * 0.35, color: 'grey', width: 11 * unitX },
             { start: -Math.PI * 0.85, end: Math.PI * 0.05, color: 'accent', width: 8 * unitX },
             { start: -Math.PI * 0.55, end: Math.PI * 0.25, color: 'grey', width: 14 * unitX },
-          ]
+          ],
+          ringsScale,
+          ringsThickness,
+          ringsOpacity
         );
       } else {
         // Vertical Duo concentric semi-circular arcs behind speakers
         drawConcentricBroadcastArcs(
           ctx,
           W * 0.5,
-          H * 0.64,
+          H * 0.64 + ringsShiftY,
           [250 * unitX, 330 * unitX, 410 * unitX, 490 * unitX],
           accentColor,
           [
@@ -710,7 +904,10 @@ export function renderFortNewsBroadcastCanvas(
             { start: Math.PI * 1.05, end: Math.PI * 1.95, color: 'grey', width: 12 * unitX },
             { start: Math.PI * 1.08, end: Math.PI * 1.92, color: 'accent', width: 9 * unitX },
             { start: Math.PI * 1.12, end: Math.PI * 1.88, color: 'grey', width: 7 * unitX },
-          ]
+          ],
+          ringsScale,
+          ringsThickness,
+          ringsOpacity
         );
       }
     } else {
@@ -719,7 +916,7 @@ export function renderFortNewsBroadcastCanvas(
         drawConcentricBroadcastArcs(
           ctx,
           W * 0.77,
-          H * 0.54,
+          H * 0.54 + ringsShiftY,
           [175 * unitX, 235 * unitX, 295 * unitX, 355 * unitX],
           accentColor,
           [
@@ -727,14 +924,17 @@ export function renderFortNewsBroadcastCanvas(
             { start: -Math.PI * 1.15, end: -Math.PI * 0.15, color: 'accent', width: 8 * unitX },
             { start: Math.PI * 0.6, end: Math.PI * 1.85, color: 'grey', width: 14 * unitX },
             { start: -Math.PI * 0.7, end: Math.PI * 0.3, color: 'accent', width: 7 * unitX },
-          ]
+          ],
+          ringsScale,
+          ringsThickness,
+          ringsOpacity
         );
       } else {
         // Left & Right radiating arcs (Attachments #1, #5, #6, #8)
         drawConcentricBroadcastArcs(
           ctx,
           W * 0.15,
-          H * 0.68,
+          H * 0.68 + ringsShiftY,
           [145 * unitX, 198 * unitX, 250 * unitX, 305 * unitX],
           accentColor,
           [
@@ -742,12 +942,15 @@ export function renderFortNewsBroadcastCanvas(
             { start: -Math.PI * 0.9, end: -Math.PI * 0.1, color: 'grey', width: 12 * unitX },
             { start: -Math.PI * 0.75, end: Math.PI * 0.05, color: 'accent', width: 9 * unitX },
             { start: -Math.PI * 0.8, end: -Math.PI * 0.2, color: 'grey', width: 7 * unitX },
-          ]
+          ],
+          ringsScale,
+          ringsThickness,
+          ringsOpacity
         );
         drawConcentricBroadcastArcs(
           ctx,
           W * 0.84,
-          H * 0.48,
+          H * 0.48 + ringsShiftY,
           [160 * unitX, 220 * unitX, 280 * unitX, 340 * unitX],
           accentColor,
           [
@@ -755,7 +958,10 @@ export function renderFortNewsBroadcastCanvas(
             { start: Math.PI * 0.8, end: Math.PI * 1.85, color: 'accent', width: 9 * unitX },
             { start: Math.PI * 0.65, end: Math.PI * 1.55, color: 'grey', width: 18 * unitX },
             { start: -Math.PI * 0.35, end: Math.PI * 0.65, color: 'grey', width: 12 * unitX },
-          ]
+          ],
+          ringsScale,
+          ringsThickness,
+          ringsOpacity
         );
       }
     }
@@ -938,6 +1144,7 @@ export function renderFortNewsBroadcastCanvas(
           accentColor,
           fadeBottomStartPct: 0.56,
           fadeBottomColor: baseDark,
+          fadeBottomAlpha: portraitFadeAlpha,
         }
       );
     } else {
@@ -962,6 +1169,7 @@ export function renderFortNewsBroadcastCanvas(
         accentColor,
         fadeBottomStartPct: 0.54,
         fadeBottomColor: baseDark,
+        fadeBottomAlpha: portraitFadeAlpha,
       });
       drawStudioSpeakerPortrait(ctx, secondaryRight.img, secondaryRight.name || 'G1', rightBox, {
         photoStyle,
@@ -971,16 +1179,18 @@ export function renderFortNewsBroadcastCanvas(
         accentColor: '#D4AF37',
         fadeBottomStartPct: 0.54,
         fadeBottomColor: baseDark,
+        fadeBottomAlpha: portraitFadeAlpha,
       });
     }
 
     // Deep Bottom Dark Scrim over lower third for razor-sharp typography (Attachments #2, #7)
+    const scrimStrength = Math.max(0.15, Math.min(1, portraitFadeAlpha));
     const scrimStart = H - textFooterReserve - Math.round(H * 0.14);
     const botGrad = ctx.createLinearGradient(0, scrimStart, 0, H);
     botGrad.addColorStop(0, hexToRgba(baseDark, 0));
-    botGrad.addColorStop(0.38, hexToRgba(baseDark, 0.84));
-    botGrad.addColorStop(0.75, hexToRgba(baseDark, 0.96));
-    botGrad.addColorStop(1, hexToRgba(baseDark, 0.99));
+    botGrad.addColorStop(0.38, hexToRgba(baseDark, 0.84 * scrimStrength));
+    botGrad.addColorStop(0.75, hexToRgba(baseDark, 0.96 * scrimStrength));
+    botGrad.addColorStop(1, hexToRgba(baseDark, 0.99 * scrimStrength));
     ctx.fillStyle = botGrad;
     ctx.fillRect(0, scrimStart, W, H - scrimStart);
 
@@ -1034,6 +1244,7 @@ export function renderFortNewsBroadcastCanvas(
         ctx.fillStyle = '#FFFFFF';
         ctx.font = `800 ${chPx}px "Plus Jakarta Sans", Inter, sans-serif`;
         ctx.fillText(channelLine.trim().toUpperCase(), W / 2, ty + 4, maxBottomW);
+        ty += Math.round(chPx * 1.25);
       }
     }
 
@@ -1045,6 +1256,42 @@ export function renderFortNewsBroadcastCanvas(
       ctx.fillText(upperSlogan, W / 2, H - Math.round(H * 0.025), maxBottomW);
     }
     ctx.restore();
+
+    // Guest Company / Brand Logo in Vertical Mode
+    if (showGuestLogo && guestLogoImg) {
+      const maxLogoW = Math.round(230 * unitX);
+      const maxLogoH = Math.round(92 * unitX);
+      let anchor: { x: number; y: number; align: 'left' | 'center' | 'right' } = {
+        x: Math.round(W * 0.94),
+        y: Math.round(H * 0.65),
+        align: 'right',
+      };
+      if (guestLogoPosition === 'top_right') {
+        anchor = { x: Math.round(W * 0.94), y: Math.round(H * 0.075), align: 'right' };
+      } else if (guestLogoPosition === 'bottom_corner') {
+        anchor = { x: Math.round(W * 0.94), y: Math.round(H * 0.935), align: 'right' };
+      } else if (guestLogoPosition === 'center_below') {
+        anchor = { x: W / 2, y: Math.min(H * 0.9, ty + Math.round(42 * unitX)), align: 'center' };
+      } else {
+        // near_guest
+        anchor =
+          personCount === 1 || template === 'solo_right'
+            ? { x: Math.round(W * 0.92), y: Math.round(H * 0.64), align: 'right' }
+            : swapSides
+              ? { x: Math.round(W * 0.06), y: Math.round(H * 0.64), align: 'left' }
+              : { x: Math.round(W * 0.94), y: Math.round(H * 0.64), align: 'right' };
+      }
+      drawGuestBrandLogo(
+        ctx,
+        guestLogoImg,
+        anchor,
+        maxLogoW,
+        maxLogoH,
+        guestLogoScale,
+        guestLogoBg,
+        accentColor
+      );
+    }
     return;
   }
 
@@ -1090,6 +1337,7 @@ export function renderFortNewsBroadcastCanvas(
         accentColor,
         fadeBottomStartPct: 0.88,
         fadeBottomColor: baseDark,
+        fadeBottomAlpha: portraitFadeAlpha,
       }
     );
 
@@ -1166,6 +1414,7 @@ export function renderFortNewsBroadcastCanvas(
         ty + 4,
         maxLeftW
       );
+      ty += Math.round(34 * unitX);
     }
 
     // Bottom-Left Slogan ("INFORMAÇÃO QUE" white + "CONECTA VOCÊ" orange)
@@ -1186,6 +1435,33 @@ export function renderFortNewsBroadcastCanvas(
       }
     }
     ctx.restore();
+
+    if (showGuestLogo && guestLogoImg) {
+      const maxLogoW = Math.round(180 * unitX);
+      const maxLogoH = Math.round(80 * unitX);
+      let anchor: { x: number; y: number; align: 'left' | 'center' | 'right' } = {
+        x: Math.round(W * 0.96),
+        y: Math.round(H * 0.87),
+        align: 'right',
+      };
+      if (guestLogoPosition === 'top_right') {
+        anchor = { x: Math.round(W * 0.96), y: Math.round(H * 0.11), align: 'right' };
+      } else if (guestLogoPosition === 'center_below') {
+        anchor = { x: leftX, y: Math.min(H * 0.83, ty + Math.round(44 * unitX)), align: 'left' };
+      } else if (guestLogoPosition === 'bottom_corner') {
+        anchor = { x: Math.round(W * 0.96), y: Math.round(H * 0.89), align: 'right' };
+      }
+      drawGuestBrandLogo(
+        ctx,
+        guestLogoImg,
+        anchor,
+        maxLogoW,
+        maxLogoH,
+        guestLogoScale,
+        guestLogoBg,
+        accentColor
+      );
+    }
     return;
   }
 
@@ -1210,6 +1486,7 @@ export function renderFortNewsBroadcastCanvas(
         accentColor,
         fadeBottomStartPct: 0.9,
         fadeBottomColor: baseDark,
+        fadeBottomAlpha: portraitFadeAlpha,
       }
     );
 
@@ -1232,6 +1509,7 @@ export function renderFortNewsBroadcastCanvas(
         accentColor: '#D4AF37',
         fadeBottomStartPct: 0.66,
         fadeBottomColor: baseDark,
+        fadeBottomAlpha: portraitFadeAlpha,
       }
     );
 
@@ -1239,8 +1517,8 @@ export function renderFortNewsBroadcastCanvas(
     const scrimTop = Math.round(H * 0.47);
     const rightGrad = ctx.createLinearGradient(0, scrimTop, 0, H);
     rightGrad.addColorStop(0, hexToRgba(baseDark, 0));
-    rightGrad.addColorStop(0.32, hexToRgba(baseDark, 0.88));
-    rightGrad.addColorStop(1, hexToRgba(baseDark, 0.98));
+    rightGrad.addColorStop(0.32, hexToRgba(baseDark, 0.88 * Math.max(0.2, portraitFadeAlpha)));
+    rightGrad.addColorStop(1, hexToRgba(baseDark, 0.98 * Math.max(0.2, portraitFadeAlpha)));
     ctx.fillStyle = rightGrad;
     ctx.fillRect(Math.round(W * 0.44), scrimTop, Math.round(W * 0.56), H - scrimTop);
 
@@ -1287,6 +1565,7 @@ export function renderFortNewsBroadcastCanvas(
         ty,
         maxRW
       );
+      ty += Math.round(28 * unitX);
     }
 
     if (showFooterSlogan) {
@@ -1296,6 +1575,35 @@ export function renderFortNewsBroadcastCanvas(
       ctx.fillText(upperSlogan, rx, H - Math.round(H * 0.036), maxRW);
     }
     ctx.restore();
+
+    if (showGuestLogo && guestLogoImg) {
+      const maxLogoW = Math.round(170 * unitX);
+      const maxLogoH = Math.round(74 * unitX);
+      let anchor: { x: number; y: number; align: 'left' | 'center' | 'right' } = {
+        x: Math.round(W * 0.96),
+        y: Math.round(H * 0.41),
+        align: 'right',
+      };
+      if (guestLogoPosition === 'top_right') {
+        anchor = { x: Math.round(W * 0.96), y: Math.round(H * 0.11), align: 'right' };
+      } else if (guestLogoPosition === 'bottom_corner') {
+        anchor = { x: Math.round(W * 0.04), y: Math.round(H * 0.89), align: 'left' };
+      } else if (guestLogoPosition === 'center_below') {
+        anchor = { x: Math.round(W * 0.5), y: Math.round(H * 0.87), align: 'center' };
+      } else if (swapSides) {
+        anchor = { x: Math.round(W * 0.04), y: Math.round(H * 0.86), align: 'left' };
+      }
+      drawGuestBrandLogo(
+        ctx,
+        guestLogoImg,
+        anchor,
+        maxLogoW,
+        maxLogoH,
+        guestLogoScale,
+        guestLogoBg,
+        accentColor
+      );
+    }
     return;
   }
 
@@ -1319,6 +1627,7 @@ export function renderFortNewsBroadcastCanvas(
       accentColor,
       fadeBottomStartPct: 0.9,
       fadeBottomColor: baseDark,
+      fadeBottomAlpha: portraitFadeAlpha,
     }
   );
 
@@ -1340,6 +1649,7 @@ export function renderFortNewsBroadcastCanvas(
       accentColor: '#D4AF37',
       fadeBottomStartPct: 0.9,
       fadeBottomColor: baseDark,
+      fadeBottomAlpha: portraitFadeAlpha,
     }
   );
 
@@ -1352,8 +1662,8 @@ export function renderFortNewsBroadcastCanvas(
     H * 0.64,
     W * 0.34
   );
-  centerGlow.addColorStop(0, hexToRgba(baseDark, 0.88));
-  centerGlow.addColorStop(0.7, hexToRgba(baseDark, 0.52));
+  centerGlow.addColorStop(0, hexToRgba(baseDark, 0.88 * Math.max(0.25, portraitFadeAlpha)));
+  centerGlow.addColorStop(0.7, hexToRgba(baseDark, 0.52 * Math.max(0.25, portraitFadeAlpha)));
   centerGlow.addColorStop(1, hexToRgba(baseDark, 0));
   ctx.fillStyle = centerGlow;
   ctx.fillRect(W * 0.24, H * 0.25, W * 0.52, H * 0.75);
@@ -1432,6 +1742,7 @@ export function renderFortNewsBroadcastCanvas(
       centerY + 6,
       maxCenterW
     );
+    centerY += Math.round(28 * unitX);
   }
 
   if (showFooterSlogan) {
@@ -1442,4 +1753,36 @@ export function renderFortNewsBroadcastCanvas(
   }
 
   ctx.restore();
+
+  // Guest Company / Partner Logo in DUO CENTER 16:9
+  if (showGuestLogo && guestLogoImg) {
+    const maxLogoW = Math.round(170 * unitX);
+    const maxLogoH = Math.round(74 * unitX);
+    let anchor: { x: number; y: number; align: 'left' | 'center' | 'right' } = swapSides
+      ? { x: Math.round(W * 0.035), y: Math.round(H * 0.87), align: 'left' }
+      : { x: Math.round(W * 0.965), y: Math.round(H * 0.87), align: 'right' };
+
+    if (guestLogoPosition === 'top_right') {
+      anchor = { x: Math.round(W * 0.965), y: Math.round(H * 0.11), align: 'right' };
+    } else if (guestLogoPosition === 'bottom_corner') {
+      anchor = { x: Math.round(W * 0.965), y: Math.round(H * 0.89), align: 'right' };
+    } else if (guestLogoPosition === 'center_below') {
+      anchor = {
+        x: centerX,
+        y: Math.min(H * 0.86, centerY + Math.round(34 * unitX)),
+        align: 'center',
+      };
+    }
+
+    drawGuestBrandLogo(
+      ctx,
+      guestLogoImg,
+      anchor,
+      maxLogoW,
+      maxLogoH,
+      guestLogoScale,
+      guestLogoBg,
+      accentColor
+    );
+  }
 }

@@ -36,6 +36,9 @@ import { useFortMidia } from '../../context/FortMidiaContext';
 import { aiApi } from '../../services/api';
 import { MarketingArtPreset } from '../../types/fortmidia';
 import {
+  BroadcastGuestLogoBg,
+  BroadcastGuestLogoPosition,
+  BroadcastMaskStyle,
   BroadcastPhotoStyle,
   BroadcastProgramBadgeStyle,
   BroadcastTemplateId,
@@ -549,6 +552,24 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   const [broadcastHeadlineLine1, setBroadcastHeadlineLine1] = useState('O ANO AINDA');
   const [broadcastHeadlineLine2, setBroadcastHeadlineLine2] = useState('NÃO ACABOU!');
   const [broadcastCustomNamesLine, setBroadcastCustomNamesLine] = useState('');
+  const [broadcastRingsScale, setBroadcastRingsScale] = useState(100);
+  const [broadcastRingsThickness, setBroadcastRingsThickness] = useState(100);
+  const [broadcastRingsOpacity, setBroadcastRingsOpacity] = useState(90);
+  const [broadcastRingsOffsetY, setBroadcastRingsOffsetY] = useState(0);
+  const [broadcastMaskPreset, setBroadcastMaskPreset] = useState<
+    'dark' | 'orange_glow' | 'gold_glow' | 'light_contrast' | 'custom'
+  >('dark');
+  const [broadcastMaskColor, setBroadcastMaskColor] = useState('#0B0C10');
+  const [broadcastMaskStyle, setBroadcastMaskStyle] = useState<BroadcastMaskStyle>('vignette');
+  const [broadcastMaskOpacity, setBroadcastMaskOpacity] = useState(78);
+  const [broadcastPortraitFadeOpacity, setBroadcastPortraitFadeOpacity] = useState(95);
+  const [broadcastShowGuestLogo, setBroadcastShowGuestLogo] = useState(false);
+  const [guestLogoUrl, setGuestLogoUrl] = useState('');
+  const [broadcastGuestLogoScale, setBroadcastGuestLogoScale] = useState(100);
+  const [broadcastGuestLogoPosition, setBroadcastGuestLogoPosition] =
+    useState<BroadcastGuestLogoPosition>('near_guest');
+  const [broadcastGuestLogoBg, setBroadcastGuestLogoBg] =
+    useState<BroadcastGuestLogoBg>('white_pill');
 
   // AI Thumbnail Generation State
   const [aiThumbPrompt, setAiThumbPrompt] = useState(
@@ -719,6 +740,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
         return;
       }
       setBgImageUrl(res.data.imageUrl);
+      setBroadcastUseStudioBgPhoto(true);
       setPhotoZoom(102);
     } catch {
       setAiError({
@@ -872,6 +894,48 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     if (preset.broadcastProgramBadgeStyle) {
       setBroadcastProgramBadgeStyle(preset.broadcastProgramBadgeStyle);
     }
+    if (typeof preset.broadcastRingsScale === 'number') {
+      setBroadcastRingsScale(preset.broadcastRingsScale);
+    }
+    if (typeof preset.broadcastRingsThickness === 'number') {
+      setBroadcastRingsThickness(preset.broadcastRingsThickness);
+    }
+    if (typeof preset.broadcastRingsOpacity === 'number') {
+      setBroadcastRingsOpacity(preset.broadcastRingsOpacity);
+    }
+    if (typeof preset.broadcastRingsOffsetY === 'number') {
+      setBroadcastRingsOffsetY(preset.broadcastRingsOffsetY);
+    }
+    if (preset.broadcastMaskPreset) {
+      setBroadcastMaskPreset(preset.broadcastMaskPreset);
+    }
+    if (preset.broadcastMaskColor) {
+      setBroadcastMaskColor(preset.broadcastMaskColor);
+    }
+    if (preset.broadcastMaskStyle) {
+      setBroadcastMaskStyle(preset.broadcastMaskStyle);
+    }
+    if (typeof preset.broadcastMaskOpacity === 'number') {
+      setBroadcastMaskOpacity(preset.broadcastMaskOpacity);
+    }
+    if (typeof preset.broadcastPortraitFadeOpacity === 'number') {
+      setBroadcastPortraitFadeOpacity(preset.broadcastPortraitFadeOpacity);
+    }
+    if (typeof preset.broadcastShowGuestLogo === 'boolean') {
+      setBroadcastShowGuestLogo(preset.broadcastShowGuestLogo);
+    }
+    if (typeof preset.guestLogoUrl === 'string') {
+      setGuestLogoUrl(preset.guestLogoUrl);
+    }
+    if (typeof preset.broadcastGuestLogoScale === 'number') {
+      setBroadcastGuestLogoScale(preset.broadcastGuestLogoScale);
+    }
+    if (preset.broadcastGuestLogoPosition) {
+      setBroadcastGuestLogoPosition(preset.broadcastGuestLogoPosition);
+    }
+    if (preset.broadcastGuestLogoBg) {
+      setBroadcastGuestLogoBg(preset.broadcastGuestLogoBg);
+    }
     flashPresetNotice(`Preset "${preset.name}" aplicado.`);
   };
 
@@ -942,6 +1006,20 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       broadcastHeadlineLine1,
       broadcastHeadlineLine2,
       broadcastProgramBadgeStyle,
+      broadcastRingsScale,
+      broadcastRingsThickness,
+      broadcastRingsOpacity,
+      broadcastRingsOffsetY,
+      broadcastMaskPreset,
+      broadcastMaskColor,
+      broadcastMaskStyle,
+      broadcastMaskOpacity,
+      broadcastPortraitFadeOpacity,
+      broadcastShowGuestLogo,
+      guestLogoUrl,
+      broadcastGuestLogoScale,
+      broadcastGuestLogoPosition,
+      broadcastGuestLogoBg,
       lockedBySuperAdmin: marketingPresetsLocked,
       updatedBy: activeOperator?.name || 'Super Admin',
       updatedAt: `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
@@ -1002,15 +1080,17 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       if (useBroadcastCanvas) {
         const activeTemplate =
           broadcastTemplate === 'classic_cover' ? 'duo_center' : broadcastTemplate;
-        const [bgImg, hostImg, guestImg, progLogoImg, customTopBrandImg] = await Promise.all([
-          broadcastUseStudioBgPhoto && bgImageUrl ? loadImg(bgImageUrl) : Promise.resolve(null),
-          loadImg(hostPhotoUrl),
-          loadImg(guestPhotoUrl),
-          programLogoUrl ? loadImg(programLogoUrl) : Promise.resolve(null),
-          broadcastUseCustomTopBrandLogo && watermarkLogoUrl
-            ? loadImg(watermarkLogoUrl)
-            : Promise.resolve(null),
-        ]);
+        const [bgImg, hostImg, guestImg, progLogoImg, customTopBrandImg, guestBrandImg] =
+          await Promise.all([
+            broadcastUseStudioBgPhoto && bgImageUrl ? loadImg(bgImageUrl) : Promise.resolve(null),
+            loadImg(hostPhotoUrl),
+            loadImg(guestPhotoUrl),
+            programLogoUrl ? loadImg(programLogoUrl) : Promise.resolve(null),
+            broadcastUseCustomTopBrandLogo && watermarkLogoUrl
+              ? loadImg(watermarkLogoUrl)
+              : Promise.resolve(null),
+            broadcastShowGuestLogo && guestLogoUrl ? loadImg(guestLogoUrl) : Promise.resolve(null),
+          ]);
         if (cancelled) return;
 
         renderFortNewsBroadcastCanvas(ctx, {
@@ -1023,6 +1103,10 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           bgImg,
           photoZoom,
           scrimOpacity,
+          maskColor: broadcastMaskColor,
+          maskStyle: broadcastMaskStyle,
+          maskOpacity: broadcastMaskOpacity,
+          portraitFadeOpacity: broadcastPortraitFadeOpacity,
           showTopBrandBadge: broadcastShowTopBrandBadge,
           brandLogoImg: customTopBrandImg,
           useCustomTopBrandLogo: broadcastUseCustomTopBrandLogo,
@@ -1054,7 +1138,16 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           guestScale: guestPhotoScale,
           guestOffsetX: guestPhotoOffsetX,
           guestOffsetY: guestPhotoOffsetY,
+          showGuestLogo: broadcastShowGuestLogo,
+          guestLogoImg: guestBrandImg,
+          guestLogoScale: broadcastGuestLogoScale,
+          guestLogoPosition: broadcastGuestLogoPosition,
+          guestLogoBg: broadcastGuestLogoBg,
           showRings: broadcastShowRings,
+          ringsScale: broadcastRingsScale,
+          ringsThickness: broadcastRingsThickness,
+          ringsOpacity: broadcastRingsOpacity,
+          ringsOffsetY: broadcastRingsOffsetY,
           showWaveBars: broadcastShowWaveBars,
           showCornerBrackets: H > W && activeTemplate === 'duo_center',
         });
@@ -1821,6 +1914,20 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     broadcastHeadlineLine1,
     broadcastHeadlineLine2,
     broadcastCustomNamesLine,
+    broadcastRingsScale,
+    broadcastRingsThickness,
+    broadcastRingsOpacity,
+    broadcastRingsOffsetY,
+    broadcastMaskPreset,
+    broadcastMaskColor,
+    broadcastMaskStyle,
+    broadcastMaskOpacity,
+    broadcastPortraitFadeOpacity,
+    broadcastShowGuestLogo,
+    guestLogoUrl,
+    broadcastGuestLogoScale,
+    broadcastGuestLogoPosition,
+    broadcastGuestLogoBg,
     hostPhotoOffsetX,
     hostPhotoOffsetY,
     guestPhotoOffsetX,
@@ -3116,6 +3223,404 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                                 Slogan Rodapé
                               </label>
                             </div>
+
+                            {/* Controle Fino dos Anéis / Arcos Broadcast */}
+                            {broadcastShowRings && (
+                              <div className="rounded-lg border border-[#fa6607]/30 bg-[#121215] p-3 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold text-[#fa6607]">
+                                    Personalização dos Anéis / Arcos Broadcast
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBroadcastRingsScale(100);
+                                      setBroadcastRingsThickness(100);
+                                      setBroadcastRingsOpacity(90);
+                                      setBroadcastRingsOffsetY(0);
+                                    }}
+                                    className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white cursor-pointer"
+                                  >
+                                    Resetar Anéis
+                                  </button>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2 text-[10px] text-zinc-300">
+                                  <div>
+                                    <div className="flex justify-between mb-1">
+                                      <span>Tamanho dos Anéis</span>
+                                      <span className="font-mono text-[#fa6607]">
+                                        {broadcastRingsScale}%
+                                      </span>
+                                    </div>
+                                    <input
+                                      type="range"
+                                      aria-label="Tamanho dos anéis broadcast"
+                                      min={50}
+                                      max={180}
+                                      step={5}
+                                      value={broadcastRingsScale}
+                                      onChange={(e) =>
+                                        setBroadcastRingsScale(Number(e.target.value))
+                                      }
+                                      className="w-full accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                  <div>
+                                    <div className="flex justify-between mb-1">
+                                      <span>Espessura das Linhas</span>
+                                      <span className="font-mono text-[#fa6607]">
+                                        {broadcastRingsThickness}%
+                                      </span>
+                                    </div>
+                                    <input
+                                      type="range"
+                                      aria-label="Espessura dos anéis broadcast"
+                                      min={50}
+                                      max={180}
+                                      step={5}
+                                      value={broadcastRingsThickness}
+                                      onChange={(e) =>
+                                        setBroadcastRingsThickness(Number(e.target.value))
+                                      }
+                                      className="w-full accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                  <div>
+                                    <div className="flex justify-between mb-1">
+                                      <span>Opacidade dos Anéis</span>
+                                      <span className="font-mono text-zinc-200">
+                                        {broadcastRingsOpacity}%
+                                      </span>
+                                    </div>
+                                    <input
+                                      type="range"
+                                      aria-label="Opacidade dos anéis broadcast"
+                                      min={15}
+                                      max={100}
+                                      step={5}
+                                      value={broadcastRingsOpacity}
+                                      onChange={(e) =>
+                                        setBroadcastRingsOpacity(Number(e.target.value))
+                                      }
+                                      className="w-full accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                  <div>
+                                    <div className="flex justify-between mb-1">
+                                      <span>Posição Vertical (Y)</span>
+                                      <span className="font-mono text-zinc-200">
+                                        {broadcastRingsOffsetY > 0
+                                          ? `+${broadcastRingsOffsetY}`
+                                          : broadcastRingsOffsetY}
+                                      </span>
+                                    </div>
+                                    <input
+                                      type="range"
+                                      aria-label="Posição vertical dos anéis broadcast"
+                                      min={-100}
+                                      max={100}
+                                      step={5}
+                                      value={broadcastRingsOffsetY}
+                                      onChange={(e) =>
+                                        setBroadcastRingsOffsetY(Number(e.target.value))
+                                      }
+                                      className="w-full accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Máscaras, Iluminação & Foto de Estúdio */}
+                            <div className="rounded-lg border border-white/10 bg-[#121215] p-3 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-[#D4AF37] flex items-center gap-1.5">
+                                  <Sun className="h-3.5 w-3.5" />
+                                  Máscaras de Fundo &amp; Suavização
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  {(
+                                    [
+                                      { id: 'dark', label: 'Estúdio Escuro', color: '#0B0C10' },
+                                      { id: 'orange_glow', label: 'Brilho Laranja', color: '#fa6607' },
+                                      { id: 'gold_glow', label: 'Brilho Dourado', color: '#D4AF37' },
+                                      { id: 'light_contrast', label: 'Azul Noturno', color: '#0F172A' },
+                                    ] as const
+                                  ).map((mp) => (
+                                    <button
+                                      key={mp.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setBroadcastMaskPreset(mp.id);
+                                        setBroadcastMaskColor(mp.color);
+                                        if (mp.id === 'orange_glow' || mp.id === 'gold_glow') {
+                                          setBroadcastMaskStyle('radial_spotlight');
+                                        }
+                                      }}
+                                      className={`rounded px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                                        broadcastMaskPreset === mp.id
+                                          ? 'bg-[#fa6607] text-white'
+                                          : 'border border-white/10 bg-[#0A0A0A] text-zinc-300 hover:border-white/25'
+                                      }`}
+                                    >
+                                      {mp.label}
+                                    </button>
+                                  ))}
+                                  <label className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#0A0A0A] px-1.5 py-0.5 text-[10px] text-zinc-300 cursor-pointer">
+                                    Cor
+                                    <input
+                                      type="color"
+                                      aria-label="Cor da máscara broadcast"
+                                      value={broadcastMaskColor}
+                                      onChange={(e) => {
+                                        setBroadcastMaskPreset('custom');
+                                        setBroadcastMaskColor(e.target.value);
+                                      }}
+                                      className="h-4 w-5 rounded border-0 bg-transparent cursor-pointer"
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {(
+                                  [
+                                    { id: 'vignette', label: 'Vinheta Estúdio' },
+                                    { id: 'bottom_fade', label: 'Degradê Base' },
+                                    { id: 'top_bottom', label: 'Topo & Base' },
+                                    { id: 'radial_spotlight', label: 'Spotlight Central' },
+                                    { id: 'solid', label: 'Uniforme' },
+                                  ] as const
+                                ).map((ms) => (
+                                  <button
+                                    key={ms.id}
+                                    type="button"
+                                    onClick={() => setBroadcastMaskStyle(ms.id)}
+                                    className={`rounded border px-2 py-1 text-[10px] font-medium cursor-pointer ${
+                                      broadcastMaskStyle === ms.id
+                                        ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
+                                        : 'border-white/10 bg-[#0A0A0A] text-zinc-400 hover:text-white'
+                                    }`}
+                                  >
+                                    {ms.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="grid gap-3 sm:grid-cols-2 text-[10px] text-zinc-300">
+                                <div>
+                                  <div className="flex justify-between mb-1">
+                                    <span>Intensidade da Máscara</span>
+                                    <span className="font-mono text-[#D4AF37]">
+                                      {broadcastMaskOpacity}%
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    aria-label="Intensidade da máscara broadcast"
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={broadcastMaskOpacity}
+                                    onChange={(e) =>
+                                      setBroadcastMaskOpacity(Number(e.target.value))
+                                    }
+                                    className="w-full accent-[#D4AF37] cursor-pointer"
+                                  />
+                                </div>
+                                <div>
+                                  <div className="flex justify-between mb-1">
+                                    <span>Degradê na Base dos Retratos</span>
+                                    <span className="font-mono text-[#D4AF37]">
+                                      {broadcastPortraitFadeOpacity}%
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    aria-label="Suavização na base dos retratos"
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={broadcastPortraitFadeOpacity}
+                                    onChange={(e) =>
+                                      setBroadcastPortraitFadeOpacity(Number(e.target.value))
+                                    }
+                                    className="w-full accent-[#D4AF37] cursor-pointer"
+                                  />
+                                </div>
+                              </div>
+
+                              {broadcastUseStudioBgPhoto && (
+                                <div className="space-y-2 border-t border-white/10 pt-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-semibold text-zinc-300">
+                                      Foto de Fundo do Estúdio:
+                                    </span>
+                                    <div className="flex flex-wrap gap-1">
+                                      {BG_PRESETS.map((bg) => (
+                                        <button
+                                          key={bg.url}
+                                          type="button"
+                                          onClick={() => setBgImageUrl(bg.url)}
+                                          className="rounded border border-white/10 bg-[#0A0A0A] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-[#fa6607] cursor-pointer"
+                                        >
+                                          {bg.label}
+                                        </button>
+                                      ))}
+                                      <label className="inline-flex items-center gap-1 rounded border border-[#fa6607]/40 bg-[#0A0A0A] px-2 py-0.5 text-[10px] text-white cursor-pointer">
+                                        <Upload className="h-3 w-3 text-[#fa6607]" />
+                                        Subir Foto
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          className="hidden"
+                                          onChange={(e) => readFileAsUrl(e, setBgImageUrl)}
+                                        />
+                                      </label>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                                    <span>Zoom Fundo ({photoZoom}%)</span>
+                                    <input
+                                      type="range"
+                                      min={100}
+                                      max={160}
+                                      value={photoZoom}
+                                      onChange={(e) => setPhotoZoom(Number(e.target.value))}
+                                      className="flex-1 accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Logo do(a) Convidado(a) / Empresa Parceira */}
+                            <div className="rounded-lg border border-white/10 bg-[#121215] p-3 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="inline-flex items-center gap-2 text-[11px] font-bold text-white cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={broadcastShowGuestLogo}
+                                    onChange={(e) =>
+                                      setBroadcastShowGuestLogo(e.target.checked)
+                                    }
+                                    className="accent-[#fa6607]"
+                                  />
+                                  Incluir Logo do Convidado / Empresa
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <label className="inline-flex items-center gap-1 rounded border border-[#fa6607]/45 bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-semibold text-white hover:border-[#fa6607] cursor-pointer">
+                                    <Upload className="h-3 w-3 text-[#fa6607]" />
+                                    {guestLogoUrl ? 'Trocar Logo' : 'Enviar Logo do Convidado'}
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        readFileAsUrl(e, (url) => {
+                                          setGuestLogoUrl(url);
+                                          setBroadcastShowGuestLogo(true);
+                                        });
+                                      }}
+                                    />
+                                  </label>
+                                  {guestLogoUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setGuestLogoUrl('');
+                                        setBroadcastShowGuestLogo(false);
+                                      }}
+                                      className="rounded border border-white/10 px-2 py-1 text-[10px] text-zinc-400 hover:border-red-500/40 hover:text-red-300 cursor-pointer"
+                                    >
+                                      Remover
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {(broadcastShowGuestLogo || guestLogoUrl) && (
+                                <div className="space-y-2 pt-1 border-t border-white/10">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={guestLogoUrl}
+                                      onChange={(e) => {
+                                        setGuestLogoUrl(e.target.value);
+                                        if (e.target.value.trim()) setBroadcastShowGuestLogo(true);
+                                      }}
+                                      placeholder="Ou cole a URL da logo do convidado / empresa..."
+                                      className="flex-1 rounded border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-[11px] text-white"
+                                    />
+                                    {guestLogoUrl && (
+                                      <img
+                                        src={guestLogoUrl}
+                                        alt="Prévia logo convidado"
+                                        className="h-7 w-12 rounded border border-white/15 bg-white/90 object-contain p-0.5 shrink-0"
+                                      />
+                                    )}
+                                  </div>
+
+                                  <div className="grid gap-2 sm:grid-cols-2 text-[10px]">
+                                    <div>
+                                      <span className="block text-zinc-400 mb-1">
+                                        Posição da Logo
+                                      </span>
+                                      <select
+                                        aria-label="Posição da logo do convidado"
+                                        value={broadcastGuestLogoPosition}
+                                        onChange={(e) =>
+                                          setBroadcastGuestLogoPosition(
+                                            e.target.value as BroadcastGuestLogoPosition
+                                          )
+                                        }
+                                        className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2 py-1 text-[11px] text-white"
+                                      >
+                                        <option value="near_guest">Perto do Convidado</option>
+                                        <option value="top_right">Canto Superior Direito</option>
+                                        <option value="bottom_corner">Canto Inferior</option>
+                                        <option value="center_below">Abaixo dos Textos</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <span className="block text-zinc-400 mb-1">
+                                        Fundo / Selo da Logo
+                                      </span>
+                                      <select
+                                        aria-label="Fundo da logo do convidado"
+                                        value={broadcastGuestLogoBg}
+                                        onChange={(e) =>
+                                          setBroadcastGuestLogoBg(
+                                            e.target.value as BroadcastGuestLogoBg
+                                          )
+                                        }
+                                        className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2 py-1 text-[11px] text-white"
+                                      >
+                                        <option value="white_pill">Selo Branco (Destaque)</option>
+                                        <option value="dark_pill">Selo Escuro (Borda Laranja)</option>
+                                        <option value="none">Sem Fundo (PNG Transparente)</option>
+                                      </select>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                                    <span>Tamanho da Logo ({broadcastGuestLogoScale}%)</span>
+                                    <input
+                                      type="range"
+                                      aria-label="Tamanho da logo do convidado"
+                                      min={50}
+                                      max={180}
+                                      step={5}
+                                      value={broadcastGuestLogoScale}
+                                      onChange={(e) =>
+                                        setBroadcastGuestLogoScale(Number(e.target.value))
+                                      }
+                                      className="flex-1 accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </>
@@ -3713,156 +4218,162 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                   </div>
                 )}
 
-                {/* CONTRAST MASK (ESCURA, MÁSCARA BRANCA PARA FOTOS CLARAS, PERSONALIZADA) */}
-                <div className="border-t border-white/10 pt-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-zinc-200 flex items-center gap-1.5">
-                      <Sun className="h-3.5 w-3.5 text-[#D4AF37]" />
-                      Máscara de Contraste (Fotos Claras / Leitura)
-                    </span>
-                    <div className="flex flex-wrap gap-1">
-                      <button
-                        type="button"
-                        onClick={() => applyMaskPreset('dark')}
-                        className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer ${
-                          maskMode === 'dark'
-                            ? 'bg-zinc-950 text-white border border-[#FF6600]'
-                            : 'border border-white/10 text-zinc-400'
-                        }`}
-                      >
-                        Máscara Escura
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyMaskPreset('light')}
-                        className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer ${
-                          maskMode === 'light'
-                            ? 'bg-white text-black border border-[#FF6600]'
-                            : 'border border-white/10 text-zinc-300'
-                        }`}
-                      >
-                        Máscara Branca (Fotos Claras)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyMaskPreset('custom')}
-                        className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer ${
-                          maskMode === 'custom'
-                            ? 'bg-[#FF6600] text-white'
-                            : 'border border-white/10 text-zinc-400'
-                        }`}
-                      >
-                        Personalizada
-                      </button>
-                    </div>
-                  </div>
+                {((studioMode === 'artes' && artFrameTemplate !== 'broadcast') ||
+                  ((studioMode === 'capas' || studioMode === 'convite') &&
+                    broadcastTemplate === 'classic_cover')) && (
+                  <>
+                    {/* CONTRAST MASK (ESCURA, MÁSCARA BRANCA PARA FOTOS CLARAS, PERSONALIZADA) */}
+                    <div className="border-t border-white/10 pt-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-zinc-200 flex items-center gap-1.5">
+                          <Sun className="h-3.5 w-3.5 text-[#D4AF37]" />
+                          Máscara de Contraste (Fotos Claras / Leitura)
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            onClick={() => applyMaskPreset('dark')}
+                            className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                              maskMode === 'dark'
+                                ? 'bg-zinc-950 text-white border border-[#FF6600]'
+                                : 'border border-white/10 text-zinc-400'
+                            }`}
+                          >
+                            Máscara Escura
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyMaskPreset('light')}
+                            className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                              maskMode === 'light'
+                                ? 'bg-white text-black border border-[#FF6600]'
+                                : 'border border-white/10 text-zinc-300'
+                            }`}
+                          >
+                            Máscara Branca (Fotos Claras)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyMaskPreset('custom')}
+                            className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                              maskMode === 'custom'
+                                ? 'bg-[#FF6600] text-white'
+                                : 'border border-white/10 text-zinc-400'
+                            }`}
+                          >
+                            Personalizada
+                          </button>
+                        </div>
+                      </div>
 
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
-                    {maskMode === 'custom' && (
-                      <label className="inline-flex items-center gap-1.5">
-                        Cor:
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
+                        {maskMode === 'custom' && (
+                          <label className="inline-flex items-center gap-1.5">
+                            Cor:
+                            <input
+                              type="color"
+                              value={maskCustomColor}
+                              onChange={(e) => setMaskCustomColor(e.target.value)}
+                              className="h-7 w-8 rounded bg-transparent cursor-pointer"
+                            />
+                          </label>
+                        )}
+                        <div className="inline-flex rounded border border-white/15 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setMaskStyle('gradient')}
+                            className={`rounded px-2 py-0.5 text-[10px] cursor-pointer ${
+                              maskStyle === 'gradient' ? 'bg-[#FF6600] text-white' : 'text-zinc-400'
+                            }`}
+                          >
+                            Degradê
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMaskStyle('solid')}
+                            className={`rounded px-2 py-0.5 text-[10px] cursor-pointer ${
+                              maskStyle === 'solid' ? 'bg-[#FF6600] text-white' : 'text-zinc-400'
+                            }`}
+                          >
+                            Sólida Uniforme
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Background Image & Zoom/Scrim */}
+                    <div className="border-t border-white/10 pt-3 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-zinc-300 flex items-center gap-1.5">
+                          <ImageIcon className="h-3.5 w-3.5 text-[#FF6600]" />
+                          Imagem de Fundo
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {BG_PRESETS.map((bg) => (
+                            <button
+                              key={bg.url}
+                              type="button"
+                              onClick={() => setBgImageUrl(bg.url)}
+                              className="rounded border border-white/10 bg-[#0A0A0A] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-[#FF6600] cursor-pointer"
+                            >
+                              {bg.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2">
                         <input
-                          type="color"
-                          value={maskCustomColor}
-                          onChange={(e) => setMaskCustomColor(e.target.value)}
-                          className="h-7 w-8 rounded bg-transparent cursor-pointer"
+                          type="text"
+                          value={bgImageUrl}
+                          onChange={(e) => setBgImageUrl(e.target.value)}
+                          className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
                         />
-                      </label>
-                    )}
-                    <div className="inline-flex rounded border border-white/15 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setMaskStyle('gradient')}
-                        className={`rounded px-2 py-0.5 text-[10px] cursor-pointer ${
-                          maskStyle === 'gradient' ? 'bg-[#FF6600] text-white' : 'text-zinc-400'
-                        }`}
-                      >
-                        Degradê
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMaskStyle('solid')}
-                        className={`rounded px-2 py-0.5 text-[10px] cursor-pointer ${
-                          maskStyle === 'solid' ? 'bg-[#FF6600] text-white' : 'text-zinc-400'
-                        }`}
-                      >
-                        Sólida Uniforme
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Background Image & Zoom/Scrim */}
-                <div className="border-t border-white/10 pt-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-zinc-300 flex items-center gap-1.5">
-                      <ImageIcon className="h-3.5 w-3.5 text-[#FF6600]" />
-                      Imagem de Fundo
-                    </span>
-                    <div className="flex flex-wrap gap-1">
-                      {BG_PRESETS.map((bg) => (
-                        <button
-                          key={bg.url}
-                          type="button"
-                          onClick={() => setBgImageUrl(bg.url)}
-                          className="rounded border border-white/10 bg-[#0A0A0A] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-[#FF6600] cursor-pointer"
-                        >
-                          {bg.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={bgImageUrl}
-                      onChange={(e) => setBgImageUrl(e.target.value)}
-                      className="flex-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200 cursor-pointer shrink-0">
-                      <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
-                      Upload
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => readFileAsUrl(e, setBgImageUrl)}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 text-[11px] text-zinc-400">
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span>Intensidade da Máscara</span>
-                        <span className="font-mono">{scrimOpacity}%</span>
+                        <label className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200 cursor-pointer shrink-0">
+                          <Upload className="h-3.5 w-3.5 text-[#FF6600]" />
+                          Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => readFileAsUrl(e, setBgImageUrl)}
+                          />
+                        </label>
                       </div>
-                      <input
-                        type="range"
-                        min={15}
-                        max={95}
-                        value={scrimOpacity}
-                        onChange={(e) => setScrimOpacity(Number(e.target.value))}
-                        className="w-full accent-[#FF6600]"
-                      />
-                    </div>
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span>Zoom da Foto</span>
-                        <span className="font-mono">{photoZoom}%</span>
+
+                      <div className="grid grid-cols-2 gap-3 text-[11px] text-zinc-400">
+                        <div>
+                          <div className="flex justify-between mb-1">
+                            <span>Intensidade da Máscara</span>
+                            <span className="font-mono">{scrimOpacity}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={15}
+                            max={95}
+                            value={scrimOpacity}
+                            onChange={(e) => setScrimOpacity(Number(e.target.value))}
+                            className="w-full accent-[#FF6600]"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between mb-1">
+                            <span>Zoom da Foto</span>
+                            <span className="font-mono">{photoZoom}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={100}
+                            max={160}
+                            value={photoZoom}
+                            onChange={(e) => setPhotoZoom(Number(e.target.value))}
+                            className="w-full accent-[#FF6600]"
+                          />
+                        </div>
                       </div>
-                      <input
-                        type="range"
-                        min={100}
-                        max={160}
-                        value={photoZoom}
-                        onChange={(e) => setPhotoZoom(Number(e.target.value))}
-                        className="w-full accent-[#FF6600]"
-                      />
                     </div>
-                  </div>
-                </div>
+                  </>
+                )}
               </>
             )}
 
