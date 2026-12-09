@@ -237,6 +237,39 @@ function ensureUserSessionsTable(PDO $pdo): void
     }
 }
 
+function ensureAppStateSnapshotsTable(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        if (getTableColumns($pdo, 'app_state_snapshots') === []) {
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS `app_state_snapshots` (
+                    `snapshot_key` VARCHAR(64) NOT NULL PRIMARY KEY,
+                    `payload_json` LONGTEXT NOT NULL,
+                    `updated_by` VARCHAR(64) DEFAULT NULL,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+            );
+            getTableColumns($pdo, 'app_state_snapshots', true);
+            return;
+        }
+        $rows = $pdo->query("SHOW COLUMNS FROM `app_state_snapshots` WHERE Field = 'payload_json'")->fetchAll();
+        foreach ($rows as $row) {
+            $type = strtolower((string) ($row['Type'] ?? ''));
+            if ($type !== '' && !str_contains($type, 'longtext')) {
+                $pdo->exec('ALTER TABLE `app_state_snapshots` MODIFY COLUMN `payload_json` LONGTEXT NOT NULL');
+                getTableColumns($pdo, 'app_state_snapshots', true);
+            }
+        }
+    } catch (Throwable) {
+        // Ignora caso o usuário do banco não possua privilégio CREATE/ALTER TABLE
+    }
+}
+
 function insertFilteredRow(PDO $pdo, string $table, array $data, bool $ignore = false): int
 {
     $columns = getTableColumns($pdo, $table);
@@ -1139,6 +1172,7 @@ if ($resource === 'public-config' && $method === 'GET') {
 // Estado público somente leitura para os portais FortMídia e FortNews (desktop e celular)
 if ($resource === 'public-state' && $method === 'GET') {
     $pdo = getPdo($config);
+    ensureAppStateSnapshotsTable($pdo);
     $publicState = [];
 
     if (getTableColumns($pdo, 'app_state_snapshots') !== []) {
@@ -1335,6 +1369,7 @@ if ($resource === 'auth') {
 // ----------------------------------------------------------------------------
 if ($resource === 'state') {
     $pdo = getPdo($config);
+    ensureAppStateSnapshotsTable($pdo);
     $user = requireAuth($pdo);
 
     if ($method === 'GET') {
@@ -1414,6 +1449,9 @@ if ($resource === 'state') {
         }
 
         $encoded = json_encode($body['state'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!is_string($encoded) || $encoded === '') {
+            jsonResponse(400, ['error' => 'Não foi possível serializar as configurações CMS para JSON válido.']);
+        }
         $stmt = $pdo->prepare(
             'INSERT INTO app_state_snapshots (snapshot_key, payload_json, updated_by)
              VALUES (:k, :payload, :uid)
@@ -1433,6 +1471,7 @@ if ($resource === 'state') {
 // ----------------------------------------------------------------------------
 if ($resource === 'sync' && $subResource === 'seed' && $method === 'POST') {
     $pdo = getPdo($config);
+    ensureAppStateSnapshotsTable($pdo);
     $admin = requireAdmin($pdo);
     $body = readJsonBody();
 
@@ -1448,111 +1487,167 @@ if ($resource === 'sync' && $subResource === 'seed' && $method === 'POST') {
         'clientTasks' => 0,
     ];
 
+    $countRowsSafe = static function (PDO $db, string $table): int {
+        if (getTableColumns($db, $table) === []) {
+            return 0;
+        }
+        try {
+            return (int) $db->query('SELECT COUNT(*) FROM `' . $table . '`')->fetchColumn();
+        } catch (Throwable) {
+            return 0;
+        }
+    };
+
     try {
-        foreach ((array) ($body['contracts'] ?? []) as $row) {
-            if (!is_array($row)) continue;
-            $inserted['contracts'] += insertFilteredRow($pdo, 'crm_contracts', buildContractDbRow($row, true), true);
-        }
+        $existingCounts = [
+            'contracts' => $countRowsSafe($pdo, 'crm_contracts'),
+            'leads' => $countRowsSafe($pdo, 'crm_leads'),
+            'pautas' => $countRowsSafe($pdo, 'news_pautas'),
+            'financialEntries' => $countRowsSafe($pdo, 'financial_entries'),
+            'campaigns' => $countRowsSafe($pdo, 'campaigns'),
+            'outdoors' => $countRowsSafe($pdo, 'outdoor_points'),
+            'citizenReports' => $countRowsSafe($pdo, 'citizen_reports'),
+            'clientTasks' => $countRowsSafe($pdo, 'crm_client_tasks'),
+            'users' => $countRowsSafe($pdo, 'users'),
+            'snapshots' => $countRowsSafe($pdo, 'app_state_snapshots'),
+        ];
 
-        foreach ((array) ($body['leads'] ?? []) as $row) {
-            if (!is_array($row)) continue;
-            $inserted['leads'] += insertFilteredRow($pdo, 'crm_leads', buildLeadDbRow($row, true), true);
-        }
+        $alreadyInitialized =
+            $existingCounts['snapshots'] > 0 ||
+            $existingCounts['contracts'] > 0 ||
+            $existingCounts['leads'] > 0 ||
+            $existingCounts['pautas'] > 0 ||
+            $existingCounts['financialEntries'] > 0 ||
+            $existingCounts['citizenReports'] > 0 ||
+            $existingCounts['users'] > 1;
 
-        foreach ((array) ($body['pautas'] ?? []) as $row) {
-            if (!is_array($row)) continue;
-            $inserted['pautas'] += insertFilteredRow($pdo, 'news_pautas', buildPautaDbRow($row, true), true);
-        }
+        if (!$alreadyInitialized) {
+            if ($existingCounts['contracts'] === 0) {
+                foreach ((array) ($body['contracts'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['contracts'] += insertFilteredRow($pdo, 'crm_contracts', buildContractDbRow($row, true), true);
+                }
+            }
 
-        if (getTableColumns($pdo, 'financial_entries') !== []) {
-            foreach ((array) ($body['financialEntries'] ?? []) as $row) {
-                if (!is_array($row)) continue;
-                $inserted['financialEntries'] += insertFilteredRow($pdo, 'financial_entries', buildFinancialDbRow($row, true), true);
+            if ($existingCounts['leads'] === 0) {
+                foreach ((array) ($body['leads'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['leads'] += insertFilteredRow($pdo, 'crm_leads', buildLeadDbRow($row, true), true);
+                }
+            }
+
+            if ($existingCounts['pautas'] === 0) {
+                foreach ((array) ($body['pautas'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['pautas'] += insertFilteredRow($pdo, 'news_pautas', buildPautaDbRow($row, true), true);
+                }
+            }
+
+            if ($existingCounts['financialEntries'] === 0 && getTableColumns($pdo, 'financial_entries') !== []) {
+                foreach ((array) ($body['financialEntries'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['financialEntries'] += insertFilteredRow($pdo, 'financial_entries', buildFinancialDbRow($row, true), true);
+                }
+            }
+
+            if ($existingCounts['campaigns'] === 0 && getTableColumns($pdo, 'campaigns') !== []) {
+                foreach ((array) ($body['campaigns'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['campaigns'] += insertFilteredRow($pdo, 'campaigns', buildCampaignDbRow($row, true), true);
+                }
+            }
+
+            if ($existingCounts['citizenReports'] === 0) {
+                foreach ((array) ($body['citizenReports'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['citizenReports'] += insertFilteredRow($pdo, 'citizen_reports', buildCitizenReportDbRow($row, true), true);
+                }
+            }
+
+            if ($existingCounts['clientTasks'] === 0 && getTableColumns($pdo, 'crm_client_tasks') !== []) {
+                foreach ((array) ($body['clientTasks'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $inserted['clientTasks'] += insertFilteredRow($pdo, 'crm_client_tasks', buildTaskDbRow($row, true), true);
+                }
+            }
+
+            // Usuários iniciais: somente na primeira instalação (apenas 1 usuário inicial)
+            if ($existingCounts['users'] <= 1) {
+                ensureUsersLoginNameColumn($pdo);
+                foreach ((array) ($body['users'] ?? []) as $row) {
+                    if (!is_array($row)) continue;
+                    $email = strtolower(trim((string) ($row['email'] ?? '')));
+                    $rawLogin = trim((string) ($row['loginName'] ?? ''));
+                    $rawPass = (string) ($row['password'] ?? '');
+                    $loginSlug = $rawLogin !== ''
+                        ? slugifyLoginName($rawLogin)
+                        : ($email !== '' && str_contains($email, '@')
+                            ? slugifyLoginName(explode('@', $email)[0])
+                            : slugifyLoginName(explode(' ', (string) ($row['name'] ?? ''))[0]));
+                    if ($email === '' && $loginSlug !== '') {
+                        $email = $loginSlug . '@fortmidia.local';
+                    }
+                    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($rawPass) < 6) {
+                        continue;
+                    }
+                    $userDbRow = [
+                        'id' => trim((string) ($row['id'] ?? ('usr-' . bin2hex(random_bytes(4))))),
+                        'name' => trim((string) ($row['name'] ?? 'Membro FortMídia')),
+                        'login_name' => $loginSlug !== '' ? $loginSlug : null,
+                        'role' => trim((string) ($row['role'] ?? 'Executivo Comercial')),
+                        'hierarchy_level' => (int) ($row['hierarchyLevel'] ?? 4),
+                        'department' => trim((string) ($row['department'] ?? 'Operações FortMídia')),
+                        'email' => $email,
+                        'phone' => trim((string) ($row['phone'] ?? '')),
+                        'password_hash' => password_hash($rawPass, PASSWORD_BCRYPT),
+                        'avatar_url' => (string) ($row['avatarUrl'] ?? ''),
+                        'bio' => (string) ($row['bio'] ?? ''),
+                        'linked_client_name' => !empty($row['linkedClientName']) ? (string) $row['linkedClientName'] : null,
+                        'allowed_modules_json' => json_encode($row['allowedModules'] ?? [], JSON_UNESCAPED_UNICODE),
+                        'permissions_json' => json_encode($row['permissions'] ?? [], JSON_UNESCAPED_UNICODE),
+                        'active' => !isset($row['active']) || $row['active'] ? 1 : 0,
+                    ];
+                    $inserted['users'] += insertFilteredRow($pdo, 'users', $userDbRow, true);
+                }
             }
         }
 
-        if (getTableColumns($pdo, 'campaigns') !== []) {
-            foreach ((array) ($body['campaigns'] ?? []) as $row) {
-                if (!is_array($row)) continue;
-                $inserted['campaigns'] += insertFilteredRow($pdo, 'campaigns', buildCampaignDbRow($row, true), true);
-            }
-        }
-
-        if (getTableColumns($pdo, 'outdoor_points') !== []) {
+        // Pontos de outdoor base só são inseridos se a tabela estiver completamente vazia
+        if ($existingCounts['outdoors'] === 0 && getTableColumns($pdo, 'outdoor_points') !== []) {
             foreach ((array) ($body['outdoors'] ?? []) as $row) {
                 if (!is_array($row)) continue;
                 $inserted['outdoors'] += insertFilteredRow($pdo, 'outdoor_points', buildOutdoorDbRow($row, true), true);
             }
         }
 
-        foreach ((array) ($body['citizenReports'] ?? []) as $row) {
-            if (!is_array($row)) continue;
-            $inserted['citizenReports'] += insertFilteredRow($pdo, 'citizen_reports', buildCitizenReportDbRow($row, true), true);
-        }
-
-        if (getTableColumns($pdo, 'crm_client_tasks') !== []) {
-            foreach ((array) ($body['clientTasks'] ?? []) as $row) {
-                if (!is_array($row)) continue;
-                $inserted['clientTasks'] += insertFilteredRow($pdo, 'crm_client_tasks', buildTaskDbRow($row, true), true);
-            }
-        }
-
-        // Usuários iniciais: INSERT IGNORE garante que o Super Admin real já cadastrado nunca seja sobrescrito
-        ensureUsersLoginNameColumn($pdo);
-        foreach ((array) ($body['users'] ?? []) as $row) {
-            if (!is_array($row)) continue;
-            $email = strtolower(trim((string) ($row['email'] ?? '')));
-            $rawLogin = trim((string) ($row['loginName'] ?? ''));
-            $rawPass = (string) ($row['password'] ?? '');
-            $loginSlug = $rawLogin !== ''
-                ? slugifyLoginName($rawLogin)
-                : ($email !== '' && str_contains($email, '@')
-                    ? slugifyLoginName(explode('@', $email)[0])
-                    : slugifyLoginName(explode(' ', (string) ($row['name'] ?? ''))[0]));
-            if ($email === '' && $loginSlug !== '') {
-                $email = $loginSlug . '@fortmidia.local';
-            }
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($rawPass) < 6) {
-                continue;
-            }
-            $userDbRow = [
-                'id' => trim((string) ($row['id'] ?? ('usr-' . bin2hex(random_bytes(4))))),
-                'name' => trim((string) ($row['name'] ?? 'Membro FortMídia')),
-                'login_name' => $loginSlug !== '' ? $loginSlug : null,
-                'role' => trim((string) ($row['role'] ?? 'Executivo Comercial')),
-                'hierarchy_level' => (int) ($row['hierarchyLevel'] ?? 4),
-                'department' => trim((string) ($row['department'] ?? 'Operações FortMídia')),
-                'email' => $email,
-                'phone' => trim((string) ($row['phone'] ?? '')),
-                'password_hash' => password_hash($rawPass, PASSWORD_BCRYPT),
-                'avatar_url' => (string) ($row['avatarUrl'] ?? ''),
-                'bio' => (string) ($row['bio'] ?? ''),
-                'linked_client_name' => !empty($row['linkedClientName']) ? (string) $row['linkedClientName'] : null,
-                'allowed_modules_json' => json_encode($row['allowedModules'] ?? [], JSON_UNESCAPED_UNICODE),
-                'permissions_json' => json_encode($row['permissions'] ?? [], JSON_UNESCAPED_UNICODE),
-                'active' => !isset($row['active']) || $row['active'] ? 1 : 0,
-            ];
-            $inserted['users'] += insertFilteredRow($pdo, 'users', $userDbRow, true);
-        }
-
-        if (isset($body['stateSnapshot']) && is_array($body['stateSnapshot']) && getTableColumns($pdo, 'app_state_snapshots') !== []) {
+        // Snapshot CMS: NUNCA sobrescreve logotipos e configurações existentes no servidor
+        if (
+            $existingCounts['snapshots'] === 0 &&
+            isset($body['stateSnapshot']) &&
+            is_array($body['stateSnapshot']) &&
+            getTableColumns($pdo, 'app_state_snapshots') !== []
+        ) {
             $encoded = json_encode($body['stateSnapshot'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $stmt = $pdo->prepare(
-                'INSERT INTO app_state_snapshots (snapshot_key, payload_json, updated_by)
-                 VALUES (:k, :payload, :uid)
-                 ON DUPLICATE KEY UPDATE payload_json = VALUES(payload_json), updated_by = VALUES(updated_by)'
-            );
-            $stmt->execute([
-                ':k' => 'fortmidia_portal_state',
-                ':payload' => $encoded,
-                ':uid' => $admin['id'],
-            ]);
+            if (is_string($encoded) && $encoded !== '') {
+                $stmt = $pdo->prepare(
+                    'INSERT IGNORE INTO app_state_snapshots (snapshot_key, payload_json, updated_by)
+                     VALUES (:k, :payload, :uid)'
+                );
+                $stmt->execute([
+                    ':k' => 'fortmidia_portal_state',
+                    ':payload' => $encoded,
+                    ':uid' => $admin['id'],
+                ]);
+            }
         }
 
         jsonResponse(200, [
             'ok' => true,
+            'preservedExisting' => $alreadyInitialized,
             'inserted' => $inserted,
-            'message' => 'Sincronização inicial concluída no MySQL.',
+            'message' => $alreadyInitialized
+                ? 'Dados existentes, notícias, usuários e logotipos foram 100% preservados. Nenhum registro de demonstração foi criado.'
+                : 'Sincronização inicial concluída no MySQL.',
         ]);
     } catch (Throwable) {
         jsonResponse(500, [

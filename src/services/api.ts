@@ -535,6 +535,7 @@ export const stateApi = {
     citizenReports: CitizenReport[];
     clientTasks: ClientServiceTask[];
     stateSnapshot?: unknown;
+    preserveExistingSnapshot?: boolean;
   }) =>
     apiRequest<{ ok: boolean; inserted?: Record<string, number>; message?: string }>('/sync/seed', {
       method: 'POST',

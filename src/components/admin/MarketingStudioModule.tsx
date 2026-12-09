@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Camera,
   Check,
   Copy,
@@ -26,12 +27,20 @@ import {
   Type,
   Unlock,
   Upload,
+  User,
+  Users,
   Video,
 } from 'lucide-react';
 import { OFFICIAL_BRAND_LOGOS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { aiApi } from '../../services/api';
 import { MarketingArtPreset } from '../../types/fortmidia';
+import {
+  BroadcastPhotoStyle,
+  BroadcastProgramBadgeStyle,
+  BroadcastTemplateId,
+  renderFortNewsBroadcastCanvas,
+} from '../../utils/broadcastCanvasRenderer';
 import { FortNewsVideoFrameStudio } from './FortNewsVideoFrameStudio';
 import { PautaSearchPicker } from './PautaSearchPicker';
 import {
@@ -55,6 +64,7 @@ type FormatId =
   | 'square_1_1'
   | 'story_9_16'
   | 'youtube_16_9'
+  | 'youtube_hd_16_9'
   | 'reels_9_16'
   | 'shorts_9_16';
 
@@ -67,7 +77,7 @@ type WatermarkPos =
   | 'tiled';
 
 type MaskMode = 'dark' | 'light' | 'custom';
-type ArtFrameTemplate = 'classic' | 'fortnews_editorial';
+type ArtFrameTemplate = 'classic' | 'fortnews_editorial' | 'broadcast';
 
 const LEGACY_FORTNEWS_VECTOR_LOGO =
   '/assets/aistudio/Logotipo_FortNews_vetorizado__9__b9ef51c4.png';
@@ -83,17 +93,18 @@ const ALL_FORMAT_SPECS: Record<FormatId, { label: string; w: number; h: number }
   },
   portal_16_9: { label: 'Portal FortNews — Link / WhatsApp OG (1200×630)', w: 1200, h: 630 },
   square_1_1: { label: 'Feed Quadrado (1080×1080)', w: 1080, h: 1080 },
-  story_9_16: { label: 'Stories / Vertical (1080×1920)', w: 1080, h: 1920 },
-  youtube_16_9: { label: 'Capa YouTube / Live (1280×720)', w: 1280, h: 720 },
-  reels_9_16: { label: 'Capa Instagram Reels (1080×1920)', w: 1080, h: 1920 },
-  shorts_9_16: { label: 'Capa YouTube Shorts (1080×1920)', w: 1080, h: 1920 },
+  story_9_16: { label: 'Stories / Vertical 9:16 (1080×1920)', w: 1080, h: 1920 },
+  youtube_16_9: { label: 'Thumbnail YouTube / Live 16:9 (1280×720)', w: 1280, h: 720 },
+  youtube_hd_16_9: { label: 'Thumbnail YouTube Full HD 16:9 (1920×1080)', w: 1920, h: 1080 },
+  reels_9_16: { label: 'Capa Instagram Reels 9:16 (1080×1920)', w: 1080, h: 1920 },
+  shorts_9_16: { label: 'Thumbnail YouTube Shorts 9:16 (1080×1920)', w: 1080, h: 1920 },
 };
 
 const MODE_FORMATS: Record<StudioMode, FormatId[]> = {
   artes: ['feed_4_5', 'portal_fortnews_16_9', 'portal_16_9', 'square_1_1', 'story_9_16'],
-  capas: ['youtube_16_9', 'reels_9_16', 'shorts_9_16'],
+  capas: ['youtube_16_9', 'shorts_9_16', 'reels_9_16', 'youtube_hd_16_9'],
   molduras: ['reels_9_16'],
-  convite: ['feed_4_5', 'story_9_16', 'youtube_16_9'],
+  convite: ['youtube_16_9', 'shorts_9_16', 'story_9_16', 'feed_4_5'],
   legendas: ['feed_4_5'],
 };
 
@@ -516,6 +527,28 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   const [guestPhotoScale, setGuestPhotoScale] = useState(100);
   const [hostPhotoScale, setHostPhotoScale] = useState(100);
   const [programLogoScale, setProgramLogoScale] = useState(100);
+  const [hostPhotoOffsetX, setHostPhotoOffsetX] = useState(0);
+  const [hostPhotoOffsetY, setHostPhotoOffsetY] = useState(0);
+  const [guestPhotoOffsetX, setGuestPhotoOffsetX] = useState(0);
+  const [guestPhotoOffsetY, setGuestPhotoOffsetY] = useState(0);
+
+  // FortNews Broadcast Padrão (YouTube 16:9 & 9:16 + Podcast Covers)
+  const [broadcastTemplate, setBroadcastTemplate] = useState<BroadcastTemplateId>('duo_center');
+  const [broadcastPersonCount, setBroadcastPersonCount] = useState<1 | 2>(2);
+  const [broadcastPhotoStyle, setBroadcastPhotoStyle] = useState<BroadcastPhotoStyle>('cutout');
+  const [broadcastSwapSides, setBroadcastSwapSides] = useState(false);
+  const [broadcastShowRings, setBroadcastShowRings] = useState(true);
+  const [broadcastShowWaveBars, setBroadcastShowWaveBars] = useState(true);
+  const [broadcastUseStudioBgPhoto, setBroadcastUseStudioBgPhoto] = useState(false);
+  const [broadcastShowDateTag, setBroadcastShowDateTag] = useState(true);
+  const [broadcastShowTopBrandBadge, setBroadcastShowTopBrandBadge] = useState(true);
+  const [broadcastUseCustomTopBrandLogo, setBroadcastUseCustomTopBrandLogo] = useState(false);
+  const [broadcastShowFooterSlogan, setBroadcastShowFooterSlogan] = useState(true);
+  const [broadcastProgramBadgeStyle, setBroadcastProgramBadgeStyle] =
+    useState<BroadcastProgramBadgeStyle>('gold_title');
+  const [broadcastHeadlineLine1, setBroadcastHeadlineLine1] = useState('O ANO AINDA');
+  const [broadcastHeadlineLine2, setBroadcastHeadlineLine2] = useState('NÃO ACABOU!');
+  const [broadcastCustomNamesLine, setBroadcastCustomNamesLine] = useState('');
 
   // AI Thumbnail Generation State
   const [aiThumbPrompt, setAiThumbPrompt] = useState(
@@ -542,6 +575,76 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   const [lastVisualMode, setLastVisualMode] = useState<Exclude<StudioMode, 'legendas'>>('artes');
   const [editorTab, setEditorTab] = useState<'textos' | 'linhas' | 'marca'>('textos');
 
+  const applyBroadcastQuickTemplate = (
+    presetKind:
+      | 'proposito_dupla'
+      | 'estou_na_vez'
+      | 'entrevista_solo'
+      | 'politica_dupla'
+      | 'classic_cover'
+  ) => {
+    setTopBarColor('#fa6607');
+    setBgColor('#0B0C10');
+    if (studioMode === 'artes') {
+      setArtFrameTemplate(presetKind === 'classic_cover' ? 'classic' : 'broadcast');
+    }
+    if (presetKind === 'classic_cover') {
+      setBroadcastTemplate('classic_cover');
+      return;
+    }
+    if (presetKind === 'estou_na_vez') {
+      setBroadcastTemplate('duo_center');
+      setBroadcastPersonCount(2);
+      setBroadcastPhotoStyle('cutout');
+      setBroadcastProgramBadgeStyle('white_pill');
+      setBroadcastShowRings(true);
+      setBroadcastShowWaveBars(true);
+      setBroadcastUseStudioBgPhoto(false);
+      setBroadcastShowDateTag(false);
+      setBroadcastShowTopBrandBadge(true);
+      setBroadcastShowFooterSlogan(true);
+      return;
+    }
+    if (presetKind === 'proposito_dupla') {
+      setBroadcastTemplate('duo_center');
+      setBroadcastPersonCount(2);
+      setBroadcastPhotoStyle('cutout');
+      setBroadcastProgramBadgeStyle('gold_title');
+      setBroadcastShowRings(true);
+      setBroadcastShowWaveBars(false);
+      setBroadcastUseStudioBgPhoto(false);
+      setBroadcastShowDateTag(true);
+      setBroadcastShowTopBrandBadge(true);
+      setBroadcastShowFooterSlogan(true);
+      return;
+    }
+    if (presetKind === 'entrevista_solo') {
+      setBroadcastTemplate('solo_right');
+      setBroadcastPersonCount(1);
+      setBroadcastPhotoStyle('cutout');
+      setBroadcastProgramBadgeStyle('none');
+      setBroadcastShowRings(true);
+      setBroadcastShowWaveBars(false);
+      setBroadcastUseStudioBgPhoto(false);
+      setBroadcastShowDateTag(false);
+      setBroadcastShowTopBrandBadge(true);
+      setBroadcastShowFooterSlogan(true);
+      return;
+    }
+    // politica_dupla
+    const vertical = ALL_FORMAT_SPECS[formatId].h > ALL_FORMAT_SPECS[formatId].w;
+    setBroadcastTemplate('duo_split_right');
+    setBroadcastPersonCount(2);
+    setBroadcastPhotoStyle('cutout');
+    setBroadcastProgramBadgeStyle('none');
+    setBroadcastShowRings(true);
+    setBroadcastShowWaveBars(true);
+    setBroadcastUseStudioBgPhoto(vertical);
+    setBroadcastShowDateTag(vertical);
+    setBroadcastShowTopBrandBadge(true);
+    setBroadcastShowFooterSlogan(true);
+  };
+
   const handleSwitchStudioMode = (mode: StudioMode) => {
     if (mode !== 'legendas') {
       setLastVisualMode(mode);
@@ -554,9 +657,15 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     if (mode === 'capas') {
       setBadgeText('REELS & YOUTUBE');
       setShowPlayIcon(true);
+      if (broadcastTemplate === 'classic_cover') {
+        setBroadcastTemplate('duo_center');
+      }
     } else if (mode === 'convite') {
       setBgImageUrl('/assets/aistudio/Microfone_dc305011.jpg');
       setBadgeText('CONVITE OFICIAL · PODCAST');
+      if (broadcastTemplate === 'classic_cover') {
+        setBroadcastTemplate('duo_center');
+      }
     }
   };
 
@@ -620,13 +729,29 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     }
   };
 
+  const splitHeadlineTwoTone = (rawTitle: string): [string, string] => {
+    const clean = (rawTitle || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return ['', ''];
+    const words = clean.split(' ');
+    if (words.length <= 2) return [clean.toUpperCase(), ''];
+    const splitIdx = Math.ceil(words.length / 2);
+    return [
+      words.slice(0, splitIdx).join(' ').toUpperCase(),
+      words.slice(splitIdx).join(' ').toUpperCase(),
+    ];
+  };
+
   const applyArticleToArt = (pautaId: string) => {
     setSelectedPautaId(pautaId);
     const art = pautas.find((p) => p.id === pautaId);
     if (!art) return;
+    const headline = art.socialCreative?.headlineOverlay || art.title;
+    const [line1, line2] = splitHeadlineTwoTone(headline);
     setBadgeText(art.seal.toUpperCase());
     setCityText(art.city.toUpperCase());
-    setHeadlineText(art.socialCreative?.headlineOverlay || art.title);
+    setHeadlineText(headline);
+    setBroadcastHeadlineLine1(line1);
+    setBroadcastHeadlineLine2(line2);
     setSubtitleText(art.summary);
     if (art.imageUrl) setBgImageUrl(art.imageUrl);
     setFooterText(
@@ -720,6 +845,33 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     if (preset.editorialLogoScale) setEditorialLogoScale(preset.editorialLogoScale);
     if (preset.editorialLogoAlign) setEditorialLogoAlign(preset.editorialLogoAlign);
     if (preset.editorialFooterSlogan) setEditorialFooterSlogan(preset.editorialFooterSlogan);
+    if (preset.broadcastTemplate) setBroadcastTemplate(preset.broadcastTemplate);
+    if (preset.broadcastPersonCount) setBroadcastPersonCount(preset.broadcastPersonCount);
+    if (preset.broadcastPhotoStyle) setBroadcastPhotoStyle(preset.broadcastPhotoStyle);
+    if (typeof preset.broadcastSwapSides === 'boolean') {
+      setBroadcastSwapSides(preset.broadcastSwapSides);
+    }
+    if (typeof preset.broadcastShowRings === 'boolean') {
+      setBroadcastShowRings(preset.broadcastShowRings);
+    }
+    if (typeof preset.broadcastShowWaveBars === 'boolean') {
+      setBroadcastShowWaveBars(preset.broadcastShowWaveBars);
+    }
+    if (typeof preset.broadcastUseStudioBgPhoto === 'boolean') {
+      setBroadcastUseStudioBgPhoto(preset.broadcastUseStudioBgPhoto);
+    }
+    if (typeof preset.broadcastShowDateTag === 'boolean') {
+      setBroadcastShowDateTag(preset.broadcastShowDateTag);
+    }
+    if (typeof preset.broadcastHeadlineLine1 === 'string') {
+      setBroadcastHeadlineLine1(preset.broadcastHeadlineLine1);
+    }
+    if (typeof preset.broadcastHeadlineLine2 === 'string') {
+      setBroadcastHeadlineLine2(preset.broadcastHeadlineLine2);
+    }
+    if (preset.broadcastProgramBadgeStyle) {
+      setBroadcastProgramBadgeStyle(preset.broadcastProgramBadgeStyle);
+    }
     flashPresetNotice(`Preset "${preset.name}" aplicado.`);
   };
 
@@ -779,6 +931,17 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       editorialLogoScale,
       editorialLogoAlign,
       editorialFooterSlogan,
+      broadcastTemplate,
+      broadcastPersonCount,
+      broadcastPhotoStyle,
+      broadcastSwapSides,
+      broadcastShowRings,
+      broadcastShowWaveBars,
+      broadcastUseStudioBgPhoto,
+      broadcastShowDateTag,
+      broadcastHeadlineLine1,
+      broadcastHeadlineLine2,
+      broadcastProgramBadgeStyle,
       lockedBySuperAdmin: marketingPresetsLocked,
       updatedBy: activeOperator?.name || 'Super Admin',
       updatedAt: `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
@@ -796,6 +959,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     setSelectedPodcastId(podId);
     const show = podcastShows.find((s) => s.id === podId);
     if (!show) return;
+    const [line1, line2] = splitHeadlineTwoTone(show.episodeTitle);
     setProgramName(show.title);
     setHostName(show.host);
     if (show.hostAvatarUrl) {
@@ -807,6 +971,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     setInviteDate(show.daySlot.split('·')[0]?.trim() || 'SEMANAL');
     setInviteTime(show.daySlot.split('·')[1]?.trim() || '16H00 AO VIVO');
     setHeadlineText(show.episodeTitle);
+    setBroadcastHeadlineLine1(line1);
+    setBroadcastHeadlineLine2(line2);
+    setBroadcastCustomNamesLine('');
   };
 
   // Real-time 1:1 WYSIWYG Canvas Render across all 3 studio tabs
@@ -825,6 +992,99 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       const H = spec.h;
       const isCompactH = H < 800;
       const padX = Math.round(W * 0.068);
+
+      const useBroadcastCanvas =
+        ((studioMode === 'capas' || studioMode === 'convite') &&
+          broadcastTemplate !== 'classic_cover') ||
+        (studioMode === 'artes' && artFrameTemplate === 'broadcast');
+
+      // ==================== PADRÃO BROADCAST FORTNEWS (16:9 YOUTUBE & 9:16 SHORTS/REELS) ====================
+      if (useBroadcastCanvas) {
+        const activeTemplate =
+          broadcastTemplate === 'classic_cover' ? 'duo_center' : broadcastTemplate;
+        const [bgImg, hostImg, guestImg, progLogoImg, customTopBrandImg] = await Promise.all([
+          broadcastUseStudioBgPhoto && bgImageUrl ? loadImg(bgImageUrl) : Promise.resolve(null),
+          loadImg(hostPhotoUrl),
+          loadImg(guestPhotoUrl),
+          programLogoUrl ? loadImg(programLogoUrl) : Promise.resolve(null),
+          broadcastUseCustomTopBrandLogo && watermarkLogoUrl
+            ? loadImg(watermarkLogoUrl)
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+
+        renderFortNewsBroadcastCanvas(ctx, {
+          W,
+          H,
+          template: activeTemplate,
+          accentColor: topBarColor || '#fa6607',
+          bgColor,
+          useStudioBgPhoto: broadcastUseStudioBgPhoto,
+          bgImg,
+          photoZoom,
+          scrimOpacity,
+          showTopBrandBadge: broadcastShowTopBrandBadge,
+          brandLogoImg: customTopBrandImg,
+          useCustomTopBrandLogo: broadcastUseCustomTopBrandLogo,
+          sloganText: editorialFooterSlogan || 'Informação que conecta você',
+          programName,
+          programBadgeStyle: broadcastProgramBadgeStyle,
+          programLogoImg: progLogoImg,
+          programLogoScale,
+          headlineLine1: broadcastHeadlineLine1 || headlineText,
+          headlineLine2: broadcastHeadlineLine2,
+          headlineSize,
+          namesLine: broadcastCustomNamesLine,
+          roleLine: guestRole,
+          showDateTag: broadcastShowDateTag,
+          dateLine: [inviteDate, inviteTime].filter(Boolean).join(' · '),
+          channelLine: inviteChannel,
+          showFooterSlogan: broadcastShowFooterSlogan,
+          personCount: broadcastPersonCount,
+          swapSides: broadcastSwapSides,
+          photoStyle: broadcastPhotoStyle,
+          hostName,
+          hostImg,
+          hostScale: hostPhotoScale,
+          hostOffsetX: hostPhotoOffsetX,
+          hostOffsetY: hostPhotoOffsetY,
+          guestName,
+          guestRole,
+          guestImg,
+          guestScale: guestPhotoScale,
+          guestOffsetX: guestPhotoOffsetX,
+          guestOffsetY: guestPhotoOffsetY,
+          showRings: broadcastShowRings,
+          showWaveBars: broadcastShowWaveBars,
+          showCornerBrackets: H > W && activeTemplate === 'duo_center',
+        });
+
+        // Optional Play button overlay in Capas mode when requested
+        if (studioMode === 'capas' && showPlayIcon) {
+          const px = W * 0.5;
+          const py = H * (H > W ? 0.48 : 0.85);
+          const pr = Math.round((H > W ? 48 : 34) * (W / 1280));
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fillStyle = hexToRgba(topBarColor || '#fa6607', 0.9);
+          ctx.fill();
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(px - pr * 0.24, py - pr * 0.36);
+          ctx.lineTo(px + pr * 0.44, py);
+          ctx.lineTo(px - pr * 0.24, py + pr * 0.36);
+          ctx.closePath();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.restore();
+        }
+
+        return;
+      }
 
       // ==================== MOLDURA EDITORIAL FORTNEWS (NOTÍCIA ESTÁTICA) ====================
       if (studioMode === 'artes' && artFrameTemplate === 'fortnews_editorial') {
@@ -1546,6 +1806,25 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     editorialLogoScale,
     editorialLogoAlign,
     editorialFooterSlogan,
+    broadcastTemplate,
+    broadcastPersonCount,
+    broadcastPhotoStyle,
+    broadcastSwapSides,
+    broadcastShowRings,
+    broadcastShowWaveBars,
+    broadcastUseStudioBgPhoto,
+    broadcastShowDateTag,
+    broadcastShowTopBrandBadge,
+    broadcastUseCustomTopBrandLogo,
+    broadcastShowFooterSlogan,
+    broadcastProgramBadgeStyle,
+    broadcastHeadlineLine1,
+    broadcastHeadlineLine2,
+    broadcastCustomNamesLine,
+    hostPhotoOffsetX,
+    hostPhotoOffsetY,
+    guestPhotoOffsetX,
+    guestPhotoOffsetY,
     newsPortalSettings.domain,
   ]);
 
@@ -2123,8 +2402,729 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           <div className="p-5 space-y-4">
             {editorTab === 'textos' && (
               <>
-                {/* CONVITE PODCAST SPECIFIC FIELDS */}
-                {studioMode === 'convite' ? (
+                {/* ARTES MODE TEMPLATE SELECTOR (3 MODES) */}
+                {studioMode === 'artes' && (
+                  <div className="rounded-lg border border-white/10 bg-[#0A0A0A] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-zinc-200">
+                        Estilo / Moldura da Arte Estática
+                      </span>
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        {ALL_FORMAT_SPECS[formatId].w}×{ALL_FORMAT_SPECS[formatId].h}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <button
+                        type="button"
+                        onClick={() => setArtFrameTemplate('fortnews_editorial')}
+                        className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                          artFrameTemplate === 'fortnews_editorial'
+                            ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                            : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold">Notícia FortNews</div>
+                        <p className="mt-0.5 text-[10px] text-zinc-400">
+                          Foto topo, degradê, card branco e rodapé diagonal.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setArtFrameTemplate('broadcast');
+                          if (broadcastTemplate === 'classic_cover') {
+                            setBroadcastTemplate('duo_center');
+                          }
+                        }}
+                        className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                          artFrameTemplate === 'broadcast'
+                            ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                            : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold">Broadcast Podcast</div>
+                        <p className="mt-0.5 text-[10px] text-zinc-400">
+                          Padrão escuro com ondas sonoras, arcos e retratos.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setArtFrameTemplate('classic')}
+                        className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                          artFrameTemplate === 'classic'
+                            ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                            : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold">Padrão Clássico</div>
+                        <p className="mt-0.5 text-[10px] text-zinc-400">
+                          Foto em tela cheia com máscara de contraste.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* CAPAS VIDEO UPLOAD & FRAME CAPTURE */}
+                {studioMode === 'capas' && (
+                  <div className="rounded-lg border border-[#D4AF37]/30 bg-[#0A0A0A] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#D4AF37]">
+                        <Video className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+                        Capturar Frame de Vídeo (Opcional · MP4 / MOV / WebM)
+                      </div>
+                      {uploadedVideoDuration && (
+                        <span className="rounded bg-[#fa6607]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#fa6607]">
+                          {uploadedVideoDuration}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#e55a00] cursor-pointer">
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        {uploadedVideoUrl ? 'Trocar Vídeo' : 'Subir Vídeo para Capturar Frame'}
+                        <input
+                          type="file"
+                          accept="video/*"
+                          className="hidden"
+                          onChange={handleVideoFileUpload}
+                        />
+                      </label>
+
+                      {uploadedVideoUrl && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleCaptureVideoFrame}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                          >
+                            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                            Capturar Frame no Fundo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleClearUploadedVideo}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1.5 text-[11px] text-zinc-400 hover:border-red-500/40 hover:text-red-300 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Remover
+                          </button>
+                        </>
+                      )}
+
+                      <label className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showPlayIcon}
+                          onChange={(e) => setShowPlayIcon(e.target.checked)}
+                          className="accent-[#fa6607]"
+                        />
+                        Botão Play na Capa
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* PADRÃO BROADCAST FORTNEWS (16:9 YOUTUBE & 9:16 SHORTS/REELS + CONVITES PODCAST) */}
+                {(studioMode === 'capas' ||
+                  studioMode === 'convite' ||
+                  (studioMode === 'artes' && artFrameTemplate === 'broadcast')) && (
+                  <div className="space-y-4">
+                    {/* 4 Modelos Visuais dos Anexos + Proporção 16:9 / 9:16 */}
+                    <div className="rounded-lg border border-[#fa6607]/40 bg-[#0A0A0A] p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-white">
+                          Padrão Oficial FortNews Broadcast (Modelos das Capas)
+                        </span>
+                        <div className="inline-flex rounded-lg border border-white/15 bg-[#121215] p-0.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormatId(
+                                studioMode === 'artes' ? 'portal_fortnews_16_9' : 'youtube_16_9'
+                              )
+                            }
+                            className={`rounded px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                              ALL_FORMAT_SPECS[formatId].w > ALL_FORMAT_SPECS[formatId].h
+                                ? 'bg-[#fa6607] text-white'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            16:9 YouTube
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormatId(
+                                studioMode === 'artes' ? 'story_9_16' : 'shorts_9_16'
+                              )
+                            }
+                            className={`rounded px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                              ALL_FORMAT_SPECS[formatId].h > ALL_FORMAT_SPECS[formatId].w &&
+                              formatId !== 'feed_4_5'
+                                ? 'bg-[#fa6607] text-white'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            9:16 Shorts / Reels
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        <button
+                          type="button"
+                          onClick={() => applyBroadcastQuickTemplate('proposito_dupla')}
+                          className={`rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                            broadcastTemplate === 'duo_center' &&
+                            broadcastProgramBadgeStyle === 'gold_title'
+                              ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                          }`}
+                        >
+                          <div className="text-[11px] font-bold">Dupla + Título Dourado</div>
+                          <p className="mt-0.5 text-[10px] text-zinc-400">
+                            Estilo Propósito em Ação (arcos + dupla centralizada)
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => applyBroadcastQuickTemplate('estou_na_vez')}
+                          className={`rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                            broadcastTemplate === 'duo_center' &&
+                            broadcastProgramBadgeStyle === 'white_pill'
+                              ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                          }`}
+                        >
+                          <div className="text-[11px] font-bold">Dupla + Selo Programa</div>
+                          <p className="mt-0.5 text-[10px] text-zinc-400">
+                            Estilo Estou na Vez (logo no centro + barras de áudio)
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => applyBroadcastQuickTemplate('entrevista_solo')}
+                          className={`rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                            broadcastTemplate === 'solo_right'
+                              ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                          }`}
+                        >
+                          <div className="text-[11px] font-bold">Solo Entrevistado</div>
+                          <p className="mt-0.5 text-[10px] text-zinc-400">
+                            Estilo Conversas que Importam (1 foto à direita + texto à esq.)
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => applyBroadcastQuickTemplate('politica_dupla')}
+                          className={`rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                            broadcastTemplate === 'duo_split_right'
+                              ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                          }`}
+                        >
+                          <div className="text-[11px] font-bold">Dupla + Chamada Direita</div>
+                          <p className="mt-0.5 text-[10px] text-zinc-400">
+                            Estilo Política &amp; História (ondas horizontais + título lateral)
+                          </p>
+                        </button>
+
+                        {studioMode !== 'artes' && (
+                          <button
+                            type="button"
+                            onClick={() => applyBroadcastQuickTemplate('classic_cover')}
+                            className={`rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                              broadcastTemplate === 'classic_cover'
+                                ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
+                                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                            }`}
+                          >
+                            <div className="text-[11px] font-bold">Clássico Foto Cheia</div>
+                            <p className="mt-0.5 text-[10px] text-zinc-400">
+                              Foto única de fundo com máscara escura ou medalhões
+                            </p>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {broadcastTemplate !== 'classic_cover' && (
+                      <>
+                        {/* Composição de Pessoas & Recorte */}
+                        <div className="rounded-lg border border-white/10 bg-[#0A0A0A] p-3 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="inline-flex rounded-lg border border-white/15 bg-[#121215] p-0.5 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => setBroadcastPersonCount(2)}
+                                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold cursor-pointer ${
+                                  broadcastPersonCount === 2
+                                    ? 'bg-[#fa6607] text-white'
+                                    : 'text-zinc-400 hover:text-white'
+                                }`}
+                              >
+                                <Users className="h-3 w-3" />
+                                2 Pessoas (Dupla)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBroadcastPersonCount(1)}
+                                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold cursor-pointer ${
+                                  broadcastPersonCount === 1
+                                    ? 'bg-[#fa6607] text-white'
+                                    : 'text-zinc-400 hover:text-white'
+                                }`}
+                              >
+                                <User className="h-3 w-3" />
+                                1 Pessoa (Solo)
+                              </button>
+                            </div>
+
+                            <div className="inline-flex rounded-lg border border-white/15 bg-[#121215] p-0.5 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => setBroadcastPhotoStyle('cutout')}
+                                className={`rounded px-2 py-1 font-semibold cursor-pointer ${
+                                  broadcastPhotoStyle === 'cutout'
+                                    ? 'bg-[#fa6607] text-white'
+                                    : 'text-zinc-400 hover:text-white'
+                                }`}
+                              >
+                                Recorte Estúdio (PNG)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBroadcastPhotoStyle('circle')}
+                                className={`rounded px-2 py-1 font-semibold cursor-pointer ${
+                                  broadcastPhotoStyle === 'circle'
+                                    ? 'bg-[#fa6607] text-white'
+                                    : 'text-zinc-400 hover:text-white'
+                                }`}
+                              >
+                                Medalhão Circular
+                              </button>
+                            </div>
+
+                            {broadcastPersonCount === 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setBroadcastSwapSides((v) => !v)}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-semibold cursor-pointer ${
+                                  broadcastSwapSides
+                                    ? 'border-[#fa6607] bg-[#fa6607]/15 text-[#fa6607]'
+                                    : 'border-white/15 text-zinc-300 hover:text-white'
+                                }`}
+                              >
+                                <ArrowLeftRight className="h-3 w-3" />
+                                Inverter Lados
+                              </button>
+                            )}
+                          </div>
+
+                          <div
+                            className={`grid gap-3 ${
+                              broadcastPersonCount === 2 ? 'sm:grid-cols-2' : 'grid-cols-1'
+                            }`}
+                          >
+                            {broadcastPersonCount === 2 && (
+                              <div className="rounded-lg border border-white/10 bg-[#121215] p-3 space-y-2">
+                                <div className="text-[11px] font-bold text-[#D4AF37]">
+                                  Pessoa 1 · Apresentador(a)
+                                </div>
+                                <input
+                                  type="text"
+                                  value={hostName}
+                                  onChange={(e) => setHostName(e.target.value)}
+                                  placeholder="Nome do Apresentador"
+                                  className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <label className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#D4AF37]/40 bg-[#0A0A0A] py-1.5 text-[11px] text-zinc-200 hover:border-[#D4AF37] cursor-pointer">
+                                  <Upload className="h-3 w-3 text-[#D4AF37]" />
+                                  Enviar Foto (PNG sem fundo ou retrato)
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => readFileAsUrl(e, setHostPhotoUrl)}
+                                  />
+                                </label>
+                                <div className="space-y-1 pt-1 text-[10px] text-zinc-400">
+                                  <div className="flex justify-between">
+                                    <span>Zoom Foto 1</span>
+                                    <span className="font-mono text-[#D4AF37]">
+                                      {hostPhotoScale}%
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    aria-label="Zoom da foto 1"
+                                    min={60}
+                                    max={175}
+                                    step={5}
+                                    value={hostPhotoScale}
+                                    onChange={(e) => setHostPhotoScale(Number(e.target.value))}
+                                    className="w-full accent-[#D4AF37] cursor-pointer"
+                                  />
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <span>Pos. X ({hostPhotoOffsetX})</span>
+                                      <input
+                                        type="range"
+                                        min={-100}
+                                        max={100}
+                                        step={5}
+                                        value={hostPhotoOffsetX}
+                                        onChange={(e) =>
+                                          setHostPhotoOffsetX(Number(e.target.value))
+                                        }
+                                        className="w-full accent-[#D4AF37] cursor-pointer"
+                                      />
+                                    </div>
+                                    <div>
+                                      <span>Pos. Y ({hostPhotoOffsetY})</span>
+                                      <input
+                                        type="range"
+                                        min={-100}
+                                        max={100}
+                                        step={5}
+                                        value={hostPhotoOffsetY}
+                                        onChange={(e) =>
+                                          setHostPhotoOffsetY(Number(e.target.value))
+                                        }
+                                        className="w-full accent-[#D4AF37] cursor-pointer"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="rounded-lg border border-white/10 bg-[#121215] p-3 space-y-2">
+                              <div className="text-[11px] font-bold text-[#fa6607]">
+                                {broadcastPersonCount === 1
+                                  ? 'Pessoa em Destaque (Convidado / Apresentador)'
+                                  : 'Pessoa 2 · Convidado(a)'}
+                              </div>
+                              <input
+                                type="text"
+                                value={guestName}
+                                onChange={(e) => setGuestName(e.target.value)}
+                                placeholder="Nome do Convidado"
+                                className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-white"
+                              />
+                              <input
+                                type="text"
+                                value={guestRole}
+                                onChange={(e) => setGuestRole(e.target.value)}
+                                placeholder="Cargo / Cidade (ex: EMPREENDEDOR · FRANCO DA ROCHA)"
+                                className="w-full rounded border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-zinc-300"
+                              />
+                              <label className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#fa6607]/40 bg-[#0A0A0A] py-1.5 text-[11px] text-zinc-200 hover:border-[#fa6607] cursor-pointer">
+                                <Upload className="h-3 w-3 text-[#fa6607]" />
+                                Enviar Foto (PNG sem fundo ou retrato)
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => readFileAsUrl(e, setGuestPhotoUrl)}
+                                />
+                              </label>
+                              <div className="space-y-1 pt-1 text-[10px] text-zinc-400">
+                                <div className="flex justify-between">
+                                  <span>Zoom Foto</span>
+                                  <span className="font-mono text-[#fa6607]">
+                                    {guestPhotoScale}%
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  aria-label="Zoom da foto 2"
+                                  min={60}
+                                  max={175}
+                                  step={5}
+                                  value={guestPhotoScale}
+                                  onChange={(e) => setGuestPhotoScale(Number(e.target.value))}
+                                  className="w-full accent-[#fa6607] cursor-pointer"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <span>Pos. X ({guestPhotoOffsetX})</span>
+                                    <input
+                                      type="range"
+                                      min={-100}
+                                      max={100}
+                                      step={5}
+                                      value={guestPhotoOffsetX}
+                                      onChange={(e) =>
+                                        setGuestPhotoOffsetX(Number(e.target.value))
+                                      }
+                                      className="w-full accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                  <div>
+                                    <span>Pos. Y ({guestPhotoOffsetY})</span>
+                                    <input
+                                      type="range"
+                                      min={-100}
+                                      max={100}
+                                      step={5}
+                                      value={guestPhotoOffsetY}
+                                      onChange={(e) =>
+                                        setGuestPhotoOffsetY(Number(e.target.value))
+                                      }
+                                      className="w-full accent-[#fa6607] cursor-pointer"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Textos Dois Tons (Branco + Laranja) & Logo do Programa */}
+                        <div className="rounded-lg border border-white/10 bg-[#0A0A0A] p-3.5 space-y-3">
+                          <div className="text-[11px] font-bold text-white">
+                            Manchete em Dois Tons &amp; Identidade do Programa
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-1">
+                                Chamada Linha 1 (Branco)
+                              </label>
+                              <input
+                                type="text"
+                                value={broadcastHeadlineLine1}
+                                onChange={(e) => setBroadcastHeadlineLine1(e.target.value)}
+                                placeholder="Ex: O ANO AINDA / POLÍTICAS"
+                                className="w-full rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs font-semibold text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-[#fa6607] mb-1">
+                                Chamada Linha 2 (Laranja Destaque)
+                              </label>
+                              <input
+                                type="text"
+                                value={broadcastHeadlineLine2}
+                                onChange={(e) => setBroadcastHeadlineLine2(e.target.value)}
+                                placeholder="Ex: NÃO ACABOU! / E HISTÓRIA"
+                                className="w-full rounded border border-[#fa6607]/40 bg-[#121215] px-2.5 py-1.5 text-xs font-semibold text-[#fa6607]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-1">
+                                Nomes na Capa (opcional — deixe vazio para usar automático)
+                              </label>
+                              <input
+                                type="text"
+                                value={broadcastCustomNamesLine}
+                                onChange={(e) => setBroadcastCustomNamesLine(e.target.value)}
+                                placeholder={`${hostName} e ${guestName}`}
+                                className="w-full rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-1">
+                                Nome do Programa
+                              </label>
+                              <input
+                                type="text"
+                                value={programName}
+                                onChange={(e) => setProgramName(e.target.value)}
+                                placeholder="Ex: Propósito em Ação / FortNews Podcast"
+                                className="w-full rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Estilo do Logo do Programa + Upload */}
+                          <div className="space-y-2 border-t border-white/10 pt-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10px] font-semibold text-zinc-300">
+                                Logo / Título do Programa no Centro:
+                              </span>
+                              <div className="inline-flex rounded border border-white/15 bg-[#121215] p-0.5 text-[10px]">
+                                <button
+                                  type="button"
+                                  onClick={() => setBroadcastProgramBadgeStyle('gold_title')}
+                                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                                    broadcastProgramBadgeStyle === 'gold_title'
+                                      ? 'bg-[#D4AF37] text-black font-bold'
+                                      : 'text-zinc-400'
+                                  }`}
+                                >
+                                  Título Dourado
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setBroadcastProgramBadgeStyle('white_pill')}
+                                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                                    broadcastProgramBadgeStyle === 'white_pill'
+                                      ? 'bg-white text-black font-bold'
+                                      : 'text-zinc-400'
+                                  }`}
+                                >
+                                  Selo Branco (Logo)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setBroadcastProgramBadgeStyle('none')}
+                                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                                    broadcastProgramBadgeStyle === 'none'
+                                      ? 'bg-[#fa6607] text-white'
+                                      : 'text-zinc-400'
+                                  }`}
+                                >
+                                  Oculto
+                                </button>
+                              </div>
+                            </div>
+
+                            {broadcastProgramBadgeStyle === 'white_pill' && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex items-center gap-1 rounded border border-[#fa6607]/40 bg-[#121215] px-2.5 py-1 text-[10px] text-white cursor-pointer">
+                                  <Upload className="h-3 w-3 text-[#fa6607]" />
+                                  Enviar Logo do Programa (ex: Estou na Vez)
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => readFileAsUrl(e, setProgramLogoUrl)}
+                                  />
+                                </label>
+                                <div className="flex items-center gap-2 flex-1 min-w-[140px] text-[10px] text-zinc-400">
+                                  <span>Escala ({programLogoScale}%)</span>
+                                  <input
+                                    type="range"
+                                    min={60}
+                                    max={165}
+                                    step={5}
+                                    value={programLogoScale}
+                                    onChange={(e) =>
+                                      setProgramLogoScale(Number(e.target.value))
+                                    }
+                                    className="flex-1 accent-[#fa6607] cursor-pointer"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Data, Horário, Transmissão + Elementos Gráficos */}
+                          <div className="space-y-2.5 border-t border-white/10 pt-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastShowDateTag}
+                                  onChange={(e) => setBroadcastShowDateTag(e.target.checked)}
+                                  className="accent-[#fa6607]"
+                                />
+                                Exibir Data, Horário &amp; Canal (desmarque para Thumb YouTube atemporal)
+                              </label>
+                            </div>
+
+                            {broadcastShowDateTag && (
+                              <div className="grid gap-2 sm:grid-cols-3">
+                                <input
+                                  type="text"
+                                  value={inviteDate}
+                                  onChange={(e) => setInviteDate(e.target.value)}
+                                  placeholder="Ex: SEG. 07/12"
+                                  className="rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <input
+                                  type="text"
+                                  value={inviteTime}
+                                  onChange={(e) => setInviteTime(e.target.value)}
+                                  placeholder="Ex: ÀS 19:00"
+                                  className="rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <input
+                                  type="text"
+                                  value={inviteChannel}
+                                  onChange={(e) => setInviteChannel(e.target.value)}
+                                  placeholder="Ex: LIVE NO YOUTUBE"
+                                  className="rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white"
+                                />
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-[11px] text-zinc-300">
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastShowRings}
+                                  onChange={(e) => setBroadcastShowRings(e.target.checked)}
+                                  className="accent-[#fa6607]"
+                                />
+                                Arcos / Ondas Circulares
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastShowWaveBars}
+                                  onChange={(e) => setBroadcastShowWaveBars(e.target.checked)}
+                                  className="accent-[#fa6607]"
+                                />
+                                Equalizador Horizontal
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastUseStudioBgPhoto}
+                                  onChange={(e) =>
+                                    setBroadcastUseStudioBgPhoto(e.target.checked)
+                                  }
+                                  className="accent-[#fa6607]"
+                                />
+                                Foto de Estúdio no Fundo
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastShowTopBrandBadge}
+                                  onChange={(e) =>
+                                    setBroadcastShowTopBrandBadge(e.target.checked)
+                                  }
+                                  className="accent-[#fa6607]"
+                                />
+                                Selo FortNews Topo
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastShowFooterSlogan}
+                                  onChange={(e) =>
+                                    setBroadcastShowFooterSlogan(e.target.checked)
+                                  }
+                                  className="accent-[#fa6607]"
+                                />
+                                Slogan Rodapé
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* CONVITE CLÁSSICO FALLBACK (QUANDO SELECIONADO "CLÁSSICO FOTO CHEIA") */}
+                {studioMode === 'convite' && broadcastTemplate === 'classic_cover' ? (
                   <div className="space-y-4">
                     {/* Guest & Host Photos + Names */}
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -2306,75 +3306,12 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                       />
                     </div>
                   </div>
-                ) : (
+                ) : (studioMode === 'artes' && artFrameTemplate !== 'broadcast') ||
+                  (studioMode === 'capas' && broadcastTemplate === 'classic_cover') ? (
                   <>
-                    {/* CAPAS EXTRA CONTROLS */}
+                    {/* CAPAS CLÁSSICO EXTRA TAGS */}
                     {studioMode === 'capas' && (
-                      <div className="rounded-lg border border-[#D4AF37]/30 bg-[#0A0A0A] p-3.5 space-y-3">
-                        <div className="text-[11px] font-bold text-[#D4AF37]">
-                          Opções de Capa &amp; Upload de Vídeo (Reels / Shorts / YouTube)
-                        </div>
-
-                        {/* Video Upload Block */}
-                        <div className="rounded-lg border border-[#fa6607]/35 bg-[#121215] p-3 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
-                              <Video className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
-                              Upload de Vídeo (MP4, MOV, WebM)
-                            </div>
-                            {uploadedVideoDuration && (
-                              <span className="rounded bg-[#fa6607]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#fa6607]">
-                                {uploadedVideoDuration}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#e55a00] cursor-pointer">
-                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                              {uploadedVideoUrl ? 'Trocar Vídeo' : 'Fazer Upload de Vídeo'}
-                              <input
-                                type="file"
-                                accept="video/*"
-                                className="hidden"
-                                onChange={handleVideoFileUpload}
-                              />
-                            </label>
-
-                            {uploadedVideoUrl && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={handleCaptureVideoFrame}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
-                                >
-                                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Capturar Frame como Capa
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={handleClearUploadedVideo}
-                                  title="Remover vídeo carregado"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1.5 text-[11px] text-zinc-400 hover:border-red-500/40 hover:text-red-300 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Remover
-                                </button>
-                              </>
-                            )}
-                          </div>
-
-                          {uploadedVideoName ? (
-                            <p className="text-[11px] text-zinc-300 truncate">
-                              Arquivo: <span className="font-medium text-white">{uploadedVideoName}</span> — pause no melhor segundo na prévia ao lado e capture o frame direto na capa.
-                            </p>
-                          ) : (
-                            <p className="text-[11px] text-zinc-400">
-                              Suba seu Reels, Short ou episódio YouTube para visualizar no estúdio, detectar a duração automaticamente e capturar o melhor frame como capa.
-                            </p>
-                          )}
-                        </div>
-
+                      <div className="rounded-lg border border-white/10 bg-[#0A0A0A] p-3 space-y-2.5">
                         <div className="grid gap-2.5 sm:grid-cols-2">
                           <input
                             type="text"
@@ -2391,61 +3328,12 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                             className="rounded border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white font-mono"
                           />
                         </div>
-                        <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={showPlayIcon}
-                            onChange={(e) => setShowPlayIcon(e.target.checked)}
-                            className="accent-[#fa6607]"
-                          />
-                          Exibir Botão Play Central na Capa
-                        </label>
                       </div>
                     )}
 
-                    {/* MOLDURA NOTÍCIA ESTÁTICA SELECTOR (ARTES MODE) */}
-                    {studioMode === 'artes' && (
+                    {/* MOLDURA NOTÍCIA ESTÁTICA CONTROLS (QUANDO FORTNEWS_EDITORIAL SELECIONADO) */}
+                    {studioMode === 'artes' && artFrameTemplate === 'fortnews_editorial' && (
                       <div className="rounded-lg border border-white/10 bg-[#0A0A0A] p-3.5 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-zinc-200">
-                            Estilo / Moldura da Notícia Estática
-                          </span>
-                          <span className="font-mono text-[10px] text-zinc-400">
-                            {ALL_FORMAT_SPECS[formatId].w}×{ALL_FORMAT_SPECS[formatId].h}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <button
-                            type="button"
-                            onClick={() => setArtFrameTemplate('fortnews_editorial')}
-                            className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
-                              artFrameTemplate === 'fortnews_editorial'
-                                ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
-                                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-[11px] font-bold">Moldura Notícia FortNews</div>
-                            <p className="mt-0.5 text-[10px] text-zinc-400">
-                              Foto superior com degradê laranja, logo oficial entre a foto e a parte branca, card editorial e rodapé diagonal.
-                            </p>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setArtFrameTemplate('classic')}
-                            className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
-                              artFrameTemplate === 'classic'
-                                ? 'border-[#fa6607] bg-[#fa6607]/15 text-white'
-                                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-[11px] font-bold">Padrão Clássico</div>
-                            <p className="mt-0.5 text-[10px] text-zinc-400">
-                              Foto em tela cheia com máscara de contraste e texto sobreposto.
-                            </p>
-                          </button>
-                        </div>
 
                         {artFrameTemplate === 'fortnews_editorial' && (
                           <div className="space-y-3 pt-2 border-t border-white/10">
@@ -2743,8 +3631,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                         />
                       </div>
                     </div>
+                {/* CLOSE CONDITIONAL BLOCK FOR NON-BROADCAST ARTES/CLASSIC */}
                   </>
-                )}
+                ) : null}
 
                 {/* AI THUMBNAIL GENERATOR (Always handy for Convites & Capas) */}
                 {(studioMode === 'convite' || studioMode === 'capas') && (
@@ -3377,6 +4266,38 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
               Prévia em Alta Resolução ({ALL_FORMAT_SPECS[formatId].label})
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {(studioMode === 'capas' || studioMode === 'convite') && (
+                <div
+                  className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]"
+                  role="group"
+                  aria-label="Alternar proporção YouTube 16:9 ou 9:16"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setFormatId('youtube_16_9')}
+                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                      formatId === 'youtube_16_9' || formatId === 'youtube_hd_16_9'
+                        ? 'bg-[#fa6607] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    16:9 YouTube
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormatId('shorts_9_16')}
+                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                      formatId === 'shorts_9_16' ||
+                      formatId === 'reels_9_16' ||
+                      formatId === 'story_9_16'
+                        ? 'bg-[#fa6607] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    9:16 Shorts / Reels
+                  </button>
+                </div>
+              )}
               {studioMode === 'artes' && (
                 <div
                   className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]"
@@ -3393,6 +4314,17 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                     }`}
                   >
                     Moldura Notícia FortNews
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setArtFrameTemplate('broadcast')}
+                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                      artFrameTemplate === 'broadcast'
+                        ? 'bg-[#fa6607] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Broadcast Podcast
                   </button>
                   <button
                     type="button"

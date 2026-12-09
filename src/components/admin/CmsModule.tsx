@@ -82,6 +82,7 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
 
   const [subTab, setSubTab] = useState<CmsSubTab>('identidade');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [cmsErrorNotice, setCmsErrorNotice] = useState<string | null>(null);
   const [savingCms, setSavingCms] = useState(false);
   const [selectedCmsPresetId, setSelectedCmsPresetId] = useState<string>(
     siteCmsPresets[0]?.id || ''
@@ -136,13 +137,14 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
     });
     setNewOfficialLogoLabel('');
     setSavingCms(true);
+    setCmsErrorNotice(null);
     try {
       const res = await saveCmsChangesNow();
-      flashNotice(
-        res.ok
-          ? `Logotipo "${cleanLabel}" salvo e fixado permanentemente!`
-          : `Logotipo aplicado na tela, mas pendente de sincronização: ${res.message}`
-      );
+      if (res.ok) {
+        flashNotice(`Logotipo "${cleanLabel}" salvo e fixado permanentemente!`);
+      } else {
+        setCmsErrorNotice(`Logo exibido na tela, mas houve falha ao gravar no servidor: ${res.message}`);
+      }
     } finally {
       setSavingCms(false);
     }
@@ -230,27 +232,31 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
   };
 
   const flashNotice = (msg: string) => {
+    setCmsErrorNotice(null);
     setSavedNotice(msg);
-    window.setTimeout(() => setSavedNotice(null), 4000);
+    window.setTimeout(() => setSavedNotice(null), 4500);
   };
 
   const handleSaveCmsNow = async (sectionLabel?: string) => {
     setSavingCms(true);
+    setCmsErrorNotice(null);
     try {
       const res = await saveCmsChangesNow();
-      flashNotice(
-        res.ok
-          ? sectionLabel
+      if (res.ok) {
+        flashNotice(
+          sectionLabel
             ? `${sectionLabel}: alterações salvas permanentemente!`
             : res.message
-          : res.message
-      );
+        );
+      } else {
+        setCmsErrorNotice(res.message);
+      }
     } finally {
       setSavingCms(false);
     }
   };
 
-  const applyCmsPreset = (preset: SiteCmsPreset) => {
+  const applyCmsPreset = async (preset: SiteCmsPreset) => {
     setSelectedCmsPresetId(preset.id);
     updateSiteSettings({
       logoUrl: preset.siteLogoUrl,
@@ -267,7 +273,17 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
       primaryColor: preset.newsPrimaryColor,
       secondaryColor: preset.newsSecondaryColor,
     });
-    flashNotice(`Preset "${preset.name}" aplicado aos portais.`);
+    setSavingCms(true);
+    try {
+      const res = await saveCmsChangesNow();
+      if (res.ok) {
+        flashNotice(`Preset "${preset.name}" aplicado e salvo nos portais.`);
+      } else {
+        setCmsErrorNotice(`Preset aplicado na tela, mas falhou ao gravar no servidor: ${res.message}`);
+      }
+    } finally {
+      setSavingCms(false);
+    }
   };
 
   const handleSaveCurrentCmsPreset = (asNew = false) => {
@@ -321,7 +337,7 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
     try {
       const processed =
         mode === 'logo'
-          ? await processUploadedLogo(file, { maxBytes: 110_000, embedOnly: true })
+          ? await processUploadedLogo(file, { maxBytes: 95_000, embedOnly: true })
           : await processUploadedPhoto(file, { maxBytes: 120_000 });
       await onResult(processed.dataUrl);
       if (mode !== 'logo') {
@@ -519,6 +535,22 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
           Publicar Sites Separados
         </button>
       </div>
+
+      {cmsErrorNotice && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-950/50 px-4 py-2.5 text-xs text-red-200"
+        >
+          <span>{cmsErrorNotice}</span>
+          <button
+            type="button"
+            onClick={() => setCmsErrorNotice(null)}
+            className="text-[11px] font-semibold text-red-100 underline cursor-pointer shrink-0"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
 
       {savedNotice && (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
@@ -762,12 +794,17 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                           disabled={brandLockedForOperator}
                           onClick={async () => {
                             updateSiteSettings({ logoUrl: logo.url, logoMode: 'image' });
-                            const res = await saveCmsChangesNow();
-                            flashNotice(
-                              res.ok
-                                ? `Logotipo "${logo.label}" selecionado e fixado no servidor!`
-                                : `Logo alterado para "${logo.label}" (${res.message})`
-                            );
+                            setSavingCms(true);
+                            try {
+                              const res = await saveCmsChangesNow();
+                              if (res.ok) {
+                                flashNotice(`Logotipo "${logo.label}" selecionado e fixado permanentemente!`);
+                              } else {
+                                setCmsErrorNotice(`Falha ao fixar "${logo.label}" no servidor: ${res.message}`);
+                              }
+                            } finally {
+                              setSavingCms(false);
+                            }
                           }}
                           className="w-full text-left cursor-pointer disabled:opacity-50"
                         >

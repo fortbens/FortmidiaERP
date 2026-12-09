@@ -329,20 +329,28 @@ export async function processUploadedLogo(
     throw new Error('Selecione um arquivo de imagem válido (PNG, WebP, SVG ou JPG).');
   }
 
-  const maxBytes = options.maxBytes ?? 110_000;
-  const initialMaxDim = options.maxDimension ?? 840;
+  const maxBytes = options.maxBytes ?? 95_000;
+  const initialMaxDim = options.maxDimension ?? 720;
 
   if (isSvg) {
     const svgDataUrl = await readFileAsDataUrl(file);
-    if (svgDataUrl.length <= maxBytes) {
-      return {
-        dataUrl: svgDataUrl,
-        width: 512,
-        height: 512,
-        sizeKb: Math.max(1, Math.round(svgDataUrl.length / 1024)),
-        fileName: file.name,
-        storage: 'embedded',
-      };
+    if (svgDataUrl.length <= Math.min(maxBytes, 60_000)) {
+      // Validate that the browser can actually decode this SVG as an image
+      try {
+        const testImg = await loadImageElement(svgDataUrl);
+        if ((testImg.naturalWidth || testImg.width || 0) > 0) {
+          return {
+            dataUrl: svgDataUrl,
+            width: testImg.naturalWidth || 512,
+            height: testImg.naturalHeight || 512,
+            sizeKb: Math.max(1, Math.round(svgDataUrl.length / 1024)),
+            fileName: file.name,
+            storage: 'embedded',
+          };
+        }
+      } catch {
+        // Fall through to canvas rasterization if direct SVG fails decoding
+      }
     }
   }
 
@@ -375,7 +383,7 @@ export async function processUploadedLogo(
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     const raw = await readFileAsDataUrl(file);
-    if (raw.length > 280_000) {
+    if (raw.length > 140_000) {
       throw new Error('Não foi possível otimizar este arquivo de logotipo neste navegador.');
     }
     return {
@@ -393,14 +401,14 @@ export async function processUploadedLogo(
     ? ['image/webp', 'image/png']
     : ['image/png'];
 
-  const dimensionSteps = [initialMaxDim, 680, 540, 420, 320, 240, 180].filter(
-    (d, i, arr) => d <= Math.max(natW, natH, 180) && arr.indexOf(d) === i
+  const dimensionSteps = [initialMaxDim, 580, 460, 360, 280, 210, 150, 110].filter(
+    (d, i, arr) => d <= Math.max(natW, natH, 110) && arr.indexOf(d) === i
   );
   if (dimensionSteps.length === 0) {
     dimensionSteps.push(Math.max(natW, natH));
   }
 
-  const qualitySteps = [0.9, 0.82, 0.72, 0.62, 0.5];
+  const qualitySteps = [0.9, 0.82, 0.72, 0.62, 0.5, 0.4];
 
   let bestUrl = '';
   let bestW = natW;
@@ -445,7 +453,7 @@ export async function processUploadedLogo(
     }
   }
 
-  if (bestUrl && bestUrl.length <= 280_000) {
+  if (bestUrl && bestUrl.length <= 160_000) {
     return {
       dataUrl: bestUrl,
       width: bestW,

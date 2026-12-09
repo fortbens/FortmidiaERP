@@ -498,6 +498,7 @@ interface FortMidiaContextValue extends FortMidiaState {
 
 const STORAGE_KEY = 'fortmidia_portal_state_v7';
 const FAVICON_STORAGE_KEY = 'fortmidia_favicons_v1';
+const BRAND_LOGOS_STORAGE_KEY = 'fortmidia_brand_logos_v1';
 const LEGACY_SITE_FAVICON = '/assets/aistudio/Logo_FortM_dia_ded2b7d7.png';
 const LEGACY_NEWS_FAVICON =
   '/assets/aistudio/Logo_FortNews_Vetorizado_Nova_Marca__Usar_Esse__9741accd.png';
@@ -508,6 +509,18 @@ const OFFICIAL_FORTNEWS_NEW_LOGO =
 interface PersistedFavicons {
   siteFaviconUrl?: string;
   newsFaviconUrl?: string;
+  updatedAt?: number;
+}
+
+interface PersistedBrandLogos {
+  siteLogoUrl?: string;
+  siteLogoMode?: SiteSettings['logoMode'];
+  siteLogoHeightPx?: number;
+  officialBrandLogos?: BrandLogoPreset[];
+  newsLogoUrl?: string;
+  newsLogoHeightPx?: number;
+  newsLogoFitMode?: NewsPortalSettings['logoFitMode'];
+  unsyncedChanges?: boolean;
   updatedAt?: number;
 }
 
@@ -536,20 +549,66 @@ function writePersistedFavicons(patch: Partial<PersistedFavicons>) {
   }
 }
 
+function readPersistedBrandLogos(): PersistedBrandLogos {
+  try {
+    const raw = localStorage.getItem(BRAND_LOGOS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as PersistedBrandLogos;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedBrandLogos(patch: Partial<PersistedBrandLogos>) {
+  try {
+    const current = readPersistedBrandLogos();
+    const next: PersistedBrandLogos = {
+      ...current,
+      ...patch,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(BRAND_LOGOS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function markBrandLogosSynced() {
+  const current = readPersistedBrandLogos();
+  if (current.unsyncedChanges) {
+    writePersistedBrandLogos({ unsyncedChanges: false });
+  }
+}
+
 function persistStateSafely(nextState: FortMidiaState): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
     return true;
   } catch {
-    // If localStorage quota is exceeded by heavy embedded media, keep CMS settings & favicons persisted
+    // If localStorage quota is exceeded by heavy embedded media, compact heavy items while preserving brand logos & favicons
     try {
+      const stripHeavyMedia = (url?: string) =>
+        url && url.startsWith('data:') && url.length > 40_000 ? undefined : url;
       const compactState: FortMidiaState = {
         ...nextState,
-        pautas: nextState.pautas.map((p) =>
-          p.videoUrl?.startsWith('data:video/')
-            ? { ...p, videoUrl: undefined }
-            : p
-        ),
+        pautas: nextState.pautas.map((p) => ({
+          ...p,
+          videoUrl: p.videoUrl?.startsWith('data:video/') ? undefined : p.videoUrl,
+          imageUrl: stripHeavyMedia(p.imageUrl),
+        })),
+        galleryItems: nextState.galleryItems.map((g) => ({
+          ...g,
+          imageUrl: stripHeavyMedia(g.imageUrl) || '/assets/aistudio/Microfone_dc305011.jpg',
+        })),
+        globalLayoutPresets: nextState.globalLayoutPresets.map((gp) => ({
+          ...gp,
+          siteSettings: {
+            ...gp.siteSettings,
+            officialBrandLogos: undefined,
+            siteVideos: undefined,
+          },
+        })),
         siteSettings: {
           ...nextState.siteSettings,
           heroVideoUrl:
@@ -785,17 +844,30 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [state, setState] = useState<FortMidiaState>(() => {
     const persistedFavicons = readPersistedFavicons();
+    const persistedBrand = readPersistedBrandLogos();
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<FortMidiaState>;
         const mergedSite = { ...INITIAL_SITE_SETTINGS, ...(parsed.siteSettings ?? {}) };
-        const cleanedBrandLogos = sanitizeBrandLogoPresets(mergedSite.officialBrandLogos);
+        const cleanedBrandLogos = sanitizeBrandLogoPresets(
+          persistedBrand.officialBrandLogos && persistedBrand.officialBrandLogos.length > 0
+            ? persistedBrand.officialBrandLogos
+            : mergedSite.officialBrandLogos
+        );
         if (cleanedBrandLogos) {
           mergedSite.officialBrandLogos = cleanedBrandLogos;
         }
-        if (!mergedSite.logoUrl || !mergedSite.logoUrl.trim()) {
+        if (persistedBrand.siteLogoUrl?.trim()) {
+          mergedSite.logoUrl = persistedBrand.siteLogoUrl.trim();
+        } else if (!mergedSite.logoUrl || !mergedSite.logoUrl.trim()) {
           mergedSite.logoUrl = cleanedBrandLogos?.[0]?.url || INITIAL_SITE_SETTINGS.logoUrl;
+        }
+        if (persistedBrand.siteLogoMode) {
+          mergedSite.logoMode = persistedBrand.siteLogoMode;
+        }
+        if (typeof persistedBrand.siteLogoHeightPx === 'number' && persistedBrand.siteLogoHeightPx > 0) {
+          mergedSite.logoHeightPx = persistedBrand.siteLogoHeightPx;
         }
         if (persistedFavicons.siteFaviconUrl?.trim()) {
           mergedSite.faviconUrl = persistedFavicons.siteFaviconUrl.trim();
@@ -818,8 +890,16 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ...(parsed.newsPortalSettings ?? {}),
           enabledSeals: migrateEnabledSeals(parsed.newsPortalSettings?.enabledSeals),
         };
-        if (!mergedNews.logoUrl || !mergedNews.logoUrl.trim()) {
+        if (persistedBrand.newsLogoUrl?.trim()) {
+          mergedNews.logoUrl = persistedBrand.newsLogoUrl.trim();
+        } else if (!mergedNews.logoUrl || !mergedNews.logoUrl.trim()) {
           mergedNews.logoUrl = INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
+        }
+        if (typeof persistedBrand.newsLogoHeightPx === 'number' && persistedBrand.newsLogoHeightPx > 0) {
+          mergedNews.logoHeightPx = persistedBrand.newsLogoHeightPx;
+        }
+        if (persistedBrand.newsLogoFitMode) {
+          mergedNews.logoFitMode = persistedBrand.newsLogoFitMode;
         }
         if (persistedFavicons.newsFaviconUrl?.trim()) {
           mergedNews.faviconUrl = persistedFavicons.newsFaviconUrl.trim();
@@ -925,10 +1005,22 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...DEFAULT_STATE,
       siteSettings: {
         ...DEFAULT_STATE.siteSettings,
+        officialBrandLogos:
+          sanitizeBrandLogoPresets(persistedBrand.officialBrandLogos) ??
+          DEFAULT_STATE.siteSettings.officialBrandLogos,
+        logoUrl: persistedBrand.siteLogoUrl?.trim() || DEFAULT_STATE.siteSettings.logoUrl,
+        logoMode: persistedBrand.siteLogoMode || DEFAULT_STATE.siteSettings.logoMode,
+        logoHeightPx:
+          persistedBrand.siteLogoHeightPx || DEFAULT_STATE.siteSettings.logoHeightPx,
         faviconUrl: persistedFavicons.siteFaviconUrl?.trim() || DEFAULT_STATE.siteSettings.faviconUrl,
       },
       newsPortalSettings: {
         ...DEFAULT_STATE.newsPortalSettings,
+        logoUrl: persistedBrand.newsLogoUrl?.trim() || DEFAULT_STATE.newsPortalSettings.logoUrl,
+        logoHeightPx:
+          persistedBrand.newsLogoHeightPx || DEFAULT_STATE.newsPortalSettings.logoHeightPx,
+        logoFitMode:
+          persistedBrand.newsLogoFitMode || DEFAULT_STATE.newsPortalSettings.logoFitMode,
         faviconUrl:
           persistedFavicons.newsFaviconUrl?.trim() || DEFAULT_STATE.newsPortalSettings.faviconUrl,
       },
@@ -999,12 +1091,25 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // financialEntries, advertisingCampaigns, outdoorPoints, classifiedListings e teamMembers)
       // são sincronizadas pelos seus próprios endpoints REST e NÃO precisam ser duplicadas em /api/state.
       const MAX_ASSET_DATA_URL = 320_000;
-      const MAX_PRESET_DATA_URL = 140_000;
+      const MAX_PRESET_DATA_URL = 320_000;
 
       const sanitizedSite = sanitizeSnapshotValue(source.siteSettings, MAX_ASSET_DATA_URL) as SiteSettings;
       if (Array.isArray(sanitizedSite.officialBrandLogos)) {
         sanitizedSite.officialBrandLogos = sanitizeBrandLogoPresets(sanitizedSite.officialBrandLogos);
       }
+
+      const compactGlobalPresets = (
+        sanitizeSnapshotValue(source.globalLayoutPresets, MAX_PRESET_DATA_URL) as GlobalLayoutPreset[]
+      ).map((gp) => ({
+        ...gp,
+        siteSettings: gp.siteSettings
+          ? {
+              ...gp.siteSettings,
+              officialBrandLogos: undefined,
+              siteVideos: undefined,
+            }
+          : gp.siteSettings,
+      }));
 
       return {
         siteSettings: sanitizedSite,
@@ -1034,10 +1139,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           MAX_PRESET_DATA_URL
         ) as SiteCmsPreset[],
         siteCmsPresetsLocked: source.siteCmsPresetsLocked,
-        globalLayoutPresets: sanitizeSnapshotValue(
-          source.globalLayoutPresets,
-          MAX_PRESET_DATA_URL
-        ) as GlobalLayoutPreset[],
+        globalLayoutPresets: compactGlobalPresets,
         activeGlobalPresetId: source.activeGlobalPresetId,
         onlySuperAdminCreatesGlobalPresets: source.onlySuperAdminCreatesGlobalPresets,
         officialLetters: sanitizeSnapshotValue(
@@ -1202,6 +1304,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             publicStateRes.ok && publicStateRes.data?.state ? publicStateRes.data.state : null;
 
           const persistedFavicons = readPersistedFavicons();
+          const persistedBrand = readPersistedBrandLogos();
           const resolvedPublicSiteFavicon =
             publicSnapshot?.siteSettings?.faviconUrl?.trim() &&
             publicSnapshot.siteSettings.faviconUrl.trim() !== LEGACY_SITE_FAVICON
@@ -1253,35 +1356,59 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 ? publicSnapshot.outdoorPoints
                 : prev.outdoorPoints,
             siteSettings: (() => {
+              const serverSite = publicSnapshot?.siteSettings;
+              const useLocalUnsyncedBrand = Boolean(persistedBrand.unsyncedChanges);
               const merged = {
                 ...prev.siteSettings,
-                ...(publicSnapshot?.siteSettings ?? {}),
+                ...(serverSite ?? {}),
                 faviconUrl: resolvedPublicSiteFavicon,
               };
-              const cleanedLogos = sanitizeBrandLogoPresets(merged.officialBrandLogos);
-              if (cleanedLogos) {
-                merged.officialBrandLogos = cleanedLogos;
+              const serverLogos = sanitizeBrandLogoPresets(merged.officialBrandLogos);
+              const localLogos = sanitizeBrandLogoPresets(persistedBrand.officialBrandLogos);
+              if (useLocalUnsyncedBrand && localLogos && localLogos.length > 0) {
+                merged.officialBrandLogos = localLogos;
+              } else if (serverLogos && serverLogos.length > 0) {
+                merged.officialBrandLogos = serverLogos;
+              } else if (localLogos && localLogos.length > 0) {
+                merged.officialBrandLogos = localLogos;
               }
-              if (!merged.logoUrl || !merged.logoUrl.trim()) {
+              if (useLocalUnsyncedBrand && persistedBrand.siteLogoUrl?.trim()) {
+                merged.logoUrl = persistedBrand.siteLogoUrl.trim();
+                if (persistedBrand.siteLogoMode) merged.logoMode = persistedBrand.siteLogoMode;
+                if (typeof persistedBrand.siteLogoHeightPx === 'number') {
+                  merged.logoHeightPx = persistedBrand.siteLogoHeightPx;
+                }
+              } else if (!merged.logoUrl || !merged.logoUrl.trim()) {
                 merged.logoUrl =
+                  persistedBrand.siteLogoUrl?.trim() ||
                   prev.siteSettings.logoUrl?.trim() ||
-                  cleanedLogos?.[0]?.url ||
+                  merged.officialBrandLogos?.[0]?.url ||
                   INITIAL_SITE_SETTINGS.logoUrl;
               }
               return merged;
             })(),
             newsPortalSettings: (() => {
+              const serverNews = publicSnapshot?.newsPortalSettings;
+              const useLocalUnsyncedBrand = Boolean(persistedBrand.unsyncedChanges);
               const merged = {
                 ...prev.newsPortalSettings,
-                ...(publicSnapshot?.newsPortalSettings ?? {}),
+                ...(serverNews ?? {}),
                 enabledSeals: migrateEnabledSeals(
-                  publicSnapshot?.newsPortalSettings?.enabledSeals ??
-                    prev.newsPortalSettings.enabledSeals
+                  serverNews?.enabledSeals ?? prev.newsPortalSettings.enabledSeals
                 ),
                 faviconUrl: resolvedPublicNewsFavicon,
               };
-              if (!merged.logoUrl || !merged.logoUrl.trim()) {
+              if (useLocalUnsyncedBrand && persistedBrand.newsLogoUrl?.trim()) {
+                merged.logoUrl = persistedBrand.newsLogoUrl.trim();
+                if (typeof persistedBrand.newsLogoHeightPx === 'number') {
+                  merged.logoHeightPx = persistedBrand.newsLogoHeightPx;
+                }
+                if (persistedBrand.newsLogoFitMode) {
+                  merged.logoFitMode = persistedBrand.newsLogoFitMode;
+                }
+              } else if (!merged.logoUrl || !merged.logoUrl.trim()) {
                 merged.logoUrl =
+                  persistedBrand.newsLogoUrl?.trim() ||
                   prev.newsPortalSettings.logoUrl?.trim() ||
                   INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
               }
@@ -1387,55 +1514,147 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
         const currentAuthUser = resolvedAuthUser;
 
-        skipNextSnapshotSave.current = true;
-        setState((prev) => {
-          const snapshot =
-            snapshotRes.ok && snapshotRes.data?.state ? snapshotRes.data.state : null;
+        const persistedBrandBeforeMerge = readPersistedBrandLogos();
+        const serverSnapshotObj =
+          snapshotRes.ok && snapshotRes.data?.state ? snapshotRes.data.state : null;
+        const shouldAutoPushLocalUnsyncedBrand = Boolean(
+          persistedBrandBeforeMerge.unsyncedChanges ||
+            (!serverSnapshotObj?.siteSettings?.logoUrl && persistedBrandBeforeMerge.siteLogoUrl?.trim())
+        );
 
-          let resolvedMembers =
-            nextUsers !== null
-              ? nextUsers
-              : snapshot?.teamMembers
-                ? hydrateTeamMembers(snapshot.teamMembers, false)
-                : [];
-          if (currentAuthUser?.id) {
-            const exists = resolvedMembers.some(
-              (m) =>
-                m.id === currentAuthUser.id ||
-                (currentAuthUser.email &&
-                  m.email.toLowerCase() === currentAuthUser.email.toLowerCase())
-            );
-            if (!exists) {
-              const preset =
-                ROLE_PRESETS[(currentAuthUser.role as TeamRole) || 'Super Admin / Diretoria'] ??
-                ROLE_PRESETS['Super Admin / Diretoria'];
-              const injected: TeamMember = {
-                id: currentAuthUser.id,
-                name: currentAuthUser.name || 'Super Admin',
-                loginName: currentAuthUser.loginName,
-                role: (currentAuthUser.role as TeamRole) || 'Super Admin / Diretoria',
-                hierarchyLevel: currentAuthUser.hierarchyLevel ?? preset.hierarchyLevel,
-                department: currentAuthUser.department || 'Diretoria Executiva',
-                email: currentAuthUser.email || '',
-                phone: currentAuthUser.phone || '(11) 95779-2424',
-                password: '',
-                avatarUrl:
-                  currentAuthUser.avatarUrl || '/assets/aistudio/Logo_FortM_dia_ded2b7d7.png',
-                bio: currentAuthUser.bio || '',
-                active: currentAuthUser.active ?? true,
-                createdAt:
-                  currentAuthUser.createdAt || new Date().toLocaleDateString('pt-BR'),
-                allowedModules:
-                  currentAuthUser.allowedModules && currentAuthUser.allowedModules.length > 0
-                    ? currentAuthUser.allowedModules
-                    : [...preset.allowedModules],
-                permissions: currentAuthUser.permissions ?? { ...preset.permissions },
-                linkedClientName: currentAuthUser.linkedClientName,
-              };
-              resolvedMembers = [injected, ...resolvedMembers];
-            }
+        const baseState = stateRef.current;
+        const snapshot = serverSnapshotObj;
+
+        let resolvedMembers =
+          nextUsers !== null
+            ? nextUsers
+            : snapshot?.teamMembers
+              ? hydrateTeamMembers(snapshot.teamMembers, false)
+              : [];
+        if (currentAuthUser?.id) {
+          const exists = resolvedMembers.some(
+            (m) =>
+              m.id === currentAuthUser.id ||
+              (currentAuthUser.email &&
+                m.email.toLowerCase() === currentAuthUser.email.toLowerCase())
+          );
+          if (!exists) {
+            const preset =
+              ROLE_PRESETS[(currentAuthUser.role as TeamRole) || 'Super Admin / Diretoria'] ??
+              ROLE_PRESETS['Super Admin / Diretoria'];
+            const injected: TeamMember = {
+              id: currentAuthUser.id,
+              name: currentAuthUser.name || 'Super Admin',
+              loginName: currentAuthUser.loginName,
+              role: (currentAuthUser.role as TeamRole) || 'Super Admin / Diretoria',
+              hierarchyLevel: currentAuthUser.hierarchyLevel ?? preset.hierarchyLevel,
+              department: currentAuthUser.department || 'Diretoria Executiva',
+              email: currentAuthUser.email || '',
+              phone: currentAuthUser.phone || '(11) 95779-2424',
+              password: '',
+              avatarUrl:
+                currentAuthUser.avatarUrl || '/assets/aistudio/Logo_FortM_dia_ded2b7d7.png',
+              bio: currentAuthUser.bio || '',
+              active: currentAuthUser.active ?? true,
+              createdAt:
+                currentAuthUser.createdAt || new Date().toLocaleDateString('pt-BR'),
+              allowedModules:
+                currentAuthUser.allowedModules && currentAuthUser.allowedModules.length > 0
+                  ? currentAuthUser.allowedModules
+                  : [...preset.allowedModules],
+              permissions: currentAuthUser.permissions ?? { ...preset.permissions },
+              linkedClientName: currentAuthUser.linkedClientName,
+            };
+            resolvedMembers = [injected, ...resolvedMembers];
           }
+        }
 
+        const persistedFavicons = readPersistedFavicons();
+        const serverSiteFav = snapshot?.siteSettings?.faviconUrl?.trim();
+        const serverNewsFav = snapshot?.newsPortalSettings?.faviconUrl?.trim();
+        const finalSiteFav =
+          serverSiteFav && serverSiteFav !== LEGACY_SITE_FAVICON
+            ? serverSiteFav
+            : persistedFavicons.siteFaviconUrl?.trim() ||
+              baseState.siteSettings.faviconUrl ||
+              INITIAL_SITE_SETTINGS.faviconUrl;
+        const finalNewsFav =
+          serverNewsFav && serverNewsFav !== LEGACY_NEWS_FAVICON
+            ? serverNewsFav
+            : persistedFavicons.newsFaviconUrl?.trim() ||
+              baseState.newsPortalSettings.faviconUrl ||
+              INITIAL_NEWS_PORTAL_SETTINGS.faviconUrl;
+
+        if (finalSiteFav || finalNewsFav) {
+          writePersistedFavicons({
+            siteFaviconUrl: finalSiteFav,
+            newsFaviconUrl: finalNewsFav,
+          });
+        }
+
+        const useLocalUnsyncedBrand = Boolean(persistedBrandBeforeMerge.unsyncedChanges);
+        const finalSiteSettings: SiteSettings = (() => {
+          const merged: SiteSettings = {
+            ...baseState.siteSettings,
+            ...(snapshot?.siteSettings ?? {}),
+            faviconUrl: finalSiteFav,
+          };
+          const serverLogos = sanitizeBrandLogoPresets(merged.officialBrandLogos);
+          const localLogos = sanitizeBrandLogoPresets(persistedBrandBeforeMerge.officialBrandLogos);
+          if (useLocalUnsyncedBrand && localLogos && localLogos.length > 0) {
+            merged.officialBrandLogos = localLogos;
+          } else if (serverLogos && serverLogos.length > 0) {
+            merged.officialBrandLogos = serverLogos;
+          } else if (localLogos && localLogos.length > 0) {
+            merged.officialBrandLogos = localLogos;
+          }
+          if (useLocalUnsyncedBrand && persistedBrandBeforeMerge.siteLogoUrl?.trim()) {
+            merged.logoUrl = persistedBrandBeforeMerge.siteLogoUrl.trim();
+            if (persistedBrandBeforeMerge.siteLogoMode) {
+              merged.logoMode = persistedBrandBeforeMerge.siteLogoMode;
+            }
+            if (typeof persistedBrandBeforeMerge.siteLogoHeightPx === 'number') {
+              merged.logoHeightPx = persistedBrandBeforeMerge.siteLogoHeightPx;
+            }
+          } else if (!merged.logoUrl || !merged.logoUrl.trim()) {
+            merged.logoUrl =
+              persistedBrandBeforeMerge.siteLogoUrl?.trim() ||
+              baseState.siteSettings.logoUrl?.trim() ||
+              merged.officialBrandLogos?.[0]?.url ||
+              INITIAL_SITE_SETTINGS.logoUrl;
+          }
+          return merged;
+        })();
+
+        const finalNewsSettings: NewsPortalSettings = (() => {
+          const merged: NewsPortalSettings = {
+            ...baseState.newsPortalSettings,
+            ...(snapshot?.newsPortalSettings ?? {}),
+            enabledSeals: migrateEnabledSeals(
+              snapshot?.newsPortalSettings?.enabledSeals ??
+                baseState.newsPortalSettings.enabledSeals
+            ),
+            faviconUrl: finalNewsFav,
+          };
+          if (useLocalUnsyncedBrand && persistedBrandBeforeMerge.newsLogoUrl?.trim()) {
+            merged.logoUrl = persistedBrandBeforeMerge.newsLogoUrl.trim();
+            if (typeof persistedBrandBeforeMerge.newsLogoHeightPx === 'number') {
+              merged.logoHeightPx = persistedBrandBeforeMerge.newsLogoHeightPx;
+            }
+            if (persistedBrandBeforeMerge.newsLogoFitMode) {
+              merged.logoFitMode = persistedBrandBeforeMerge.newsLogoFitMode;
+            }
+          } else if (!merged.logoUrl || !merged.logoUrl.trim()) {
+            merged.logoUrl =
+              persistedBrandBeforeMerge.newsLogoUrl?.trim() ||
+              baseState.newsPortalSettings.logoUrl?.trim() ||
+              INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
+          }
+          return merged;
+        })();
+
+        skipNextSnapshotSave.current = !shouldAutoPushLocalUnsyncedBrand;
+        setState((prev) => {
           const matchedActiveId = currentAuthUser?.id
             ? (resolvedMembers.find(
                 (m) =>
@@ -1446,29 +1665,6 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             : resolvedMembers.some((m) => m.id === prev.activeAdminUserId)
               ? prev.activeAdminUserId
               : (resolvedMembers[0]?.id ?? prev.activeAdminUserId);
-
-          const persistedFavicons = readPersistedFavicons();
-          const serverSiteFav = snapshot?.siteSettings?.faviconUrl?.trim();
-          const serverNewsFav = snapshot?.newsPortalSettings?.faviconUrl?.trim();
-          const finalSiteFav =
-            serverSiteFav && serverSiteFav !== LEGACY_SITE_FAVICON
-              ? serverSiteFav
-              : persistedFavicons.siteFaviconUrl?.trim() ||
-                prev.siteSettings.faviconUrl ||
-                INITIAL_SITE_SETTINGS.faviconUrl;
-          const finalNewsFav =
-            serverNewsFav && serverNewsFav !== LEGACY_NEWS_FAVICON
-              ? serverNewsFav
-              : persistedFavicons.newsFaviconUrl?.trim() ||
-                prev.newsPortalSettings.faviconUrl ||
-                INITIAL_NEWS_PORTAL_SETTINGS.faviconUrl;
-
-          if (finalSiteFav || finalNewsFav) {
-            writePersistedFavicons({
-              siteFaviconUrl: finalSiteFav,
-              newsFaviconUrl: finalNewsFav,
-            });
-          }
 
           // Quando a API MySQL está online, usa diretamente as tabelas reais (mesmo vazias),
           // sem manter mocks locais como fallback silencioso.
@@ -1521,41 +1717,8 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 : prev.awardVotes,
             teamMembers: resolvedMembers,
             activeAdminUserId: matchedActiveId,
-            siteSettings: (() => {
-              const merged = {
-                ...prev.siteSettings,
-                ...(snapshot?.siteSettings ?? {}),
-                faviconUrl: finalSiteFav,
-              };
-              const cleanedLogos = sanitizeBrandLogoPresets(merged.officialBrandLogos);
-              if (cleanedLogos) {
-                merged.officialBrandLogos = cleanedLogos;
-              }
-              if (!merged.logoUrl || !merged.logoUrl.trim()) {
-                merged.logoUrl =
-                  prev.siteSettings.logoUrl?.trim() ||
-                  cleanedLogos?.[0]?.url ||
-                  INITIAL_SITE_SETTINGS.logoUrl;
-              }
-              return merged;
-            })(),
-            newsPortalSettings: (() => {
-              const merged = {
-                ...prev.newsPortalSettings,
-                ...(snapshot?.newsPortalSettings ?? {}),
-                enabledSeals: migrateEnabledSeals(
-                  snapshot?.newsPortalSettings?.enabledSeals ??
-                    prev.newsPortalSettings.enabledSeals
-                ),
-                faviconUrl: finalNewsFav,
-              };
-              if (!merged.logoUrl || !merged.logoUrl.trim()) {
-                merged.logoUrl =
-                  prev.newsPortalSettings.logoUrl?.trim() ||
-                  INITIAL_NEWS_PORTAL_SETTINGS.logoUrl;
-              }
-              return merged;
-            })(),
+            siteSettings: finalSiteSettings,
+            newsPortalSettings: finalNewsSettings,
             marketingPresets: migrateMarketingPresets(snapshot?.marketingPresets ?? prev.marketingPresets),
             officialLetters: hydrateOfficialLetters(snapshot?.officialLetters ?? prev.officialLetters),
             budgetCatalog: snapshot?.budgetCatalog
@@ -1564,9 +1727,32 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           };
         });
 
+        if (!shouldAutoPushLocalUnsyncedBrand) {
+          writePersistedBrandLogos({
+            siteLogoUrl: finalSiteSettings.logoUrl,
+            siteLogoMode: finalSiteSettings.logoMode,
+            siteLogoHeightPx: finalSiteSettings.logoHeightPx,
+            officialBrandLogos: finalSiteSettings.officialBrandLogos,
+            newsLogoUrl: finalNewsSettings.logoUrl,
+            newsLogoHeightPx: finalNewsSettings.logoHeightPx,
+            newsLogoFitMode: finalNewsSettings.logoFitMode,
+            unsyncedChanges: false,
+          });
+        }
+
         const contractsCount = nextContracts?.length ?? 0;
         const leadsCount = nextLeads?.length ?? 0;
-        setIsDatabaseEmpty(contractsCount === 0 && leadsCount === 0);
+        const pautasCount = nextPautas?.length ?? 0;
+        const financeCount = nextFinance?.length ?? 0;
+        const reportsCount = nextReports?.length ?? 0;
+        setIsDatabaseEmpty(
+          contractsCount === 0 &&
+            leadsCount === 0 &&
+            pautasCount === 0 &&
+            financeCount === 0 &&
+            reportsCount === 0 &&
+            resolvedMembers.length <= 1
+        );
 
         if (errors.length > 0) {
           setApiSyncError(`Erro ao carregar tabelas do MySQL: ${errors.join(' · ')}`);
@@ -1583,6 +1769,24 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const logoutAdminSession = useCallback(async () => {
+    // Antes de encerrar a sessão, garante o envio de qualquer alteração de logotipo/CMS pendente ao MySQL
+    if (apiModeRef.current === 'online' && hasApiSession()) {
+      try {
+        const snapshotPayload = buildLightweightStateSnapshot(stateRef.current);
+        const serialized = JSON.stringify(snapshotPayload);
+        const localBrand = readPersistedBrandLogos();
+        if (serialized !== lastSyncedSnapshotJsonRef.current || localBrand.unsyncedChanges) {
+          const flushRes = await stateApi.saveSnapshot(snapshotPayload);
+          if (flushRes.ok) {
+            lastSyncedSnapshotJsonRef.current = serialized;
+            markBrandLogosSynced();
+          }
+        }
+      } catch {
+        // Segue com o logout mantendo fallback local seguro se a rede falhar
+      }
+    }
+
     try {
       await authApi.logout();
     } catch {
@@ -1597,7 +1801,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       clearApiFeedback();
       setIsAdminAuthenticated(false);
     }
-  }, [clearApiFeedback]);
+  }, [buildLightweightStateSnapshot, clearApiFeedback]);
 
   const syncInitialDataToMysql = useCallback(async (): Promise<{
     ok: boolean;
@@ -1625,33 +1829,76 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setApiSyncMessage(null);
 
     try {
+      const current = stateRef.current;
+      const hasExistingProductionData =
+        current.pautas.length > 0 ||
+        current.contracts.length > 0 ||
+        current.leads.length > 0 ||
+        current.teamMembers.length > 1 ||
+        current.financialEntries.length > 0 ||
+        current.citizenReports.length > 0;
+
+      // Proteção contra duplicação / dados fake:
+      // Nunca envia notícias, usuários, leads ou contratos fictícios se já existirem registros reais no sistema,
+      // e NUNCA sobrescreve logotipos ou configurações atuais do CMS com DEFAULT_STATE.
       const seedPayload = {
-        contracts: INITIAL_CONTRACTS,
-        leads: INITIAL_LEADS,
-        users: INITIAL_TEAM_MEMBERS,
-        pautas: hydratePautasWithInternalCodes(INITIAL_PAUTAS),
-        financialEntries: INITIAL_FINANCIAL_ENTRIES,
-        campaigns: INITIAL_ADVERTISING_CAMPAIGNS,
-        outdoors: INITIAL_OUTDOOR_POINTS,
-        citizenReports: INITIAL_CITIZEN_REPORTS,
-        clientTasks: INITIAL_CLIENT_TASKS,
-        stateSnapshot: buildLightweightStateSnapshot(DEFAULT_STATE),
+        contracts: current.contracts.length === 0 && !hasExistingProductionData ? INITIAL_CONTRACTS : [],
+        leads: current.leads.length === 0 && !hasExistingProductionData ? INITIAL_LEADS : [],
+        users:
+          current.teamMembers.length <= 1 && !hasExistingProductionData ? INITIAL_TEAM_MEMBERS : [],
+        pautas:
+          current.pautas.length === 0 ? hydratePautasWithInternalCodes(INITIAL_PAUTAS) : [],
+        financialEntries:
+          current.financialEntries.length === 0 && !hasExistingProductionData
+            ? INITIAL_FINANCIAL_ENTRIES
+            : [],
+        campaigns:
+          current.advertisingCampaigns.length === 0 && !hasExistingProductionData
+            ? INITIAL_ADVERTISING_CAMPAIGNS
+            : [],
+        outdoors: current.outdoorPoints.length === 0 ? INITIAL_OUTDOOR_POINTS : [],
+        citizenReports:
+          current.citizenReports.length === 0 && !hasExistingProductionData
+            ? INITIAL_CITIZEN_REPORTS
+            : [],
+        clientTasks:
+          current.clientTasks.length === 0 && !hasExistingProductionData ? INITIAL_CLIENT_TASKS : [],
+        stateSnapshot: buildLightweightStateSnapshot(current),
+        preserveExistingSnapshot: true,
       };
+
+      const totalCandidates =
+        seedPayload.contracts.length +
+        seedPayload.leads.length +
+        seedPayload.users.length +
+        seedPayload.pautas.length +
+        seedPayload.financialEntries.length +
+        seedPayload.campaigns.length +
+        seedPayload.outdoors.length +
+        seedPayload.citizenReports.length +
+        seedPayload.clientTasks.length;
+
+      if (totalCandidates === 0) {
+        const msg =
+          'Seus dados reais, notícias e logotipos atuais já estão cadastrados e foram 100% preservados. Nenhum usuário ou registro de demonstração foi criado.';
+        setApiSyncMessage(msg);
+        return { ok: true, summary: msg };
+      }
 
       // 1. Tenta endpoint otimizado /api/sync/seed
       const bulkRes = await stateApi.seedInitialData(seedPayload);
       if (bulkRes.ok) {
         const inserted = bulkRes.data?.inserted;
         const summary = inserted
-          ? `Sincronização inicial concluída no MySQL: ${inserted.contracts ?? 0} contratos, ${inserted.leads ?? 0} leads, ${inserted.users ?? 0} usuários, ${inserted.pautas ?? 0} matérias, ${inserted.financialEntries ?? 0} lançamentos financeiros.`
-          : bulkRes.data?.message || 'Dados iniciais sincronizados com sucesso no MySQL.';
+          ? `Sincronização segura concluída no MySQL (dados existentes preservados): ${inserted.contracts ?? 0} contratos, ${inserted.leads ?? 0} leads, ${inserted.users ?? 0} usuários, ${inserted.pautas ?? 0} matérias, ${inserted.financialEntries ?? 0} lançamentos financeiros.`
+          : bulkRes.data?.message || 'Dados iniciais sincronizados no MySQL preservando suas informações.';
         await refreshFromMysql();
         setApiSyncMessage(summary);
         return { ok: true, summary };
       }
 
       // 2. Se /api/sync/seed ainda não existir na API PHP implantada (HTTP 404),
-      // faz sincronização item a item via POST nos endpoints individuais.
+      // faz sincronização item a item via POST nos endpoints individuais, sem sobrescrever o snapshot CMS.
       if (bulkRes.status !== 404) {
         const err = `Falha ao sincronizar dados iniciais no MySQL (HTTP ${bulkRes.status}): ${bulkRes.error || 'erro interno'}`;
         setApiSyncError(err);
@@ -1707,7 +1954,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (r.ok) counts.reports += 1;
       }
 
-      await stateApi.saveSnapshot(buildLightweightStateSnapshot(DEFAULT_STATE));
+      // Grava apenas se ainda não houver snapshot no servidor; nunca sobrescreve o atual com DEFAULT_STATE
+      const existingSnapshot = await stateApi.fetchSnapshot<FortMidiaState>();
+      if (existingSnapshot.ok && !existingSnapshot.data?.state) {
+        await stateApi.saveSnapshot(buildLightweightStateSnapshot(current));
+      }
       await refreshFromMysql();
 
       const totalInserted = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -1717,7 +1968,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ok: false, summary: err };
       }
 
-      const summary = `Sincronização concluída no MySQL: ${counts.contracts} contratos, ${counts.leads} leads, ${counts.users} usuários, ${counts.pautas} matérias, ${counts.finance} financeiro.`;
+      const summary = `Sincronização concluída no MySQL (logos e dados existentes preservados): ${counts.contracts} contratos, ${counts.leads} leads, ${counts.users} usuários, ${counts.pautas} matérias, ${counts.finance} financeiro.`;
       if (failures.length > 0) {
         setApiSyncError(`Sincronizado parcialmente (${summary}). Pendências: ${failures.slice(0, 3).join('; ')}`);
       } else {
@@ -1801,6 +2052,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (res.ok) {
           lastSyncedSnapshotJsonRef.current = payloadJson;
           snapshotRetryCountRef.current = 0;
+          markBrandLogosSynced();
           if (snapshotRetryTimerRef.current !== null) {
             window.clearTimeout(snapshotRetryTimerRef.current);
             snapshotRetryTimerRef.current = null;
@@ -1876,6 +2128,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (res.ok) {
             lastSyncedSnapshotJsonRef.current = payloadJson;
             snapshotRetryCountRef.current = 0;
+            markBrandLogosSynced();
             setApiSyncError((prev) =>
               prev && prev.includes(operationLabel) ? null : prev
             );
@@ -3247,6 +3500,20 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (cleanedLogos) {
       nextSite.officialBrandLogos = cleanedLogos;
     }
+    if (
+      patch.logoUrl !== undefined ||
+      patch.officialBrandLogos !== undefined ||
+      patch.logoMode !== undefined ||
+      patch.logoHeightPx !== undefined
+    ) {
+      writePersistedBrandLogos({
+        siteLogoUrl: nextSite.logoUrl,
+        siteLogoMode: nextSite.logoMode,
+        siteLogoHeightPx: nextSite.logoHeightPx,
+        officialBrandLogos: nextSite.officialBrandLogos,
+        unsyncedChanges: apiModeRef.current === 'online',
+      });
+    }
     const next: FortMidiaState = {
       ...prev,
       siteSettings: nextSite,
@@ -3263,9 +3530,22 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       writePersistedFavicons({ newsFaviconUrl: patch.faviconUrl.trim() });
     }
     const prev = stateRef.current;
+    const nextNews: NewsPortalSettings = { ...prev.newsPortalSettings, ...patch };
+    if (
+      patch.logoUrl !== undefined ||
+      patch.logoHeightPx !== undefined ||
+      patch.logoFitMode !== undefined
+    ) {
+      writePersistedBrandLogos({
+        newsLogoUrl: nextNews.logoUrl,
+        newsLogoHeightPx: nextNews.logoHeightPx,
+        newsLogoFitMode: nextNews.logoFitMode,
+        unsyncedChanges: apiModeRef.current === 'online',
+      });
+    }
     const next: FortMidiaState = {
       ...prev,
-      newsPortalSettings: { ...prev.newsPortalSettings, ...patch },
+      newsPortalSettings: nextNews,
     };
     stateRef.current = next;
     if (apiModeRef.current !== 'online') {
@@ -3279,6 +3559,16 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     writePersistedFavicons({
       siteFaviconUrl: current.siteSettings.faviconUrl?.trim(),
       newsFaviconUrl: current.newsPortalSettings.faviconUrl?.trim(),
+    });
+    writePersistedBrandLogos({
+      siteLogoUrl: current.siteSettings.logoUrl,
+      siteLogoMode: current.siteSettings.logoMode,
+      siteLogoHeightPx: current.siteSettings.logoHeightPx,
+      officialBrandLogos: current.siteSettings.officialBrandLogos,
+      newsLogoUrl: current.newsPortalSettings.logoUrl,
+      newsLogoHeightPx: current.newsPortalSettings.logoHeightPx,
+      newsLogoFitMode: current.newsPortalSettings.logoFitMode,
+      unsyncedChanges: apiModeRef.current === 'online',
     });
 
     if (apiModeRef.current === 'online') {
@@ -3323,25 +3613,27 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch {
         // Ignora
       }
+      markBrandLogosSynced();
       snapshotRetryCountRef.current = 0;
       setApiSyncError(null);
       return {
         ok: true,
-        message: 'Personalizações CMS e favicons salvos permanentemente no servidor!',
+        message: 'Personalizações CMS, logotipos e favicons salvos permanentemente no servidor!',
       };
     }
 
     const saved = persistStateSafely(current);
+    markBrandLogosSynced();
     if (!saved) {
       return {
-        ok: false,
+        ok: true,
         message:
-          'Os favicons foram salvos, mas algum arquivo grande excedeu o armazenamento local. Use links URL para vídeos grandes.',
+          'Logotipos e favicons fixados com sucesso! Use links URL caso adicione vídeos ou galerias muito grandes.',
       };
     }
     return {
       ok: true,
-      message: 'Personalizações CMS salvas com sucesso e aplicadas permanentemente!',
+      message: 'Personalizações CMS e logotipos salvos com sucesso e aplicados permanentemente!',
     };
   };
 
@@ -3626,7 +3918,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     news: NewsPortalSettings,
     popup: CmsPopupConfig
   ) => ({
-    siteSettings: { ...site },
+    siteSettings: {
+      ...site,
+      officialBrandLogos: undefined,
+      siteVideos: undefined,
+    },
     newsPortalSettings: {
       ...news,
       marqueeAiItems: [...(news.marqueeAiItems || [])],
@@ -5136,12 +5432,22 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resetDemoData = () => {
-    setState(DEFAULT_STATE);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
+    // Preserva logotipos configurados, identidades visuais e notícias criadas pelo usuário
+    setState((prev) => {
+      const userCreatedPautas = prev.pautas.filter((p) => !/^pau-0\d$/.test(p.id));
+      const next: FortMidiaState = {
+        ...DEFAULT_STATE,
+        siteSettings: prev.siteSettings,
+        newsPortalSettings: prev.newsPortalSettings,
+        officialLetters: prev.officialLetters,
+        pautas:
+          userCreatedPautas.length > 0
+            ? [...userCreatedPautas, ...DEFAULT_STATE.pautas]
+            : DEFAULT_STATE.pautas,
+      };
+      persistStateSafely(next);
+      return next;
+    });
   };
 
   return (

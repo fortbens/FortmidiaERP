@@ -202,6 +202,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [studioPautaId, setStudioPautaId] = useState<string | null>(null);
   const [copiedDirectUrl, setCopiedDirectUrl] = useState(false);
+  const [confirmOfflineReset, setConfirmOfflineReset] = useState(false);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -657,7 +658,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
                 Recarregar do MySQL
               </button>
-              {isSuperAdmin && (
+              {isSuperAdmin && isDatabaseEmpty && (
                 <button
                   type="button"
                   disabled={apiSyncLoading}
@@ -670,14 +671,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
             </>
           ) : (
-            <button
-              type="button"
-              onClick={resetDemoData}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-zinc-400 hover:bg-white/[0.04] hover:text-white cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Restaurar Dados Base
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmOfflineReset) {
+                    setConfirmOfflineReset(true);
+                    window.setTimeout(() => setConfirmOfflineReset(false), 5000);
+                    return;
+                  }
+                  setConfirmOfflineReset(false);
+                  resetDemoData();
+                }}
+                className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs cursor-pointer ${
+                  confirmOfflineReset
+                    ? 'border border-amber-500/40 bg-amber-500/15 text-amber-200 font-semibold'
+                    : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {confirmOfflineReset ? 'Confirmar Restauração' : 'Restaurar Dados Base'}
+                </span>
+              </button>
+            </div>
           )}
           <button
             type="button"
@@ -981,7 +998,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <RefreshCw className={`h-3.5 w-3.5 ${apiSyncLoading ? 'animate-spin' : ''}`} />
                       Recarregar do MySQL
                     </button>
-                    {isSuperAdmin && (
+                    {isSuperAdmin && isDatabaseEmpty && (
                       <button
                         type="button"
                         disabled={apiSyncLoading}
@@ -1091,9 +1108,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Banco MySQL conectado e pronto para primeiro uso
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
-                    As tabelas <code className="text-zinc-200">crm_contracts</code>,{' '}
-                    <code className="text-zinc-200">crm_leads</code> e{' '}
-                    <code className="text-zinc-200">news_pautas</code> estão vazias no MySQL. Você pode começar cadastrando manualmente ou popular os registros iniciais com um clique.
+                    O banco MySQL ainda não possui registros iniciais. Você pode cadastrar manualmente ou popular a base inicial uma única vez (seus logotipos e identidades atuais são sempre preservados).
                   </p>
                 </div>
               </div>
