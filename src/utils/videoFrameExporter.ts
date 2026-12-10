@@ -107,7 +107,7 @@ function waitForDecodedVideoPaint(vid: HTMLVideoElement): Promise<void> {
   });
 }
 
-function seekVideoFrame(vid: HTMLVideoElement, targetTime: number): Promise<void> {
+function seekVideoFrame(vid: HTMLVideoElement, targetTime: number, timeoutMs = 1200): Promise<void> {
   return new Promise((resolve) => {
     const safeTarget = Math.max(0, Math.min(targetTime, Math.max(0, (vid.duration || 0) - 0.004)));
     if (Math.abs(vid.currentTime - safeTarget) < 0.002 && vid.readyState >= 2) {
@@ -124,19 +124,41 @@ function seekVideoFrame(vid: HTMLVideoElement, targetTime: number): Promise<void
       resolve();
     };
 
-    const timer = window.setTimeout(finish, 2000);
+    const timer = window.setTimeout(finish, timeoutMs);
     vid.addEventListener('seeked', finish, { once: true });
-    vid.currentTime = safeTarget;
+    try {
+      vid.currentTime = safeTarget;
+    } catch {
+      finish();
+    }
   });
+}
+
+export function captureVideoPosterCanvas(vid: HTMLVideoElement): HTMLCanvasElement | null {
+  if (!vid || vid.readyState < 2 || vid.videoWidth <= 0 || vid.videoHeight <= 0) {
+    return null;
+  }
+  try {
+    const posterCanvas = document.createElement('canvas');
+    posterCanvas.width = Math.max(2, vid.videoWidth);
+    posterCanvas.height = Math.max(2, vid.videoHeight);
+    const pCtx = posterCanvas.getContext('2d', { alpha: false });
+    if (!pCtx) return null;
+    pCtx.drawImage(vid, 0, 0, posterCanvas.width, posterCanvas.height);
+    return posterCanvas;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Mounts an offscreen <video> element asynchronously and warms up the GPU decoder
- * on the initial frame so frame 0 is guaranteed decoded (never black).
+ * on the initial frame so frame 0 is guaranteed decoded (never black) without ever hanging.
  */
 async function loadAndWarmupOffscreenVideo(
   videoUrl: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = 20000
 ): Promise<HTMLVideoElement> {
   if (signal?.aborted) throw createAbortError();
 
@@ -144,56 +166,96 @@ async function loadAndWarmupOffscreenVideo(
   vid.muted = true;
   vid.playsInline = true;
   vid.preload = 'auto';
-  vid.crossOrigin = 'anonymous';
-  // Keep video mounted offscreen (never display:none) so hardware decoding stays active
+  // Only set crossOrigin for remote HTTP/HTTPS URLs; setting it on blob:/data: can break or stall Chrome
+  if (!/^(blob:|data:)/i.test(videoUrl)) {
+    vid.crossOrigin = 'anonymous';
+  }
+  // Keep video inside viewport bounds with near-zero opacity so Chromium never throttles decoding
   vid.style.position = 'fixed';
-  vid.style.left = '-9999px';
+  vid.style.left = '0';
   vid.style.top = '0';
-  vid.style.width = '2px';
-  vid.style.height = '2px';
-  vid.style.opacity = '0.01';
+  vid.style.width = '16px';
+  vid.style.height = '16px';
+  vid.style.opacity = '0.001';
+  vid.style.zIndex = '-1';
   vid.style.pointerEvents = 'none';
   document.body.appendChild(vid);
 
   try {
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let loadTimeout = 0;
+      let zeroTrackTimer = 0;
+
       const cleanup = () => {
-        vid.removeEventListener('loadeddata', onReady);
-        vid.removeEventListener('canplay', onReady);
+        window.clearTimeout(loadTimeout);
+        window.clearTimeout(zeroTrackTimer);
+        vid.removeEventListener('loadedmetadata', onCheck);
+        vid.removeEventListener('loadeddata', onCheck);
+        vid.removeEventListener('canplay', onCheck);
+        vid.removeEventListener('canplaythrough', onCheck);
+        vid.removeEventListener('durationchange', onCheck);
         vid.removeEventListener('error', onError);
         signal?.removeEventListener('abort', onAbort);
       };
-      const onReady = () => {
+
+      const fail = (err: Error | DOMException) => {
         if (settled) return;
-        if (
-          vid.readyState >= 2 &&
-          vid.videoWidth > 0 &&
-          vid.videoHeight > 0 &&
-          Number.isFinite(vid.duration) &&
-          vid.duration > 0
-        ) {
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onCheck = () => {
+        if (settled) return;
+        const hasDims = vid.videoWidth > 0 && vid.videoHeight > 0;
+        const hasDuration = Number.isFinite(vid.duration) && vid.duration > 0;
+
+        if (vid.readyState >= 2 && hasDims && hasDuration) {
           settled = true;
           cleanup();
           resolve();
+          return;
+        }
+
+        // Metadata/audio loaded (duration known) but zero video track dimensions -> likely HEVC/H.265
+        if (!hasDims && (vid.readyState >= 1 || hasDuration) && !zeroTrackTimer) {
+          zeroTrackTimer = window.setTimeout(() => {
+            if (!settled && (vid.videoWidth === 0 || vid.videoHeight === 0)) {
+              fail(
+                new Error(
+                  'Codec de vídeo sem suporte neste navegador (ex: H.265/HEVC). Exporte o vídeo em MP4 (H.264) e tente novamente.'
+                )
+              );
+            }
+          }, 2800);
         }
       };
+
       const onError = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(new Error('Não foi possível carregar o vídeo para exportação.'));
-      };
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(createAbortError());
+        fail(new Error('Não foi possível decodificar este arquivo de vídeo no navegador.'));
       };
 
+      const onAbort = () => {
+        fail(createAbortError());
+      };
+
+      loadTimeout = window.setTimeout(() => {
+        if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+          settled = true;
+          cleanup();
+          resolve();
+        } else {
+          fail(new Error('Tempo limite excedido ao carregar o vídeo. Tente converter para MP4 (H.264).'));
+        }
+      }, timeoutMs);
+
       signal?.addEventListener('abort', onAbort, { once: true });
-      vid.addEventListener('loadeddata', onReady);
-      vid.addEventListener('canplay', onReady);
+      vid.addEventListener('loadedmetadata', onCheck);
+      vid.addEventListener('loadeddata', onCheck);
+      vid.addEventListener('canplay', onCheck);
+      vid.addEventListener('canplaythrough', onCheck);
+      vid.addEventListener('durationchange', onCheck);
       vid.addEventListener('error', onError);
       vid.src = videoUrl;
       vid.load();
@@ -201,11 +263,11 @@ async function loadAndWarmupOffscreenVideo(
 
     if (signal?.aborted) throw createAbortError();
 
-    // Warm up decoder by stepping slightly forward and back to 0 so frame 0 texture is guaranteed flushed
+    // Warm up decoder by stepping slightly forward and back to 0 so frame 0 texture is flushed
     const warmupTime = Math.min(0.04, Math.max(0.005, vid.duration * 0.01));
-    await seekVideoFrame(vid, warmupTime);
+    await seekVideoFrame(vid, warmupTime, 900);
     await waitForDecodedVideoPaint(vid);
-    await seekVideoFrame(vid, 0);
+    await seekVideoFrame(vid, 0, 900);
     await nextAnimationFrame();
 
     return vid;
@@ -226,21 +288,22 @@ export async function preloadVideoFirstFrame(
   videoUrl: string,
   signal?: AbortSignal
 ): Promise<PreloadedVideoFrame> {
-  const vid = await loadAndWarmupOffscreenVideo(videoUrl, signal);
+  const vid = await loadAndWarmupOffscreenVideo(videoUrl, signal, 12000);
   try {
     const posterTime = Math.min(0.08, Math.max(0, vid.duration * 0.02));
     if (posterTime > 0.005) {
-      await seekVideoFrame(vid, posterTime);
+      await seekVideoFrame(vid, posterTime, 900);
       await nextAnimationFrame();
     }
 
-    const posterCanvas = document.createElement('canvas');
-    posterCanvas.width = Math.max(2, vid.videoWidth);
-    posterCanvas.height = Math.max(2, vid.videoHeight);
-    const pCtx = posterCanvas.getContext('2d', { alpha: false });
-    if (pCtx) {
-      pCtx.drawImage(vid, 0, 0, posterCanvas.width, posterCanvas.height);
-    }
+    const posterCanvas =
+      captureVideoPosterCanvas(vid) ||
+      (() => {
+        const c = document.createElement('canvas');
+        c.width = Math.max(2, vid.videoWidth);
+        c.height = Math.max(2, vid.videoHeight);
+        return c;
+      })();
 
     return {
       duration: vid.duration,

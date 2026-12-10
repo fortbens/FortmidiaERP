@@ -25,9 +25,9 @@ import { useFortMidia } from '../../context/FortMidiaContext';
 import { PautaSearchPicker } from './PautaSearchPicker';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import {
+  captureVideoPosterCanvas,
   exportFramedVideo,
   FramedVideoExportProgress,
-  preloadVideoFirstFrame,
 } from '../../utils/videoFrameExporter';
 
 export type VideoFrameTemplate = 'reportagem_vertical' | 'news_horizontal';
@@ -658,9 +658,12 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const uploadDragDepthRef = useRef(0);
   const previewDragDepthRef = useRef(0);
 
-  // Abort controllers for async video preloading & silent background MP4 export
-  const preloadAbortRef = useRef<AbortController | null>(null);
+  // Abort controller & timers for video loading / silent background MP4 export
   const exportAbortRef = useRef<AbortController | null>(null);
+  const videoLoadTimerRef = useRef<number | null>(null);
+  const codecCheckTimerRef = useRef<number | null>(null);
+  const warmedVideoUrlRef = useRef<string | null>(null);
+  const videoLoadSettledRef = useRef<boolean>(false);
 
   // Saved Presets State (persisted in localStorage)
   const [customPresets, setCustomPresets] = useState<VideoFramePreset[]>(() => {
@@ -747,6 +750,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const [videoDuration, setVideoDuration] = useState(0);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
   const [videoLoadingPhase, setVideoLoadingPhase] = useState('');
+  const [videoLoadError, setVideoLoadError] = useState<string | null>(null);
   const [isDragOverUpload, setIsDragOverUpload] = useState(false);
   const [isDragOverPreview, setIsDragOverPreview] = useState(false);
 
@@ -1534,55 +1538,122 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     return undefined;
   }, [drawFrame, mediaSourceType, videoUrl, isPlaying]);
 
-  // Cancel any in-flight preload or export on unmount
-  useEffect(() => {
-    return () => {
-      preloadAbortRef.current?.abort();
-      exportAbortRef.current?.abort();
-    };
+  const clearVideoLoadTimers = useCallback(() => {
+    if (videoLoadTimerRef.current !== null) {
+      window.clearTimeout(videoLoadTimerRef.current);
+      videoLoadTimerRef.current = null;
+    }
+    if (codecCheckTimerRef.current !== null) {
+      window.clearTimeout(codecCheckTimerRef.current);
+      codecCheckTimerRef.current = null;
+    }
   }, []);
 
-  const processVideoFile = async (file: File) => {
-    // Abort any previous preload in flight
-    preloadAbortRef.current?.abort();
-    const preloadController = new AbortController();
-    preloadAbortRef.current = preloadController;
+  // Cancel any timers or export on unmount
+  useEffect(() => {
+    return () => {
+      clearVideoLoadTimers();
+      exportAbortRef.current?.abort();
+    };
+  }, [clearVideoLoadTimers]);
 
-    if (videoUrl && videoUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(videoUrl);
+  const markVideoReadyFromElement = useCallback(
+    (v: HTMLVideoElement) => {
+      if (Number.isFinite(v.duration) && v.duration > 0) {
+        setVideoDuration(v.duration);
+      }
+
+      if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+        clearVideoLoadTimers();
+        const poster = captureVideoPosterCanvas(v);
+        if (poster) {
+          videoPosterCanvasRef.current = poster;
+        }
+        setVideoLoadError(null);
+        setIsVideoLoading(false);
+        setVideoLoadingPhase('');
+
+        if (!videoLoadSettledRef.current) {
+          videoLoadSettledRef.current = true;
+          setAssetsTick((t) => t + 1);
+          showToast(
+            `Vídeo "${videoFileName || 'selecionado'}" carregado e pronto! Clique em "Exportar Vídeo Pronto (MP4 com Áudio)".`
+          );
+        }
+
+        // Nudge frame once from t=0 if still untouched so GPU flushes first visual frame immediately
+        if (videoUrl && warmedVideoUrlRef.current !== videoUrl && v.paused && v.currentTime === 0 && v.duration > 0.05) {
+          warmedVideoUrlRef.current = videoUrl;
+          try {
+            v.currentTime = Math.min(0.04, v.duration * 0.01);
+          } catch {
+            // Ignore seek failure
+          }
+        }
+
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (ctx) drawFrame(ctx, false);
+      }
+    },
+    [clearVideoLoadTimers, drawFrame, videoFileName, videoUrl]
+  );
+
+  const handleCancelVideoLoading = () => {
+    clearVideoLoadTimers();
+    setIsVideoLoading(false);
+    setVideoLoadingPhase('');
+    if (videoElRef.current && videoElRef.current.videoWidth > 0) {
+      markVideoReadyFromElement(videoElRef.current);
+    } else {
+      setMediaSourceType('photo');
+      setVideoUrl(null);
+      setVideoFileName('');
+      setVideoDuration(0);
+      showToast('Carregamento de vídeo cancelado.');
     }
+  };
 
+  const processVideoFile = (file: File) => {
+    clearVideoLoadTimers();
     const url = URL.createObjectURL(file);
     videoPosterCanvasRef.current = null;
+    warmedVideoUrlRef.current = null;
+    videoLoadSettledRef.current = false;
+
+    setVideoLoadError(null);
     setIsVideoLoading(true);
     setVideoLoadingPhase('Carregando vídeo e decodificando primeiro quadro...');
     setVideoFileName(file.name);
     setIsPlaying(false);
     setVideoCurrentTime(0);
     setVideoDuration(0);
-    setVideoUrl(url);
     setMediaSourceType('video');
+    setVideoUrl(url);
 
-    try {
-      const preloaded = await preloadVideoFirstFrame(url, preloadController.signal);
-      if (preloadController.signal.aborted) return;
+    // Safety timeout: never leave the UI stuck indefinitely on a spinner
+    videoLoadTimerRef.current = window.setTimeout(() => {
+      const vid = videoElRef.current;
+      if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        markVideoReadyFromElement(vid);
+        return;
+      }
 
-      videoPosterCanvasRef.current = preloaded.posterCanvas;
-      setVideoDuration(preloaded.duration);
-      setAssetsTick((t) => t + 1);
       setIsVideoLoading(false);
       setVideoLoadingPhase('');
-      showToast(
-        `Vídeo "${file.name}" carregado e pronto! Clique em "Exportar Vídeo Pronto (MP4 com Áudio)".`
-      );
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setIsVideoLoading(false);
-      setVideoLoadingPhase('');
-      showToast(
-        `Vídeo "${file.name}" carregado. Se a prévia não aparecer, converta para MP4 (H.264).`
-      );
-    }
+
+      if (vid && vid.videoWidth === 0 && (vid.readyState >= 1 || vid.duration > 0)) {
+        const msg =
+          'Este vídeo carregou apenas o áudio (codec de vídeo sem suporte no navegador, como HEVC/H.265). Exporte em MP4 (H.264) e tente novamente.';
+        setVideoLoadError(msg);
+        showToast(msg);
+      } else {
+        const msg =
+          'O vídeo demorou para responder no navegador. Tente exportar em MP4 (H.264) com tamanho menor.';
+        setVideoLoadError(msg);
+        showToast(msg);
+      }
+    }, 10000);
   };
 
   const processPhotoFile = (file: File) => {
@@ -1620,11 +1691,11 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     }
   };
 
-  const handleUploadVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadVideo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    await processVideoFile(file);
+    processVideoFile(file);
   };
 
   const handleUploadPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1903,9 +1974,12 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       );
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        showToast(
-          'Não foi possível renderizar este formato de vídeo no navegador. Tente MP4 (H.264) ou baixe a Moldura PNG Transparente.'
-        );
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível renderizar este formato de vídeo no navegador. Tente MP4 (H.264) ou baixe a Moldura PNG Transparente.';
+        setVideoLoadError(msg);
+        showToast(msg);
       }
     } finally {
       exportAbortRef.current = null;
@@ -1922,31 +1996,64 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
 
   return (
     <div className="space-y-6">
-      {/* Offscreen Preview Video Element (mounted offscreen instead of display:none so frames never drop/flash black) */}
+      {/* Preview Video Element (mounted inside viewport with near-zero opacity so Chromium never throttles decoding) */}
       {videoUrl && (
         <video
+          key={videoUrl}
           ref={videoElRef}
           src={videoUrl}
           playsInline
           preload="auto"
           muted={isMuted}
-          onLoadedData={(e) => {
+          onLoadedMetadata={(e) => {
             const v = e.currentTarget;
-            setVideoDuration(Number.isFinite(v.duration) ? v.duration : 0);
-            const canvas = canvasRef.current;
-            const ctx = canvas?.getContext('2d');
-            if (ctx) drawFrame(ctx, false);
+            if (Number.isFinite(v.duration) && v.duration > 0) {
+              setVideoDuration(v.duration);
+            }
+            if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+              markVideoReadyFromElement(v);
+              return;
+            }
+            // Detect HEVC / unsupported video codecs where metadata/audio load but videoWidth stays 0
+            if (v.videoWidth === 0 && codecCheckTimerRef.current === null) {
+              codecCheckTimerRef.current = window.setTimeout(() => {
+                codecCheckTimerRef.current = null;
+                const current = videoElRef.current;
+                if (current && current.videoWidth === 0) {
+                  clearVideoLoadTimers();
+                  setIsVideoLoading(false);
+                  setVideoLoadingPhase('');
+                  const msg =
+                    'Este vídeo (MP4/MOV) usa um codec sem decodificação de imagem no navegador (provavelmente H.265/HEVC). Exporte em MP4 (H.264) e envie novamente.';
+                  setVideoLoadError(msg);
+                  showToast(msg);
+                }
+              }, 2600);
+            }
           }}
-          onSeeked={() => {
-            const canvas = canvasRef.current;
-            const ctx = canvas?.getContext('2d');
-            if (ctx) drawFrame(ctx, false);
+          onLoadedData={(e) => {
+            markVideoReadyFromElement(e.currentTarget);
+          }}
+          onCanPlay={(e) => {
+            markVideoReadyFromElement(e.currentTarget);
+          }}
+          onSeeked={(e) => {
+            markVideoReadyFromElement(e.currentTarget);
+          }}
+          onError={() => {
+            clearVideoLoadTimers();
+            setIsVideoLoading(false);
+            setVideoLoadingPhase('');
+            const msg =
+              'Não foi possível abrir este arquivo de vídeo no navegador. Converta/exporte para MP4 (H.264) e tente novamente.';
+            setVideoLoadError(msg);
+            showToast(msg);
           }}
           onTimeUpdate={(e) => setVideoCurrentTime(e.currentTarget.currentTime)}
           onEnded={() => {
             setIsPlaying(false);
           }}
-          className="pointer-events-none fixed -left-[9999px] top-0 h-px w-px opacity-0"
+          className="pointer-events-none fixed left-0 top-0 -z-10 h-4 w-4 opacity-[0.001]"
         />
       )}
 
@@ -2249,10 +2356,15 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                 type="button"
                 onClick={() => videoFileInputRef.current?.click()}
                 disabled={isExporting}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#fa6607]/50 bg-[#fa6607]/15 px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#fa6607]/25 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="inline-flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#fa6607]/60 bg-[#fa6607]/15 px-3 py-2.5 text-xs font-bold text-white hover:bg-[#fa6607]/25 hover:border-[#fa6607] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-all"
               >
-                <Video className="h-4 w-4 text-[#fa6607]" aria-hidden="true" />
-                {videoFileName ? 'Trocar Vídeo (MP4/MOV)' : 'Enviar Vídeo (MP4 / MOV)'}
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-[11px] font-bold text-white shadow-md shadow-[#fa6607]/25">
+                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                  {videoFileName ? 'Trocar Vídeo (MP4/MOV)' : 'Enviar Vídeo (MP4 / MOV)'}
+                </span>
+                <span className="text-[10px] font-medium text-zinc-300">
+                  ou arraste o vídeo acima
+                </span>
               </button>
 
               <ImageUploadDropzone
@@ -2264,6 +2376,13 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                 onChange={handleUploadPhoto}
               />
             </div>
+
+            {videoLoadError && (
+              <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-[11px] text-red-200 leading-relaxed">
+                <strong className="font-bold text-red-300">Aviso ao carregar vídeo: </strong>
+                {videoLoadError}
+              </div>
+            )}
 
             {videoFileName && (
               <div className="rounded-lg border border-white/10 bg-[#16161A] px-3.5 py-2 text-[11px] text-zinc-300 flex items-center justify-between gap-2">
@@ -2720,7 +2839,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                       : videoLoadingPhase || 'Decodificando primeiro quadro...'}
                   </p>
 
-                  {isExporting && (
+                  {isExporting ? (
                     <div className="mt-4 w-full max-w-[220px] space-y-1.5">
                       <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
                         <div
@@ -2735,6 +2854,14 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                         </span>
                       </div>
                     </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleCancelVideoLoading}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 hover:bg-white/20 cursor-pointer"
+                    >
+                      Cancelar carregamento
+                    </button>
                   )}
                 </div>
               )}
@@ -2841,7 +2968,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                 <button
                   type="button"
                   onClick={handleExportFramedVideo}
-                  disabled={!videoUrl || mediaSourceType !== 'video' || isVideoLoading}
+                  disabled={!videoUrl || mediaSourceType !== 'video' || isVideoLoading || Boolean(videoLoadError)}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isVideoLoading ? (
