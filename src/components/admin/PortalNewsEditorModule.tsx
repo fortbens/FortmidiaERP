@@ -17,6 +17,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   X,
@@ -119,6 +120,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   const [imageUrl, setImageUrl] = useState('/assets/aistudio/Microfone_dc305011.jpg');
   const [mediaType, setMediaType] = useState<'image' | 'video'>('image');
   const [videoUrl, setVideoUrl] = useState('');
+  const [featured, setFeatured] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoMeta, setPhotoMeta] = useState<{
@@ -205,6 +207,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setImageUrl('/assets/aistudio/Microfone_dc305011.jpg');
     setMediaType('image');
     setVideoUrl('');
+    setFeatured(false);
     setPhotoMeta(null);
     setPhotoError(null);
     setVideoMeta(null);
@@ -227,6 +230,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setImageUrl(art.imageUrl || getArticlePosterUrl(art) || '/assets/aistudio/Microfone_dc305011.jpg');
     setMediaType(isVideoArticle(art) ? 'video' : art.mediaType || 'image');
     setVideoUrl(art.videoUrl || '');
+    setFeatured(Boolean(art.featured));
     setPhotoMeta(null);
     setPhotoError(null);
     setVideoMeta(null);
@@ -250,6 +254,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     setImageUrl(draft.imageUrl?.trim() || '/assets/aistudio/Microfone_dc305011.jpg');
     setMediaType('image');
     setVideoUrl('');
+    setFeatured(false);
     setPhotoMeta(null);
     setPhotoError(null);
     setVideoMeta(null);
@@ -398,6 +403,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
         imageUrl: resolvedImageUrl,
         mediaType: resolvedMediaType,
         videoUrl: resolvedMediaType === 'video' ? trimmedVideo || undefined : undefined,
+        featured,
         sourceUrls: pendingSources,
         socialCreative: pendingSocial,
         ...(targetMode === 'publish_now'
@@ -448,6 +454,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
       imageUrl: resolvedImageUrl,
       mediaType: resolvedMediaType,
       videoUrl: resolvedMediaType === 'video' ? trimmedVideo || undefined : undefined,
+      featured,
       aiGenerated: isAiOrigin,
       sourceUrls: pendingSources.length > 0 ? pendingSources : undefined,
       socialCreative: pendingSocial,
@@ -1269,6 +1276,38 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
             </div>
           </div>
 
+          {/* Opção de Destaque na Capa do Site */}
+          <label
+            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition-colors ${
+              featured
+                ? 'border-amber-400/50 bg-amber-500/10'
+                : 'border-white/10 bg-[#0A0A0A] hover:border-white/20'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Star
+                className={`h-4 w-4 shrink-0 ${
+                  featured ? 'fill-amber-400 text-amber-400' : 'text-zinc-500'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white">
+                  Deixar matéria em destaque no site
+                </div>
+                <div className="text-[11px] text-zinc-400">
+                  Posiciona esta matéria na manchete principal da capa no FortNews e no FortMídia.
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={featured}
+              onChange={(e) => setFeatured(e.target.checked)}
+              className="h-4 w-4 accent-[#fa6607] shrink-0"
+            />
+          </label>
+
           {(editorError || apiSyncError) && (
             <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-200">
               {editorError || apiSyncError}
@@ -1419,6 +1458,35 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                     </select>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !art.featured;
+                          updatePautaContent(art.id, { featured: next });
+                          flash(
+                            next
+                              ? `Matéria "${art.title.slice(0, 38)}..." marcada como DESTAQUE na capa do site.`
+                              : `Matéria "${art.title.slice(0, 38)}..." removida dos destaques da capa.`
+                          );
+                        }}
+                        title={
+                          art.featured
+                            ? 'Remover matéria do destaque no site'
+                            : 'Colocar matéria em destaque na capa do site'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                          art.featured
+                            ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                            : 'border-white/15 bg-[#121215] text-zinc-400 hover:text-amber-300 hover:border-amber-400/40'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3 w-3 ${art.featured ? 'fill-amber-300 text-amber-300' : ''}`}
+                          aria-hidden="true"
+                        />
+                        {art.featured ? 'Em Destaque' : 'Destacar'}
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => loadExistingIntoEditor(art)}

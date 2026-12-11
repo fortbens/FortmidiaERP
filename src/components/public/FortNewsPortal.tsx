@@ -16,6 +16,7 @@ import {
   Radio,
   Search,
   Share2,
+  Star,
   Store,
   Trophy,
   Tv,
@@ -38,6 +39,7 @@ import { SiteAdSlot } from './SiteAdSlot';
 import { FalaCidadaoModal } from './FalaCidadaoModal';
 import { FortNewsClassifiedsSection } from './FortNewsClassifiedsSection';
 import { AwardsTrophyPortal } from './AwardsTrophyPortal';
+import { YouTubeChannelSection } from './YouTubeChannelSection';
 
 interface FortNewsPortalProps {
   onBackToHolding: () => void;
@@ -182,12 +184,18 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
     });
   }, [publishedNews, selectedSeal, selectedCity, searchQuery]);
 
+  const orderedFilteredNews = useMemo(() => {
+    const featuredItems = filteredNews.filter((item) => item.featured === true);
+    const regularItems = filteredNews.filter((item) => item.featured !== true);
+    return [...featuredItems, ...regularItems];
+  }, [filteredNews]);
+
   const readingArticle: EditorialPauta | null =
     publishedNews.find((n) => n.id === activeArticleId) ?? null;
 
-  const leadStory = filteredNews[0] ?? null;
-  const rightStackStories = filteredNews.slice(1, 4);
-  const feedStories = filteredNews.slice(4);
+  const leadStory = orderedFilteredNews[0] ?? null;
+  const rightStackStories = orderedFilteredNews.slice(1, 4);
+  const feedStories = orderedFilteredNews.slice(4);
   const mostReadStories = publishedNews.slice(0, 5);
 
   const portalVideoShowcase = useMemo(() => {
@@ -984,6 +992,12 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                         })()}
                         <div className="p-4 sm:p-6 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
+                            {leadStory.featured && (
+                              <span className="inline-flex items-center gap-1 rounded bg-[#fa6607] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                                <Star className="h-3 w-3 fill-white" aria-hidden="true" />
+                                Destaque
+                              </span>
+                            )}
                             <span className={`font-bold ${sealAccentClass(leadStory.seal)}`}>
                               {leadStory.seal}
                             </span>
@@ -1220,6 +1234,20 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                     </div>
                   </section>
                 )}
+
+                {/* Bloco 1.6: Últimos Vídeos do Canal do YouTube */}
+                <YouTubeChannelSection
+                  variant="fortnews"
+                  theme="light"
+                  channelUrl={newsPortalSettings.youtubeChannelUrl || siteSettings.youtubeUrl}
+                  enabled={newsPortalSettings.showYoutubeLatest !== false}
+                  title={
+                    newsPortalSettings.youtubeSectionTitle ||
+                    'Últimos Vídeos do Canal no YouTube'
+                  }
+                  maxVideos={newsPortalSettings.youtubeMaxVideos || 6}
+                  accentColor={newsPortalSettings.primaryColor || '#fa6607'}
+                />
 
                 {/* Bloco 2: Feed de Notícias + Mais Lidas & Publicidade ERP */}
                 <section className="grid gap-8 lg:grid-cols-12">

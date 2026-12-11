@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, BookOpen, Film, Play, Tv, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Film, Play, Star, Tv, X } from 'lucide-react';
 import { NEWS_SEALS, NEWS_TERRITORIES } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { CimbajuCity, EditorialPauta, NewsSeal } from '../../types/fortmidia';
@@ -59,8 +59,13 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
     return mSeal && mCity;
   });
 
-  const leadArticle = filtered[0];
-  const allSecondaryArticles = filtered.slice(1);
+  const orderedFiltered = [
+    ...filtered.filter((item) => item.featured === true),
+    ...filtered.filter((item) => item.featured !== true),
+  ];
+
+  const leadArticle = orderedFiltered[0];
+  const allSecondaryArticles = orderedFiltered.slice(1);
   const secondaryArticles = showAllFeed
     ? allSecondaryArticles
     : allSecondaryArticles.slice(0, 4);
@@ -321,6 +326,12 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
                   })()}
                   <div className="p-5 sm:p-6">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {leadArticle.featured && (
+                        <span className="inline-flex items-center gap-1 rounded bg-[#fa6607] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                          <Star className="h-3 w-3 fill-white" aria-hidden="true" />
+                          Destaque
+                        </span>
+                      )}
                       <span className={`font-semibold ${sealTone(leadArticle.seal)}`}>
                         {leadArticle.seal}
                       </span>

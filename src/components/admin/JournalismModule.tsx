@@ -22,6 +22,7 @@ import {
   Send,
   Share2,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   X,
@@ -256,6 +257,7 @@ export const JournalismModule: React.FC = () => {
   const [newImageUrl, setNewImageUrl] = useState('/assets/aistudio/outdoor_6fc8fbe7.jpg');
   const [newMediaType, setNewMediaType] = useState<'image' | 'video'>('image');
   const [newVideoUrl, setNewVideoUrl] = useState('');
+  const [newFeatured, setNewFeatured] = useState(false);
 
   const pendingCount = citizenReports.filter((r) => r.status === 'Aguardando Triagem').length;
   const awaitingApprovalCount = pautas.filter(
@@ -405,6 +407,7 @@ export const JournalismModule: React.FC = () => {
       imageUrl: resolvedImage,
       mediaType: resolvedMediaType,
       videoUrl: resolvedMediaType === 'video' ? trimmedVideo || undefined : undefined,
+      featured: newFeatured,
       socialCreative: {
         headlineOverlay: newTitle.trim().slice(0, 68),
         instagramCaption: `${newTitle.trim()}\n\n${newSummary.trim() || newTitle.trim()}\n\nLeia completo em jornalfortnews.com.br`,
@@ -424,6 +427,7 @@ export const JournalismModule: React.FC = () => {
     setNewBody('');
     setNewMediaType('image');
     setNewVideoUrl('');
+    setNewFeatured(false);
     setNewImageUrl('/assets/aistudio/outdoor_6fc8fbe7.jpg');
     setShowNewPauta(false);
     setTriageFeedback(
@@ -937,6 +941,25 @@ export const JournalismModule: React.FC = () => {
                   />
                 </div>
               </div>
+              <label
+                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                  newFeatured
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
+                    : 'border-white/15 bg-[#0A0A0A] text-zinc-300 hover:border-white/25'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={newFeatured}
+                  onChange={(e) => setNewFeatured(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#fa6607]"
+                />
+                <Star
+                  className={`h-3.5 w-3.5 ${newFeatured ? 'fill-amber-300 text-amber-300' : 'text-zinc-400'}`}
+                  aria-hidden="true"
+                />
+                <span>Em Destaque no Site</span>
+              </label>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -1164,6 +1187,35 @@ export const JournalismModule: React.FC = () => {
                   </td>
                   <td className="px-4 py-3.5 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !p.featured;
+                          updatePautaContent(p.id, { featured: next });
+                          setTriageFeedback(
+                            next
+                              ? `Matéria "${p.title.slice(0, 40)}..." marcada em DESTAQUE na capa do site.`
+                              : `Matéria "${p.title.slice(0, 40)}..." removida do destaque da capa.`
+                          );
+                        }}
+                        title={
+                          p.featured
+                            ? 'Remover do destaque na capa do site'
+                            : 'Marcar matéria em destaque na capa do site'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                          p.featured
+                            ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                            : 'border-white/15 bg-[#0A0A0A] text-zinc-400 hover:text-amber-300 hover:border-amber-400/40'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3.5 w-3.5 ${p.featured ? 'fill-amber-300 text-amber-300' : ''}`}
+                          aria-hidden="true"
+                        />
+                        {p.featured ? 'Destaque' : 'Destacar'}
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setCreativeModalPauta(p)}
@@ -1775,6 +1827,41 @@ export const JournalismModule: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            <label
+              className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 cursor-pointer transition-colors ${
+                reviewingArticle.featured
+                  ? 'border-amber-400/60 bg-amber-500/15'
+                  : 'border-white/10 bg-[#0A0A0A] hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Star
+                  className={`h-4 w-4 shrink-0 ${
+                    reviewingArticle.featured ? 'fill-amber-400 text-amber-400' : 'text-zinc-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">
+                    Exibir esta matéria em destaque na capa do site
+                  </div>
+                  <div className="text-[11px] text-zinc-400">
+                    Quando ativo, aparece na manchete principal do Portal FortNews e na vitrine FortMídia.
+                  </div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(reviewingArticle.featured)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setReviewingArticle({ ...reviewingArticle, featured: next });
+                  updatePautaContent(reviewingArticle.id, { featured: next });
+                }}
+                className="h-4 w-4 accent-[#fa6607] shrink-0"
+              />
+            </label>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
               <button

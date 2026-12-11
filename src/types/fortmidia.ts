@@ -199,6 +199,8 @@ export interface EditorialPauta {
   imageUrl?: string;
   mediaType?: 'image' | 'video';
   videoUrl?: string;
+  /** Quando verdadeiro, posiciona a matéria em destaque na capa do Portal FortNews e no site FortMídia. */
+  featured?: boolean;
   sourceProtocol?: string;
   aiGenerated?: boolean;
   sourceUrls?: { title: string; uri: string }[];
@@ -400,6 +402,9 @@ export interface SiteSettings {
   instagramUrl?: string;
   facebookUrl?: string;
   youtubeUrl?: string;
+  showYoutubeLatest?: boolean;
+  youtubeSectionTitle?: string;
+  youtubeMaxVideos?: number;
 }
 
 export interface NewsPortalSettings {
@@ -429,6 +434,10 @@ export interface NewsPortalSettings {
   featuredVideoUrl?: string;
   featuredVideoPosterUrl?: string;
   portalVideos?: SiteVideoItem[];
+  youtubeChannelUrl?: string;
+  showYoutubeLatest?: boolean;
+  youtubeSectionTitle?: string;
+  youtubeMaxVideos?: number;
 }
 
 export type GalleryCategory =

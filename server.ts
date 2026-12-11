@@ -1,8 +1,27 @@
 import 'dotenv/config';
 import express from 'express';
+import cookieParser from 'cookie-parser';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  OAUTH_STATE_NONCE_COOKIE,
+  clearOAuthSessionCookie,
+  clearOAuthStateCookie,
+  createOAuthState,
+  createSession,
+  deleteSession,
+  getAppUrl,
+  getRedirectUri,
+  getSessionFromRequest,
+  isAllowedRequestOrigin,
+  renderOAuthCallbackHtml,
+  setOAuthSessionCookie,
+  setOAuthStateCookie,
+  verifyAndConsumeOAuthState,
+  type InstagramLinkedAccount,
+} from './server/oauthHelpers';
 
 function readCliArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -727,6 +746,8 @@ function buildArticlesFromRss(
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.use(cookieParser());
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -1742,6 +1763,703 @@ ${transcript}
     } catch (err) {
       const formatted = formatGeminiError(err, 'Falha na transcrição de áudio com IA');
       res.status(formatted.status).json(formatted);
+    }
+  });
+
+  /* ============================================================================
+   * YOUTUBE CHANNEL LATEST VIDEOS (RSS / ATOM — SEM CHAVE DE API)
+   * ============================================================================ */
+  interface YouTubeChannelVideo {
+    id: string;
+    title: string;
+    publishedAt: string;
+    publishedLabel: string;
+    thumbnailUrl: string;
+    videoUrl: string;
+    embedUrl: string;
+    authorName: string;
+  }
+
+  interface YouTubeFeedCacheEntry {
+    channelId: string;
+    channelTitle: string;
+    channelUrl: string;
+    videos: YouTubeChannelVideo[];
+    fetchedAt: number;
+  }
+
+  const YT_ALLOWED_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
+  const ytChannelIdCache = new Map<string, { channelId: string; expiresAt: number }>();
+  const ytFeedCache = new Map<string, YouTubeFeedCacheEntry>();
+  const YT_CACHE_TTL_MS = 10 * 60 * 1000;
+
+  function parseSafeYouTubeInput(rawInput: string): {
+    directChannelId?: string;
+    pageUrl?: string;
+    cacheKey: string;
+  } | null {
+    const trimmed = rawInput.trim();
+    if (!trimmed || trimmed.length > 260) return null;
+
+    if (/^UC[A-Za-z0-9_-]{22}$/.test(trimmed)) {
+      return { directChannelId: trimmed, cacheKey: trimmed };
+    }
+
+    if (/^@[A-Za-z0-9._-]{2,60}$/.test(trimmed)) {
+      const url = `https://www.youtube.com/${trimmed}`;
+      return { pageUrl: url, cacheKey: trimmed.toLowerCase() };
+    }
+
+    try {
+      const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+      if (!YT_ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+
+      const channelMatch = parsed.pathname.match(/^\/channel\/(UC[A-Za-z0-9_-]{22})(?:\/|$)/);
+      if (channelMatch) {
+        return { directChannelId: channelMatch[1], cacheKey: channelMatch[1] };
+      }
+
+      const cleanPath = parsed.pathname.replace(/\/+$/, '');
+      if (!/^\/(@[A-Za-z0-9._-]+|(?:c|user)\/[A-Za-z0-9._-]+)$/.test(cleanPath)) {
+        return null;
+      }
+
+      const safeUrl = `https://www.youtube.com${cleanPath}`;
+      return { pageUrl: safeUrl, cacheKey: cleanPath.toLowerCase() };
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveYouTubeChannelId(input: {
+    directChannelId?: string;
+    pageUrl?: string;
+    cacheKey: string;
+  }): Promise<string | null> {
+    if (input.directChannelId) return input.directChannelId;
+    const cached = ytChannelIdCache.get(input.cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.channelId;
+    }
+    if (!input.pageUrl) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    try {
+      const resp = await fetch(input.pageUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+        },
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      if (!resp.ok) return null;
+      const html = await resp.text();
+
+      const patterns = [
+        /"externalId":"(UC[A-Za-z0-9_-]{22})"/,
+        /"browseId":"(UC[A-Za-z0-9_-]{22})"/,
+        /"channelId":"(UC[A-Za-z0-9_-]{22})"/,
+        /https:\/\/www\.youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})/,
+        /<meta\s+itemprop="identifier"\s+content="(UC[A-Za-z0-9_-]{22})"/i,
+      ];
+      for (const regex of patterns) {
+        const m = html.match(regex);
+        if (m?.[1]) {
+          ytChannelIdCache.set(input.cacheKey, {
+            channelId: m[1],
+            expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+          });
+          return m[1];
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  app.get('/api/youtube/latest', async (req, res) => {
+    const rawChannel = String(req.query.channel || '').trim();
+    const rawLimit = Number(req.query.limit || 6);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(12, Math.floor(rawLimit))) : 6;
+
+    const parsed = parseSafeYouTubeInput(rawChannel);
+    if (!parsed) {
+      res.status(400).json({
+        error:
+          'Informe um link válido de canal do YouTube (ex: https://www.youtube.com/@FortnewsPodcast ou ID UC...).',
+      });
+      return;
+    }
+
+    try {
+      const channelId = await resolveYouTubeChannelId(parsed);
+      if (!channelId) {
+        res.status(404).json({
+          error:
+            'Não foi possível localizar o ID deste canal no YouTube. Verifique se o link (@handle ou /channel/UC...) está correto e público.',
+        });
+        return;
+      }
+
+      const cached = ytFeedCache.get(channelId);
+      if (cached && Date.now() - cached.fetchedAt < YT_CACHE_TTL_MS) {
+        res.json({
+          channelId: cached.channelId,
+          channelTitle: cached.channelTitle,
+          channelUrl: cached.channelUrl,
+          videos: cached.videos.slice(0, limit),
+          cached: true,
+        });
+        return;
+      }
+
+      const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      let xml = '';
+      try {
+        const feedResp = await fetch(feedUrl, {
+          headers: { 'User-Agent': 'FortNewsPortal/1.0 (+https://jornalfortnews.com.br)' },
+          signal: controller.signal,
+        });
+        if (!feedResp.ok) {
+          res.status(400).json({
+            error: `YouTube retornou status ${feedResp.status} ao carregar o feed do canal.`,
+          });
+          return;
+        }
+        xml = await feedResp.text();
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const channelTitleMatch = xml.match(/<author>\s*<name>([\s\S]*?)<\/name>/i) || xml.match(/<title>([\s\S]*?)<\/title>/i);
+      const channelTitle = decodeXmlEntities((channelTitleMatch?.[1] || 'Canal YouTube').trim());
+      const channelUrl = parsed.pageUrl || `https://www.youtube.com/channel/${channelId}`;
+
+      const entryMatches = xml.match(/<entry>[\s\S]*?<\/entry>/gi) || [];
+      const videos: YouTubeChannelVideo[] = [];
+
+      for (const entry of entryMatches) {
+        const vidId = (entry.match(/<yt:videoId>([A-Za-z0-9_-]{11})<\/yt:videoId>/i)?.[1] || '').trim();
+        if (!vidId) continue;
+
+        const titleRaw = entry.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '';
+        const publishedRaw = entry.match(/<published>([\s\S]*?)<\/published>/i)?.[1] || '';
+        const authorRaw = entry.match(/<author>\s*<name>([\s\S]*?)<\/name>/i)?.[1] || channelTitle;
+
+        const pubDate = publishedRaw ? new Date(publishedRaw) : null;
+        const publishedLabel =
+          pubDate && !Number.isNaN(pubDate.getTime())
+            ? pubDate.toLocaleDateString('pt-BR', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
+            : 'Recente';
+
+        videos.push({
+          id: vidId,
+          title: decodeXmlEntities(titleRaw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim()),
+          publishedAt: publishedRaw,
+          publishedLabel,
+          thumbnailUrl: `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
+          videoUrl: `https://www.youtube.com/watch?v=${vidId}`,
+          embedUrl: `https://www.youtube-nocookie.com/embed/${vidId}?rel=0`,
+          authorName: decodeXmlEntities(authorRaw.trim()),
+        });
+      }
+
+      const cacheEntry: YouTubeFeedCacheEntry = {
+        channelId,
+        channelTitle,
+        channelUrl,
+        videos,
+        fetchedAt: Date.now(),
+      };
+      ytFeedCache.set(channelId, cacheEntry);
+
+      res.json({
+        channelId,
+        channelTitle,
+        channelUrl,
+        videos: videos.slice(0, limit),
+        cached: false,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'Não foi possível consultar os últimos vídeos do canal do YouTube agora.',
+      });
+    }
+  });
+
+  /* ============================================================================
+   * META / INSTAGRAM DIRECT PUBLISHING (OAUTH 2.0 + GRAPH API v21.0)
+   * ============================================================================ */
+  const META_GRAPH_VERSION = 'v21.0';
+  const META_OAUTH_SCOPES = [
+    'instagram_basic',
+    'instagram_content_publish',
+    'pages_show_list',
+    'pages_read_engagement',
+    'business_management',
+  ].join(',');
+
+  function getMetaCredentials(): { appId: string; appSecret: string } | null {
+    const appId = (process.env['META_APP_ID'] || '').trim();
+    const appSecret = (process.env['META_APP_SECRET'] || '').trim();
+    if (!appId || !appSecret) return null;
+    return { appId, appSecret };
+  }
+
+  app.get('/api/auth/instagram/status', (req, res) => {
+    const creds = getMetaCredentials();
+    const sessionData = getSessionFromRequest(req);
+    const safeAccounts = sessionData
+      ? sessionData.session.accounts.map((a) => ({
+          igUserId: a.igUserId,
+          username: a.username,
+          name: a.name,
+          profilePictureUrl: a.profilePictureUrl,
+          pageName: a.pageName,
+        }))
+      : [];
+
+    res.json({
+      configured: Boolean(creds),
+      connected: Boolean(sessionData && safeAccounts.length > 0),
+      connectedAt: sessionData?.session.connectedAt || null,
+      accounts: safeAccounts,
+      callbackUrl: getRedirectUri('/auth/callback'),
+      appUrl: getAppUrl(),
+    });
+  });
+
+  app.get('/api/auth/instagram/url', (_req, res) => {
+    const creds = getMetaCredentials();
+    if (!creds) {
+      res.status(400).json({
+        error:
+          'Integração Meta/Instagram ainda não configurada. Adicione META_APP_ID e META_APP_SECRET em Settings > Secrets.',
+        callbackUrl: getRedirectUri('/auth/callback'),
+      });
+      return;
+    }
+
+    const { state, nonce } = createOAuthState();
+    setOAuthStateCookie(res, nonce);
+
+    const params = new URLSearchParams({
+      client_id: creds.appId,
+      redirect_uri: getRedirectUri('/auth/callback'),
+      response_type: 'code',
+      scope: META_OAUTH_SCOPES,
+      state,
+      auth_type: 'rerequest',
+    });
+
+    res.json({
+      url: `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?${params.toString()}`,
+    });
+  });
+
+  app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+    const errorReason = typeof req.query.error_description === 'string'
+      ? req.query.error_description
+      : typeof req.query.error === 'string'
+        ? req.query.error
+        : undefined;
+    const code = typeof req.query.code === 'string' ? req.query.code : undefined;
+    const state = typeof req.query.state === 'string' ? req.query.state : undefined;
+    const nonceCookie =
+      typeof req.cookies?.[OAUTH_STATE_NONCE_COOKIE] === 'string'
+        ? req.cookies[OAUTH_STATE_NONCE_COOKIE]
+        : undefined;
+
+    clearOAuthStateCookie(res);
+
+    if (errorReason) {
+      res.status(400).send(renderOAuthCallbackHtml({ ok: false, error: `Autorização cancelada: ${errorReason}` }));
+      return;
+    }
+
+    if (!code || !verifyAndConsumeOAuthState(state, nonceCookie)) {
+      res.status(400).send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'Sessão de autenticação expirada ou inválida. Tente conectar novamente.',
+        })
+      );
+      return;
+    }
+
+    const creds = getMetaCredentials();
+    if (!creds) {
+      res.status(500).send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'Credenciais META_APP_ID / META_APP_SECRET não configuradas no servidor.',
+        })
+      );
+      return;
+    }
+
+    try {
+      const tokenParams = new URLSearchParams({
+        client_id: creds.appId,
+        client_secret: creds.appSecret,
+        redirect_uri: getRedirectUri('/auth/callback'),
+        code,
+      });
+
+      const tokenResp = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?${tokenParams.toString()}`
+      );
+      const tokenJson = (await tokenResp.json().catch(() => ({}))) as {
+        access_token?: string;
+        error?: { message?: string };
+      };
+
+      if (!tokenResp.ok || !tokenJson.access_token) {
+        res.status(400).send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error: tokenJson.error?.message || 'Meta recusou a troca do código OAuth.',
+          })
+        );
+        return;
+      }
+
+      let userAccessToken = tokenJson.access_token;
+
+      // Exchange for long-lived user token (60 days) whenever available
+      try {
+        const llParams = new URLSearchParams({
+          grant_type: 'fb_exchange_token',
+          client_id: creds.appId,
+          client_secret: creds.appSecret,
+          fb_exchange_token: userAccessToken,
+        });
+        const llResp = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?${llParams.toString()}`
+        );
+        const llJson = (await llResp.json().catch(() => ({}))) as { access_token?: string };
+        if (llResp.ok && llJson.access_token) {
+          userAccessToken = llJson.access_token;
+        }
+      } catch {
+        // Keep short-lived token if long-lived exchange fails
+      }
+
+      // Fetch connected Facebook Pages and their linked Instagram Professional accounts
+      const pagesParams = new URLSearchParams({
+        fields: 'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}',
+        access_token: userAccessToken,
+      });
+      const pagesResp = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?${pagesParams.toString()}`
+      );
+      const pagesJson = (await pagesResp.json().catch(() => ({}))) as {
+        data?: Array<{
+          id?: string;
+          name?: string;
+          access_token?: string;
+          instagram_business_account?: {
+            id?: string;
+            username?: string;
+            name?: string;
+            profile_picture_url?: string;
+          };
+        }>;
+        error?: { message?: string };
+      };
+
+      if (!pagesResp.ok) {
+        res.status(400).send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error:
+              pagesJson.error?.message ||
+              'Não foi possível listar as páginas e contas do Instagram vinculadas.',
+          })
+        );
+        return;
+      }
+
+      const linkedAccounts: InstagramLinkedAccount[] = [];
+      for (const page of pagesJson.data || []) {
+        const ig = page.instagram_business_account;
+        if (ig?.id && page.access_token) {
+          linkedAccounts.push({
+            igUserId: ig.id,
+            username: ig.username || page.name || ig.id,
+            name: ig.name || page.name || ig.username || 'Instagram Profissional',
+            profilePictureUrl: ig.profile_picture_url,
+            pageId: page.id || '',
+            pageName: page.name || '',
+            pageAccessToken: page.access_token,
+          });
+        }
+      }
+
+      if (linkedAccounts.length === 0) {
+        res.status(400).send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error:
+              'Nenhuma conta Instagram Profissional (Comercial ou Criador) vinculada a uma Página do Facebook foi encontrada nesta conta Meta.',
+          })
+        );
+        return;
+      }
+
+      const sessionId = createSession({
+        userAccessToken,
+        accounts: linkedAccounts,
+        connectedAt: new Date().toLocaleString('pt-BR'),
+      });
+      setOAuthSessionCookie(res, sessionId);
+
+      res.status(200).send(
+        renderOAuthCallbackHtml({
+          ok: true,
+          accountsCount: linkedAccounts.length,
+        })
+      );
+    } catch {
+      res.status(500).send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'Erro interno ao concluir a autenticação com a Meta.',
+        })
+      );
+    }
+  });
+
+  app.post('/api/auth/instagram/logout', (req, res) => {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origem da requisição não autorizada.' });
+      return;
+    }
+    const existing = getSessionFromRequest(req);
+    deleteSession(existing?.sessionId);
+    clearOAuthSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  async function publishSingleInstagramMedia(params: {
+    igUserId: string;
+    accessToken: string;
+    imageUrl: string;
+    caption: string;
+    isStory: boolean;
+  }): Promise<{ ok: boolean; mediaId?: string; error?: string }> {
+    const createBody = new URLSearchParams({
+      image_url: params.imageUrl,
+      access_token: params.accessToken,
+    });
+    if (params.isStory) {
+      createBody.set('media_type', 'STORIES');
+    } else if (params.caption.trim()) {
+      createBody.set('caption', params.caption.trim().slice(0, 2200));
+    }
+
+    const createResp = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(params.igUserId)}/media`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: createBody.toString(),
+      }
+    );
+    const createJson = (await createResp.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+
+    if (!createResp.ok || !createJson.id) {
+      return {
+        ok: false,
+        error: createJson.error?.message || 'A Meta não conseguiu criar o contêiner da mídia.',
+      };
+    }
+
+    const creationId = createJson.id;
+
+    // Wait briefly until Meta finishes processing the uploaded image container
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const statusParams = new URLSearchParams({
+        fields: 'status_code',
+        access_token: params.accessToken,
+      });
+      const statusResp = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(creationId)}?${statusParams.toString()}`
+      );
+      const statusJson = (await statusResp.json().catch(() => ({}))) as {
+        status_code?: string;
+      };
+      if (statusJson.status_code === 'FINISHED' || statusJson.status_code === 'PUBLISHED') {
+        break;
+      }
+      if (statusJson.status_code === 'ERROR' || statusJson.status_code === 'EXPIRED') {
+        return {
+          ok: false,
+          error: 'A Meta rejeitou o processamento da imagem. Verifique a proporção (4:5 Feed / 9:16 Stories) e se o APP_URL está acessível publicamente.',
+        };
+      }
+    }
+
+    const publishBody = new URLSearchParams({
+      creation_id: creationId,
+      access_token: params.accessToken,
+    });
+    const publishResp = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(params.igUserId)}/media_publish`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: publishBody.toString(),
+      }
+    );
+    const publishJson = (await publishResp.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+
+    if (!publishResp.ok || !publishJson.id) {
+      return {
+        ok: false,
+        error: publishJson.error?.message || 'Falha ao publicar a mídia no Instagram.',
+      };
+    }
+
+    return { ok: true, mediaId: publishJson.id };
+  }
+
+  app.post('/api/instagram/publish', async (req, res) => {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Origem da requisição não autorizada.' });
+      return;
+    }
+
+    const sessionData = getSessionFromRequest(req);
+    if (!sessionData) {
+      res.status(401).json({
+        error: 'Sua conta do Instagram não está conectada. Clique em "Conectar Instagram" primeiro.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      igUserId?: string;
+      target?: 'feed' | 'story' | 'both';
+      caption?: string;
+      imageDataUrl?: string;
+      storyImageDataUrl?: string;
+    };
+
+    const target = body.target === 'story' || body.target === 'both' ? body.target : 'feed';
+    const caption = stripEmojisClean(String(body.caption || ''));
+
+    const account =
+      sessionData.session.accounts.find((a) => a.igUserId === body.igUserId) ??
+      sessionData.session.accounts[0];
+
+    if (!account) {
+      res.status(403).json({ error: 'Conta do Instagram selecionada não autorizada nesta sessão.' });
+      return;
+    }
+
+    const saveDataUrlToPublicUpload = (dataUrl: string): string | null => {
+      const match = /^data:(image\/jpeg|image\/jpg|image\/png);base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+        dataUrl.trim()
+      );
+      if (!match) return null;
+      const mime = match[1].toLowerCase();
+      const ext = mime.includes('png') ? 'png' : 'jpg';
+      const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) return null;
+
+      const fileName = `ig-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+      const targetPath = path.resolve(uploadedImagesDir, fileName);
+      if (!targetPath.startsWith(uploadedImagesDir + path.sep)) return null;
+
+      fs.writeFileSync(targetPath, buffer);
+      return `${getAppUrl()}/uploads/images/${fileName}`;
+    };
+
+    const primaryImageUrl =
+      typeof body.imageDataUrl === 'string' && body.imageDataUrl.startsWith('data:image/')
+        ? saveDataUrlToPublicUpload(body.imageDataUrl)
+        : null;
+
+    if (!primaryImageUrl) {
+      res.status(400).json({
+        error: 'Imagem inválida ou muito grande (máximo 10 MB em JPG/PNG). Gere a arte no estúdio antes de publicar.',
+      });
+      return;
+    }
+
+    const storyImageUrl =
+      typeof body.storyImageDataUrl === 'string' && body.storyImageDataUrl.startsWith('data:image/')
+        ? saveDataUrlToPublicUpload(body.storyImageDataUrl) || primaryImageUrl
+        : primaryImageUrl;
+
+    try {
+      const results: {
+        feed?: { ok: boolean; mediaId?: string; error?: string };
+        story?: { ok: boolean; mediaId?: string; error?: string };
+      } = {};
+
+      if (target === 'feed' || target === 'both') {
+        results.feed = await publishSingleInstagramMedia({
+          igUserId: account.igUserId,
+          accessToken: account.pageAccessToken,
+          imageUrl: primaryImageUrl,
+          caption,
+          isStory: false,
+        });
+      }
+
+      if (target === 'story' || target === 'both') {
+        results.story = await publishSingleInstagramMedia({
+          igUserId: account.igUserId,
+          accessToken: account.pageAccessToken,
+          imageUrl: storyImageUrl,
+          caption: '',
+          isStory: true,
+        });
+      }
+
+      const anySuccess = Boolean(results.feed?.ok || results.story?.ok);
+      const allSuccess =
+        (target !== 'feed' || Boolean(results.feed?.ok)) &&
+        (target !== 'story' || Boolean(results.story?.ok)) &&
+        (target !== 'both' || Boolean(results.feed?.ok && results.story?.ok));
+
+      if (!anySuccess) {
+        const firstError =
+          results.feed?.error || results.story?.error || 'Falha ao publicar no Instagram.';
+        res.status(400).json({ ok: false, error: firstError, results });
+        return;
+      }
+
+      res.json({
+        ok: allSuccess,
+        partial: anySuccess && !allSuccess,
+        accountUsername: account.username,
+        results,
+      });
+    } catch {
+      res.status(500).json({ error: 'Erro interno ao enviar a publicação para a Meta Graph API.' });
     }
   });
 

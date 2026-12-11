@@ -9,6 +9,7 @@ import { OutdoorMapSection } from './components/public/OutdoorMapSection';
 import { ProductsSection } from './components/public/ProductsSection';
 import { GallerySection } from './components/public/GallerySection';
 import { PodcastSection } from './components/public/PodcastSection';
+import { YouTubeChannelSection } from './components/public/YouTubeChannelSection';
 import { CimbajuExpansionSection } from './components/public/CimbajuExpansionSection';
 import { AwardsTrophyPortal } from './components/public/AwardsTrophyPortal';
 import { FalaCidadaoSection } from './components/public/FalaCidadaoSection';
@@ -90,6 +91,21 @@ function DynamicFaviconSync({ view }: { view: AppRouteView }) {
   ]);
 
   return null;
+}
+
+function FortMidiaYouTubeBlock({ theme }: { theme: PublicTheme }) {
+  const { siteSettings } = useFortMidia();
+  return (
+    <YouTubeChannelSection
+      variant="fortmidia"
+      theme={theme}
+      channelUrl={siteSettings.youtubeUrl}
+      enabled={siteSettings.showYoutubeLatest !== false}
+      title={siteSettings.youtubeSectionTitle || 'Últimos Vídeos no YouTube'}
+      maxVideos={siteSettings.youtubeMaxVideos || 6}
+      accentColor={siteSettings.primaryColor || '#fa6607'}
+    />
+  );
 }
 
 function detectDomainContext(): DomainContext {
@@ -448,6 +464,7 @@ export default function App() {
             <OutdoorMapSection onSelectOutdoor={handleOpenProposal} />
             <GallerySection onOpenProposal={handleOpenProposal} />
             <PodcastSection />
+            <FortMidiaYouTubeBlock theme={publicTheme} />
             <CimbajuExpansionSection onOpenProposal={handleOpenProposal} />
             <section
               id="melhores-do-ano"

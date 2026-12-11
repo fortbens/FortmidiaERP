@@ -14,6 +14,7 @@ import {
   Trash2,
   Tv,
   Upload,
+  Youtube,
 } from 'lucide-react';
 import {
   INITIAL_NEWS_PORTAL_SETTINGS,
@@ -107,6 +108,70 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
   const [fnCategory, setFnCategory] = useState('FortNews TV');
   const [fnVideoUrl, setFnVideoUrl] = useState('');
   const [fnPosterUrl, setFnPosterUrl] = useState('');
+  const [ytTestState, setYtTestState] = useState<
+    Record<'fortmidia' | 'fortnews', { loading: boolean; message?: string; ok?: boolean }>
+  >({
+    fortmidia: { loading: false },
+    fortnews: { loading: false },
+  });
+
+  const handleTestYouTubeChannel = async (
+    target: 'fortmidia' | 'fortnews',
+    channelUrl: string,
+    limit: number
+  ) => {
+    const clean = channelUrl.trim();
+    if (!clean) {
+      setYtTestState((prev) => ({
+        ...prev,
+        [target]: {
+          loading: false,
+          ok: false,
+          message: 'Informe a URL do canal do YouTube antes de testar.',
+        },
+      }));
+      return;
+    }
+    setYtTestState((prev) => ({ ...prev, [target]: { loading: true } }));
+    try {
+      const params = new URLSearchParams({ channel: clean, limit: String(limit) });
+      const res = await fetch(`/api/youtube/latest?${params.toString()}`);
+      const data = (await res.json().catch(() => ({}))) as {
+        channelTitle?: string;
+        videos?: unknown[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setYtTestState((prev) => ({
+          ...prev,
+          [target]: {
+            loading: false,
+            ok: false,
+            message: data.error || 'Não foi possível consultar o canal.',
+          },
+        }));
+        return;
+      }
+      const count = Array.isArray(data.videos) ? data.videos.length : 0;
+      setYtTestState((prev) => ({
+        ...prev,
+        [target]: {
+          loading: false,
+          ok: true,
+          message: `Canal "${data.channelTitle || 'YouTube'}" conectado · ${count} vídeo(s) recente(s) encontrados!`,
+        },
+      }));
+    } catch {
+      setYtTestState((prev) => ({
+        ...prev,
+        [target]: {
+          loading: false,
+          ok: false,
+          message: 'Falha de conexão ao testar o canal do YouTube.',
+        },
+      }));
+    }
+  };
   const [fnDescription, setFnDescription] = useState('');
 
   const handleForceSaveSection = async (sectionId: string, customSuccessMsg?: string) => {
@@ -763,6 +828,96 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
               ))}
             </div>
           )}
+          {/* Canal do YouTube Automático — Site FortMídia */}
+          <div className="rounded-xl border border-red-500/25 bg-red-500/[0.04] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Youtube className="h-4 w-4 text-red-500" aria-hidden="true" />
+                <span className="text-xs font-bold text-white">
+                  Últimos Vídeos do Canal do YouTube no Site FortMídia
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={siteSettings.showYoutubeLatest !== false}
+                  onChange={(e) =>
+                    updateSiteSettings({ showYoutubeLatest: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#fa6607]"
+                />
+                <span>Exibir no site FortMídia</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+              <div className="md:col-span-5">
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  Link ou @handle do Canal do YouTube
+                </label>
+                <input
+                  type="text"
+                  value={siteSettings.youtubeUrl || ''}
+                  onChange={(e) => updateSiteSettings({ youtubeUrl: e.target.value })}
+                  placeholder="https://www.youtube.com/@FortnewsPodcast"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  Título da Seção no Site
+                </label>
+                <input
+                  type="text"
+                  value={siteSettings.youtubeSectionTitle || ''}
+                  onChange={(e) => updateSiteSettings({ youtubeSectionTitle: e.target.value })}
+                  placeholder="Últimos Vídeos no YouTube"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+              <div className="md:col-span-3 flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="block text-[11px] text-zinc-400 mb-1">Qtd. Vídeos</label>
+                  <select
+                    value={siteSettings.youtubeMaxVideos || 6}
+                    onChange={(e) =>
+                      updateSiteSettings({ youtubeMaxVideos: Number(e.target.value) })
+                    }
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-2 text-xs text-white"
+                  >
+                    {[3, 4, 6, 9, 12].map((n) => (
+                      <option key={n} value={n}>
+                        {n} vídeos
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  disabled={ytTestState.fortmidia.loading}
+                  onClick={() =>
+                    void handleTestYouTubeChannel(
+                      'fortmidia',
+                      siteSettings.youtubeUrl || '',
+                      siteSettings.youtubeMaxVideos || 6
+                    )
+                  }
+                  className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25 cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  {ytTestState.fortmidia.loading ? 'Testando...' : 'Testar'}
+                </button>
+              </div>
+            </div>
+            {ytTestState.fortmidia.message && (
+              <p
+                className={`text-[11px] ${
+                  ytTestState.fortmidia.ok ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+              >
+                {ytTestState.fortmidia.message}
+              </p>
+            )}
+          </div>
+
           <div className="flex justify-end border-t border-white/10 pt-4">
             <button
               type="button"
@@ -1045,6 +1200,100 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
               ))}
             </div>
           )}
+          {/* Canal do YouTube Automático — Portal FortNews */}
+          <div className="rounded-xl border border-red-500/25 bg-red-500/[0.04] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Youtube className="h-4 w-4 text-red-500" aria-hidden="true" />
+                <span className="text-xs font-bold text-white">
+                  Últimos Vídeos do Canal do YouTube no Portal FortNews
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newsPortalSettings.showYoutubeLatest !== false}
+                  onChange={(e) =>
+                    updateNewsPortalSettings({ showYoutubeLatest: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#fa6607]"
+                />
+                <span>Exibir no Portal FortNews</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+              <div className="md:col-span-5">
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  Link ou @handle do Canal do YouTube
+                </label>
+                <input
+                  type="text"
+                  value={newsPortalSettings.youtubeChannelUrl ?? siteSettings.youtubeUrl ?? ''}
+                  onChange={(e) =>
+                    updateNewsPortalSettings({ youtubeChannelUrl: e.target.value })
+                  }
+                  placeholder="https://www.youtube.com/@FortnewsPodcast"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  Título da Seção no Portal
+                </label>
+                <input
+                  type="text"
+                  value={newsPortalSettings.youtubeSectionTitle || ''}
+                  onChange={(e) =>
+                    updateNewsPortalSettings({ youtubeSectionTitle: e.target.value })
+                  }
+                  placeholder="Últimos Vídeos do Canal no YouTube"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+              <div className="md:col-span-3 flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="block text-[11px] text-zinc-400 mb-1">Qtd. Vídeos</label>
+                  <select
+                    value={newsPortalSettings.youtubeMaxVideos || 6}
+                    onChange={(e) =>
+                      updateNewsPortalSettings({ youtubeMaxVideos: Number(e.target.value) })
+                    }
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-2 text-xs text-white"
+                  >
+                    {[3, 4, 6, 9, 12].map((n) => (
+                      <option key={n} value={n}>
+                        {n} vídeos
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  disabled={ytTestState.fortnews.loading}
+                  onClick={() =>
+                    void handleTestYouTubeChannel(
+                      'fortnews',
+                      newsPortalSettings.youtubeChannelUrl || siteSettings.youtubeUrl || '',
+                      newsPortalSettings.youtubeMaxVideos || 6
+                    )
+                  }
+                  className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25 cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  {ytTestState.fortnews.loading ? 'Testando...' : 'Testar'}
+                </button>
+              </div>
+            </div>
+            {ytTestState.fortnews.message && (
+              <p
+                className={`text-[11px] ${
+                  ytTestState.fortnews.ok ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+              >
+                {ytTestState.fortnews.message}
+              </p>
+            )}
+          </div>
+
           <div className="flex justify-end border-t border-white/10 pt-4">
             <button
               type="button"

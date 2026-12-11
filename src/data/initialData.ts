@@ -276,6 +276,9 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   instagramUrl: 'https://www.instagram.com/grupofortnews',
   facebookUrl: 'https://www.facebook.com/portalfortnew',
   youtubeUrl: 'https://www.youtube.com/@FortnewsPodcast',
+  showYoutubeLatest: true,
+  youtubeSectionTitle: 'Últimos Vídeos no YouTube',
+  youtubeMaxVideos: 6,
 };
 
 export const INITIAL_POPUP_CONFIG: CmsPopupConfig = {
@@ -1591,6 +1594,10 @@ export const INITIAL_NEWS_PORTAL_SETTINGS: NewsPortalSettings = {
   featuredVideoUrl: '/assets/aistudio/Create_animation_video_for_logo_27da8ac9_1080p_0c3f73f9.mp4',
   featuredVideoPosterUrl: '/assets/aistudio/Microfone_dc305011.jpg',
   portalVideos: [],
+  youtubeChannelUrl: 'https://www.youtube.com/@FortnewsPodcast',
+  showYoutubeLatest: true,
+  youtubeSectionTitle: 'Últimos Vídeos do Canal no YouTube',
+  youtubeMaxVideos: 6,
 };
 
 export const ALL_ADMIN_TABS: AdminTabId[] = [

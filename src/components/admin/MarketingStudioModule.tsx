@@ -14,6 +14,7 @@ import {
   Film,
   Hash,
   Image as ImageIcon,
+  Instagram,
   Layers,
   Loader2,
   Lock,
@@ -52,6 +53,7 @@ import {
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
 import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 import { FortNewsVideoFrameStudio } from './FortNewsVideoFrameStudio';
+import { InstagramDirectPublishPanel } from './InstagramDirectPublishPanel';
 import { PautaSearchPicker } from './PautaSearchPicker';
 import {
   SocialCaptionStudio,
@@ -66,7 +68,7 @@ interface MarketingStudioModuleProps {
   initialPautaId?: string | null;
 }
 
-type StudioMode = 'artes' | 'capas' | 'molduras' | 'convite' | 'legendas';
+type StudioMode = 'artes' | 'capas' | 'molduras' | 'convite' | 'legendas' | 'instagram';
 type FormatId =
   | 'feed_4_5'
   | 'portal_fortnews_16_9'
@@ -116,6 +118,7 @@ const MODE_FORMATS: Record<StudioMode, FormatId[]> = {
   molduras: ['reels_9_16'],
   convite: ['youtube_16_9', 'shorts_9_16', 'story_9_16', 'feed_4_5'],
   legendas: ['feed_4_5'],
+  instagram: ['feed_4_5'],
 };
 
 const BG_PRESETS = [
@@ -678,13 +681,32 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     setBroadcastShowFooterSlogan(true);
   };
 
+  const [igDraftImageUrl, setIgDraftImageUrl] = useState<string | null>(null);
+  const [igDraftTarget, setIgDraftTarget] = useState<'feed' | 'story' | 'both'>('feed');
+
+  const handleSendCurrentArtToInstagram = (forcedTarget?: 'feed' | 'story' | 'both') => {
+    const canvas = canvasRef.current;
+    if (canvas) {
+      try {
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+        setIgDraftImageUrl(dataUrl);
+      } catch {
+        // Ignore tainted canvas fallback
+      }
+    }
+    const isVertical =
+      formatId === 'story_9_16' || formatId === 'reels_9_16' || formatId === 'shorts_9_16';
+    setIgDraftTarget(forcedTarget || (isVertical ? 'story' : 'feed'));
+    setStudioMode('instagram');
+  };
+
   const handleSwitchStudioMode = (mode: StudioMode) => {
-    if (mode !== 'legendas') {
+    if (mode !== 'legendas' && mode !== 'instagram') {
       setLastVisualMode(mode);
     }
     setStudioMode(mode);
     const validFormats = MODE_FORMATS[mode];
-    if (mode !== 'legendas' && !validFormats.includes(formatId)) {
+    if (mode !== 'legendas' && mode !== 'instagram' && !validFormats.includes(formatId)) {
       setFormatId(validFormats[0]);
     }
     if (mode === 'capas') {
@@ -2111,7 +2133,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
             {copiedType === 'all' ? 'Legenda + # Copiadas!' : 'Copiar Legenda + #'}
           </button>
         ) : (
-          studioMode !== 'molduras' && (
+          studioMode !== 'molduras' && studioMode !== 'instagram' && (
             <button
               type="button"
               onClick={handleDownloadPng}
@@ -2169,12 +2191,24 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
         <button
           type="button"
           onClick={() => handleSwitchStudioMode('legendas')}
-          className={`flex-1 min-w-[175px] inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-xs font-semibold cursor-pointer ${
+          className={`flex-1 min-w-[155px] inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-xs font-semibold cursor-pointer ${
             studioMode === 'legendas' ? 'bg-[#fa6607] text-white' : 'text-zinc-400 hover:text-white'
           }`}
         >
           <Hash className="h-4 w-4" />
           Legendas & # (Redes)
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSwitchStudioMode('instagram')}
+          className={`flex-1 min-w-[175px] inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-xs font-semibold cursor-pointer ${
+            studioMode === 'instagram'
+              ? 'bg-gradient-to-r from-[#ee2a7b] to-[#fa6607] text-white'
+              : 'text-pink-300 hover:text-white hover:bg-pink-500/10'
+          }`}
+        >
+          <Instagram className="h-4 w-4" />
+          Instagram Direto (Feed/Stories)
         </button>
       </div>
 
@@ -2329,6 +2363,17 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
             inviteTime,
             inviteChannel,
           }}
+        />
+      ) : studioMode === 'instagram' ? (
+        <InstagramDirectPublishPanel
+          initialImageDataUrl={igDraftImageUrl}
+          initialTarget={igDraftTarget}
+          initialCaption={
+            socialCaption.trim() ||
+            [headlineText.trim(), subtitleText.trim()].filter(Boolean).join('\n\n')
+          }
+          initialHashtags={hashtags}
+          onBackToStudio={() => handleSwitchStudioMode(lastVisualMode)}
         />
       ) : (
       <>
@@ -5066,7 +5111,15 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSendCurrentArtToInstagram()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ee2a7b] to-[#fa6607] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-95 cursor-pointer"
+                >
+                  <Instagram className="h-3 w-3" />
+                  Publicar no Instagram
+                </button>
                 <button
                   type="button"
                   onClick={handleDownloadJpg}
