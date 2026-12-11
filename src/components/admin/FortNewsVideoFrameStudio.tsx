@@ -24,6 +24,7 @@ import { NEWS_TERRITORIES, OFFICIAL_BRAND_LOGOS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
 import { PautaSearchPicker } from './PautaSearchPicker';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 import {
   captureVideoPosterCanvas,
   exportFramedVideo,
@@ -753,6 +754,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const [videoLoadError, setVideoLoadError] = useState<string | null>(null);
   const [isDragOverUpload, setIsDragOverUpload] = useState(false);
   const [isDragOverPreview, setIsDragOverPreview] = useState(false);
+  const [isPreviewFloating, setIsPreviewFloating] = useState(false);
 
   // Background Export State (no watching required, progress tracked)
   const [isExporting, setIsExporting] = useState(false);
@@ -2257,10 +2259,10 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
         )}
       </div>
 
-      {/* Main 2-Column Workspace: Left Controls + Right Live 9:16 Preview */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* LEFT COLUMN: Controls (7 cols) */}
-        <div className="lg:col-span-7 space-y-5">
+      {/* Main 2-Column Workspace: Left Controls + Right Sticky/Floating Live 9:16 Preview */}
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-12 items-start">
+        {/* LEFT COLUMN: Controls */}
+        <div className={`${isPreviewFloating ? 'md:col-span-12' : 'md:col-span-7'} space-y-5`}>
           {/* 1. Upload de Vídeo ou Foto (com Drag & Drop) */}
           <div
             onDragEnter={handleUploadDragEnter}
@@ -2772,34 +2774,38 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Live 9:16 Preview + Player + 3 Export Actions (5 cols) */}
-        <div className="lg:col-span-5 lg:sticky lg:top-6 space-y-4">
-          <div className="rounded-xl border border-white/10 bg-[#111114] p-4 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white">
-                Prévia Oficial em Tempo Real (9:16)
-              </span>
-              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                1080×1920 px
-              </span>
-            </div>
-
-            {/* 9:16 Live Canvas Preview + Drag & Drop + Visual Preloader Overlay (zero black screen on load/export) */}
-            <div
-              onDragEnter={handlePreviewDragEnter}
-              onDragOver={handlePreviewDragOver}
-              onDragLeave={handlePreviewDragLeave}
-              onDrop={handlePreviewDrop}
-              className={`relative mx-auto w-full max-w-[340px] overflow-hidden rounded-xl border bg-zinc-950 shadow-xl transition-colors duration-150 ${
-                isDragOverPreview ? 'border-[#fa6607] ring-2 ring-[#fa6607]/40' : 'border-white/15'
+        {/* RIGHT COLUMN: Sticky / Floating Live 9:16 Preview + Player + 3 Export Actions */}
+        <FloatingPreviewDock
+          dockedClassName="md:col-span-5"
+          isFloating={isPreviewFloating}
+          onFloatingChange={setIsPreviewFloating}
+          defaultSize="md"
+          title={
+            <>
+              <Film className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
+              <span>Prévia Oficial em Tempo Real (9:16)</span>
+            </>
+          }
+          subtitle="1080×1920 px · Acompanha a rolagem"
+        >
+          {/* 9:16 Live Canvas Preview + Drag & Drop + Visual Preloader Overlay (zero black screen on load/export) */}
+          <div
+            onDragEnter={handlePreviewDragEnter}
+            onDragOver={handlePreviewDragOver}
+            onDragLeave={handlePreviewDragLeave}
+            onDrop={handlePreviewDrop}
+            className={`relative mx-auto w-fit max-w-full overflow-hidden rounded-xl border bg-zinc-950 shadow-xl transition-colors duration-150 ${
+              isDragOverPreview ? 'border-[#fa6607] ring-2 ring-[#fa6607]/40' : 'border-white/15'
+            }`}
+          >
+            <canvas
+              ref={canvasRef}
+              width={CANVAS_W}
+              height={CANVAS_H}
+              className={`block w-auto max-w-full h-auto ${
+                isPreviewFloating ? 'max-h-[48vh]' : 'max-h-[54vh]'
               }`}
-            >
-              <canvas
-                ref={canvasRef}
-                width={CANVAS_W}
-                height={CANVAS_H}
-                className="block w-full h-auto"
-              />
+            />
 
               {isDragOverPreview && !isExporting && (
                 <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-zinc-950/80 backdrop-blur-sm px-6 text-center">
@@ -3000,8 +3006,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                 Baixar Capa / Frame PNG (1080×1920)
               </button>
             </div>
-          </div>
-        </div>
+        </FloatingPreviewDock>
       </div>
     </div>
   );

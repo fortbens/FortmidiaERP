@@ -50,6 +50,7 @@ import {
   renderFortNewsBroadcastCanvas,
 } from '../../utils/broadcastCanvasRenderer';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 import { FortNewsVideoFrameStudio } from './FortNewsVideoFrameStudio';
 import { PautaSearchPicker } from './PautaSearchPicker';
 import {
@@ -341,6 +342,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     activeOperator.hierarchyLevel === 1;
 
   const [studioMode, setStudioMode] = useState<StudioMode>('artes');
+  const [isPreviewFloating, setIsPreviewFloating] = useState<boolean>(false);
   const [selectedPautaId, setSelectedPautaId] = useState<string>(initialPautaId || '');
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     marketingPresets[0]?.id || 'preset-fortnews'
@@ -2503,10 +2505,14 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
         </div>
       </div>
 
-      {/* Main Editor + Canvas Preview */}
-      <div className="grid gap-6 lg:grid-cols-12 items-start">
+      {/* Main Editor + Sticky / Floating Canvas Preview */}
+      <div className="grid gap-6 md:grid-cols-12 items-start">
         {/* Left Controls */}
-        <div className="lg:col-span-6 rounded-xl border border-white/10 bg-[#121215] overflow-hidden">
+        <div
+          className={`${
+            isPreviewFloating ? 'md:col-span-12' : 'md:col-span-6'
+          } rounded-xl border border-white/10 bg-[#121215] overflow-hidden`}
+        >
           <div className="flex border-b border-white/10 bg-[#0D0D10] p-1.5 gap-1">
             <button
               type="button"
@@ -4928,151 +4934,165 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
           </div>
         </div>
 
-        {/* Right Live WYSIWYG Canvas Preview */}
-        <div className="lg:col-span-6 rounded-xl border border-white/10 bg-[#121215] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-white">
-              <Palette className="h-4 w-4 text-[#fa6607]" />
-              Prévia em Alta Resolução ({ALL_FORMAT_SPECS[formatId].label})
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {(studioMode === 'capas' || studioMode === 'convite') && (
-                <div
-                  className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]"
-                  role="group"
-                  aria-label="Alternar proporção YouTube 16:9 ou 9:16"
-                >
+        {/* Right Sticky / Floating Live WYSIWYG Canvas Preview */}
+        <FloatingPreviewDock
+          dockedClassName="md:col-span-6"
+          isFloating={isPreviewFloating}
+          onFloatingChange={setIsPreviewFloating}
+          defaultSize="lg"
+          title={
+            <>
+              <Palette className="h-4 w-4 text-[#fa6607] shrink-0" aria-hidden="true" />
+              <span>Prévia Oficial em Tempo Real</span>
+            </>
+          }
+          subtitle={`${ALL_FORMAT_SPECS[formatId].label} · ${ALL_FORMAT_SPECS[formatId].w}×${ALL_FORMAT_SPECS[formatId].h} px`}
+          headerActions={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(studioMode === 'capas' || studioMode === 'convite') && (
+                  <div
+                    className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]"
+                    role="group"
+                    aria-label="Alternar proporção YouTube 16:9 ou 9:16"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setFormatId('youtube_16_9')}
+                      className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                        formatId === 'youtube_16_9' || formatId === 'youtube_hd_16_9'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      16:9 YouTube
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormatId('shorts_9_16')}
+                      className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                        formatId === 'shorts_9_16' ||
+                        formatId === 'reels_9_16' ||
+                        formatId === 'story_9_16'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      9:16 Shorts / Reels
+                    </button>
+                  </div>
+                )}
+                {studioMode === 'artes' && (
+                  <div
+                    className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]"
+                    role="group"
+                    aria-label="Modelo de moldura para notícia estática"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setArtFrameTemplate('fortnews_editorial')}
+                      className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                        artFrameTemplate === 'fortnews_editorial'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Moldura Notícia FortNews
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArtFrameTemplate('broadcast')}
+                      className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                        artFrameTemplate === 'broadcast'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Broadcast Podcast
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArtFrameTemplate('classic')}
+                      className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap cursor-pointer ${
+                        artFrameTemplate === 'classic'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Clássico
+                    </button>
+                  </div>
+                )}
+                {studioMode === 'artes' && artFrameTemplate === 'fortnews_editorial' && (
                   <button
                     type="button"
-                    onClick={() => setFormatId('youtube_16_9')}
-                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
-                      formatId === 'youtube_16_9' || formatId === 'youtube_hd_16_9'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
+                    onClick={() => setShowPhotoOrangeGradient((prev) => !prev)}
+                    title="Ativar ou remover o degradê laranja na base da foto"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      showPhotoOrangeGradient
+                        ? 'border-[#fa6607]/60 bg-[#fa6607]/15 text-[#fa6607] hover:bg-[#fa6607]/25'
+                        : 'border-white/15 bg-[#0A0A0A] text-zinc-300 hover:border-white/30 hover:text-white'
                     }`}
                   >
-                    16:9 YouTube
+                    <Sun className="h-3 w-3" aria-hidden="true" />
+                    {showPhotoOrangeGradient ? 'Degradê: Ativo' : 'Degradê: Oculto'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormatId('shorts_9_16')}
-                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
-                      formatId === 'shorts_9_16' ||
-                      formatId === 'reels_9_16' ||
-                      formatId === 'story_9_16'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    9:16 Shorts / Reels
-                  </button>
-                </div>
-              )}
-              {studioMode === 'artes' && (
-                <div
-                  className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]"
-                  role="group"
-                  aria-label="Modelo de moldura para notícia estática"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setArtFrameTemplate('fortnews_editorial')}
-                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
-                      artFrameTemplate === 'fortnews_editorial'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Moldura Notícia FortNews
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setArtFrameTemplate('broadcast')}
-                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
-                      artFrameTemplate === 'broadcast'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Broadcast Podcast
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setArtFrameTemplate('classic')}
-                    className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap cursor-pointer ${
-                      artFrameTemplate === 'classic'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Clássico
-                  </button>
-                </div>
-              )}
-              {studioMode === 'artes' && artFrameTemplate === 'fortnews_editorial' && (
+                )}
+                {studioMode === 'capas' && uploadedVideoUrl && (
+                  <div className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setCapasPreviewView('canvas')}
+                      className={`rounded-md px-2 py-1 font-semibold cursor-pointer ${
+                        capasPreviewView === 'canvas'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Capa PNG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCapasPreviewView('video')}
+                      className={`rounded-md px-2 py-1 font-semibold cursor-pointer ${
+                        capasPreviewView === 'video'
+                          ? 'bg-[#fa6607] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Vídeo Carregado
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setShowPhotoOrangeGradient((prev) => !prev)}
-                  title="Ativar ou remover o degradê laranja na base da foto"
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    showPhotoOrangeGradient
-                      ? 'border-[#fa6607]/60 bg-[#fa6607]/15 text-[#fa6607] hover:bg-[#fa6607]/25'
-                      : 'border-white/15 bg-[#0A0A0A] text-zinc-300 hover:border-white/30 hover:text-white'
-                  }`}
+                  onClick={handleDownloadJpg}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#16161A] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-[#fa6607]/60 hover:text-white cursor-pointer"
                 >
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  {showPhotoOrangeGradient ? 'Degradê Laranja: Ativo' : 'Degradê Laranja: Oculto'}
+                  <Download className="h-3 w-3 text-[#fa6607]" />
+                  JPG (Portal)
                 </button>
-              )}
-              {studioMode === 'capas' && uploadedVideoUrl && (
-                <div className="inline-flex rounded-lg border border-white/15 bg-[#0A0A0A] p-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setCapasPreviewView('canvas')}
-                    className={`rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
-                      capasPreviewView === 'canvas'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Capa PNG
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCapasPreviewView('video')}
-                    className={`rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
-                      capasPreviewView === 'video'
-                        ? 'bg-[#fa6607] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Vídeo Carregado
-                  </button>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={handleDownloadJpg}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#16161A] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#fa6607]/60 hover:text-white cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5 text-[#fa6607]" />
-                JPG (Portal)
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadPng}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download PNG
-              </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPng}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+                >
+                  <Download className="h-3 w-3" />
+                  Download PNG
+                </button>
+              </div>
             </div>
-          </div>
-
-          <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#08080A] p-3 gap-3">
+          }
+        >
+          <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#08080A] p-2.5 gap-3">
             <canvas
               ref={canvasRef}
-              className={`max-h-[600px] w-auto max-w-full rounded-lg shadow-2xl border border-white/10 ${
+              className={`${
+                isPreviewFloating ? 'max-h-[46vh]' : 'max-h-[58vh]'
+              } w-auto max-w-full rounded-lg shadow-2xl border border-white/10 ${
                 studioMode === 'capas' && uploadedVideoUrl && capasPreviewView === 'video'
                   ? 'hidden'
                   : 'block'
@@ -5091,7 +5111,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
                   controls
                   playsInline
                   onLoadedMetadata={handleVideoLoadedMetadata}
-                  className="max-h-[540px] w-auto max-w-full rounded-lg border border-white/15 bg-black shadow-2xl"
+                  className={`${
+                    isPreviewFloating ? 'max-h-[42vh]' : 'max-h-[52vh]'
+                  } w-auto max-w-full rounded-lg border border-white/15 bg-black shadow-2xl`}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 w-full rounded-lg border border-white/10 bg-[#121215] px-3 py-2 text-xs">
                   <span className="text-zinc-300 truncate max-w-[60%]">
@@ -5140,7 +5162,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </FloatingPreviewDock>
       </div>
       </>
       )}
