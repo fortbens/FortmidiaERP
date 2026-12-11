@@ -25,6 +25,7 @@ import {
 import { FloatingHorizontalScroll } from '../FloatingHorizontalScroll';
 import { MediaFrame } from '../MediaFrame';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 import { SiteAdSlot } from '../public/SiteAdSlot';
 
 const AD_TYPES: AdvertisingType[] = [
@@ -789,12 +790,21 @@ export const AdvertisingModule: React.FC = () => {
                 </div>
               </div>
 
-              {/* Pré-visualização ao Vivo */}
-              <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Pré-visualização em Tempo Real · {POSITION_LABELS[bannerPosition]}
-                  </span>
+              {/* Pré-visualização ao Vivo Flutuante */}
+              <FloatingPreviewDock
+                dockedClassName="w-full"
+                defaultFloating
+                defaultSize="md"
+                reserveSpaceWhenFloating={false}
+                initialAnchor="bottom-right"
+                title={
+                  <>
+                    <Eye className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
+                    <span>Pré-visualização em Tempo Real · {POSITION_LABELS[bannerPosition]}</span>
+                  </>
+                }
+                subtitle="Arraste ou encaixe para conferir o banner enquanto edita"
+                headerActions={
                   <div className="inline-flex rounded-md border border-white/10 bg-[#141417] p-0.5 text-[11px]">
                     <button
                       type="button"
@@ -819,9 +829,10 @@ export const AdvertisingModule: React.FC = () => {
                       Tema FortMídia (Escuro)
                     </button>
                   </div>
-                </div>
+                }
+              >
                 <div
-                  className={`rounded-lg p-4 ${
+                  className={`rounded-lg p-3 ${
                     previewTheme === 'light' ? 'bg-[#F4F5F7]' : 'bg-[#0A0A0A]'
                   }`}
                 >
@@ -834,7 +845,7 @@ export const AdvertisingModule: React.FC = () => {
                     />
                   </div>
                 </div>
-              </div>
+              </FloatingPreviewDock>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">

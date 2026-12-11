@@ -754,7 +754,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const [videoLoadError, setVideoLoadError] = useState<string | null>(null);
   const [isDragOverUpload, setIsDragOverUpload] = useState(false);
   const [isDragOverPreview, setIsDragOverPreview] = useState(false);
-  const [isPreviewFloating, setIsPreviewFloating] = useState(false);
+  const [isPreviewFloating, setIsPreviewFloating] = useState(true);
 
   // Background Export State (no watching required, progress tracked)
   const [isExporting, setIsExporting] = useState(false);
@@ -2260,9 +2260,9 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       </div>
 
       {/* Main 2-Column Workspace: Left Controls + Right Sticky/Floating Live 9:16 Preview */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-12 items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         {/* LEFT COLUMN: Controls */}
-        <div className={`${isPreviewFloating ? 'md:col-span-12' : 'md:col-span-7'} space-y-5`}>
+        <div className="lg:col-span-7 space-y-5">
           {/* 1. Upload de Vídeo ou Foto (com Drag & Drop) */}
           <div
             onDragEnter={handleUploadDragEnter}
@@ -2776,7 +2776,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
 
         {/* RIGHT COLUMN: Sticky / Floating Live 9:16 Preview + Player + 3 Export Actions */}
         <FloatingPreviewDock
-          dockedClassName="md:col-span-5"
+          dockedClassName="lg:col-span-5"
           isFloating={isPreviewFloating}
           onFloatingChange={setIsPreviewFloating}
           defaultSize="md"

@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 
 export interface InstagramAccountInfo {
   igUserId: string;
@@ -749,28 +750,34 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
           </div>
         </div>
 
-        {/* Right: Visual Preview */}
-        <div className="lg:col-span-5 rounded-2xl border border-white/10 bg-[#121215] p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <span className="text-xs font-bold text-white">
-              Prévia da Publicação ({target === 'story' ? 'Stories 9:16' : 'Instagram'})
-            </span>
-            {selectedAccount && (
-              <span className="text-[11px] font-semibold text-pink-300">
-                @{selectedAccount.username}
+        {/* Right: Floating Visual Preview */}
+        <FloatingPreviewDock
+          dockedClassName="lg:col-span-5"
+          defaultFloating
+          defaultSize="md"
+          title={
+            <>
+              <Instagram className="h-3.5 w-3.5 text-pink-400 shrink-0" aria-hidden="true" />
+              <span>
+                Prévia da Publicação ({target === 'story' ? 'Stories 9:16' : 'Instagram'})
               </span>
-            )}
-          </div>
-
-          <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#08080A] p-4 min-h-[260px]">
+            </>
+          }
+          subtitle={
+            selectedAccount
+              ? `@${selectedAccount.username} · Atualiza em tempo real`
+              : 'Instagram Feed & Stories · Atualiza em tempo real'
+          }
+        >
+          <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#08080A] p-3 min-h-[220px]">
             {(target === 'story' ? storyImageDataUrl || feedImageDataUrl : feedImageDataUrl) ? (
               <img
                 src={target === 'story' ? storyImageDataUrl || feedImageDataUrl : feedImageDataUrl}
                 alt="Prévia da arte selecionada para o Instagram"
-                className="max-h-[420px] w-auto max-w-full rounded-lg border border-white/10 shadow-2xl object-contain"
+                className="max-h-[42vh] w-auto max-w-full rounded-lg border border-white/10 shadow-2xl object-contain"
               />
             ) : (
-              <div className="text-center space-y-2 py-10 px-4">
+              <div className="text-center space-y-2 py-8 px-4">
                 <Instagram className="h-8 w-8 text-zinc-600 mx-auto" />
                 <p className="text-xs font-medium text-zinc-300">
                   Nenhuma arte carregada ainda
@@ -798,14 +805,14 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
           )}
 
           {(target === 'feed' || target === 'both') && caption.trim() && (
-            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3 text-[11px] text-zinc-300 whitespace-pre-line max-h-40 overflow-y-auto leading-relaxed">
+            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3 text-[11px] text-zinc-300 whitespace-pre-line max-h-36 overflow-y-auto leading-relaxed">
               <span className="font-bold text-white mr-1.5">
                 @{selectedAccount?.username || 'grupofortnews'}
               </span>
               {caption}
             </div>
           )}
-        </div>
+        </FloatingPreviewDock>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ import {
 import { aiApi } from '../../services/api';
 import { EditorialPauta } from '../../types/fortmidia';
 import { PautaSearchPicker } from './PautaSearchPicker';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 
 export const SOCIAL_PLATFORMS = [
   'Instagram Feed',
@@ -1015,16 +1016,36 @@ export const SocialCaptionStudio: React.FC<SocialCaptionStudioProps> = ({
             </div>
           </div>
 
-          {/* Final Combined Preview */}
-          <div className="rounded-lg border border-white/10 bg-[#08080A] p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-              <span>Prévia Exata da Cópia Final (Legenda + #)</span>
-              <span className="text-emerald-400">0 emojis</span>
-            </div>
-            <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-zinc-200 max-h-52 overflow-y-auto">
+          {/* Final Combined Floating Preview */}
+          <FloatingPreviewDock
+            dockedClassName="w-full"
+            defaultFloating
+            defaultSize="sm"
+            reserveSpaceWhenFloating={false}
+            initialAnchor="bottom-right"
+            title={
+              <>
+                <Hash className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
+                <span>Prévia Exata da Cópia Final (Legenda + #)</span>
+              </>
+            }
+            subtitle={`${cleanCaptionPreview.length} caracteres · ${parsedTags.length} hashtags · 0 emojis`}
+            headerActions={
+              <button
+                type="button"
+                onClick={() => handleCopy('all')}
+                disabled={!combinedFinalText}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#e55a00] disabled:opacity-50 cursor-pointer"
+              >
+                <Copy className="h-3 w-3" />
+                Copiar Legenda + Hashtags
+              </button>
+            }
+          >
+            <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-zinc-200 max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-[#08080A] p-3">
               {combinedFinalText || 'Nenhuma legenda preenchida ainda.'}
             </pre>
-          </div>
+          </FloatingPreviewDock>
         </div>
       </div>
     </div>

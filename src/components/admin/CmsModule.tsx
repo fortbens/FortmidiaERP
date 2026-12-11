@@ -29,6 +29,7 @@ import { processUploadedLogo, processUploadedPhoto } from '../../utils/imageUplo
 import { MediaFrame } from '../MediaFrame';
 import { FortMidiaLogo } from '../FortMidiaLogo';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 import { CmsFaviconVideosTab } from './CmsFaviconVideosTab';
 
 type CmsSubTab =
@@ -1783,11 +1784,19 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
             </div>
           </div>
 
-          {/* Live Card Preview inside CMS */}
-          <div className="lg:col-span-5 rounded-xl border border-white/10 bg-[#111114] p-6">
-            <div className="text-xs font-medium text-zinc-400 mb-3">
-              Prévia em Tempo Real do Pop-up
-            </div>
+          {/* Live Floating Card Preview inside CMS */}
+          <FloatingPreviewDock
+            dockedClassName="lg:col-span-5"
+            defaultFloating
+            defaultSize="md"
+            title={
+              <>
+                <Eye className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
+                <span>Prévia em Tempo Real do Pop-up</span>
+              </>
+            }
+            subtitle="Atualiza conforme você edita o aviso promocional"
+          >
             <div className="overflow-hidden rounded-xl border border-white/15 bg-[#0C0C0E]">
               {popupConfig.imageUrl && (
                 <div className="h-44 w-full overflow-hidden border-b border-white/10">
@@ -1815,7 +1824,7 @@ export const CmsModule: React.FC<CmsModuleProps> = ({
                 </div>
               </div>
             </div>
-          </div>
+          </FloatingPreviewDock>
         </div>
       )}
 

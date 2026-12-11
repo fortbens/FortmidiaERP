@@ -31,6 +31,7 @@ import {
 } from '../../utils/videoEmbed';
 import { MediaFrame } from '../MediaFrame';
 import { ImageUploadDropzone } from '../ui/ImageUploadDropzone';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 
 interface CmsFaviconVideosTabProps {
   onNotice: (msg: string) => void;
@@ -173,6 +174,9 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
     }
   };
   const [fnDescription, setFnDescription] = useState('');
+  const [floatingVideoPreview, setFloatingVideoPreview] = useState<
+    'none' | 'fortmidia' | 'fortnews'
+  >('none');
 
   const handleForceSaveSection = async (sectionId: string, customSuccessMsg?: string) => {
     setSavingSection(sectionId);
@@ -694,16 +698,27 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <div className="text-[11px] font-medium text-zinc-400 mb-1.5">
-              Prévia ao Vivo (Hero FortMídia)
-            </div>
+          <FloatingPreviewDock
+            dockedClassName="lg:col-span-5"
+            isFloating={floatingVideoPreview === 'fortmidia'}
+            onFloatingChange={(floating) =>
+              setFloatingVideoPreview(floating ? 'fortmidia' : 'none')
+            }
+            defaultSize="md"
+            title={
+              <>
+                <Film className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
+                <span>Prévia ao Vivo (Hero FortMídia)</span>
+              </>
+            }
+            subtitle="Acompanha a rolagem ou flutua sobre a tela"
+          >
             <VideoPreviewPlayer
               videoUrl={siteSettings.heroVideoUrl}
               posterUrl={siteSettings.heroVideoPosterUrl}
               title={siteSettings.heroVideoTitle || 'Vídeo Institucional FortMídia'}
             />
-          </div>
+          </FloatingPreviewDock>
         </div>
 
         {/* FortMídia Additional Videos Playlist */}
@@ -1066,16 +1081,27 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <div className="text-[11px] font-medium text-zinc-400 mb-1.5">
-              Prévia ao Vivo (FortNews TV)
-            </div>
+          <FloatingPreviewDock
+            dockedClassName="lg:col-span-5"
+            isFloating={floatingVideoPreview === 'fortnews'}
+            onFloatingChange={(floating) =>
+              setFloatingVideoPreview(floating ? 'fortnews' : 'none')
+            }
+            defaultSize="md"
+            title={
+              <>
+                <Tv className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
+                <span>Prévia ao Vivo (FortNews TV)</span>
+              </>
+            }
+            subtitle="Acompanha a rolagem ou flutua sobre a tela"
+          >
             <VideoPreviewPlayer
               videoUrl={newsPortalSettings.featuredVideoUrl}
               posterUrl={newsPortalSettings.featuredVideoPosterUrl}
               title={newsPortalSettings.featuredVideoTitle || 'FortNews TV'}
             />
-          </div>
+          </FloatingPreviewDock>
         </div>
 
         {/* FortNews Additional Playlist */}

@@ -345,7 +345,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
     activeOperator.hierarchyLevel === 1;
 
   const [studioMode, setStudioMode] = useState<StudioMode>('artes');
-  const [isPreviewFloating, setIsPreviewFloating] = useState<boolean>(false);
+  const [isPreviewFloating, setIsPreviewFloating] = useState<boolean>(true);
   const [selectedPautaId, setSelectedPautaId] = useState<string>(initialPautaId || '');
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     marketingPresets[0]?.id || 'preset-fortnews'
@@ -2551,13 +2551,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       </div>
 
       {/* Main Editor + Sticky / Floating Canvas Preview */}
-      <div className="grid gap-6 md:grid-cols-12 items-start">
+      <div className="grid gap-6 lg:grid-cols-12 items-start">
         {/* Left Controls */}
-        <div
-          className={`${
-            isPreviewFloating ? 'md:col-span-12' : 'md:col-span-6'
-          } rounded-xl border border-white/10 bg-[#121215] overflow-hidden`}
-        >
+        <div className="lg:col-span-6 rounded-xl border border-white/10 bg-[#121215] overflow-hidden">
           <div className="flex border-b border-white/10 bg-[#0D0D10] p-1.5 gap-1">
             <button
               type="button"
@@ -4981,7 +4977,7 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
 
         {/* Right Sticky / Floating Live WYSIWYG Canvas Preview */}
         <FloatingPreviewDock
-          dockedClassName="md:col-span-6"
+          dockedClassName="lg:col-span-6"
           isFloating={isPreviewFloating}
           onFloatingChange={setIsPreviewFloating}
           defaultSize="lg"

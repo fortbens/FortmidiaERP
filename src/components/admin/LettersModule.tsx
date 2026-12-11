@@ -25,6 +25,7 @@ import {
   OFFICIAL_FORTNEWS_LOGO_URL,
   isOfficialFortNewsLogo,
 } from '../FortMidiaLogo';
+import { FloatingPreviewDock } from '../ui/FloatingPreviewDock';
 
 const LETTER_TYPE_LABELS: Record<OfficialLetterType, string> = {
   convite_melhores_ano: 'Convite Concurso / Premiação',
@@ -1134,55 +1135,60 @@ export const LettersModule: React.FC = () => {
           )}
         </div>
 
-        {/* Right column: Live A4 Print Preview + PDF & Copy actions */}
-        <div className="lg:col-span-6 space-y-4 lg:sticky lg:top-20">
-          {selectedLetter && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#111114] p-3.5">
-                <div className="flex items-center gap-2 text-xs text-zinc-300">
-                  <Sparkles className="h-4 w-4 text-[#D4AF37]" aria-hidden="true" />
-                  <span>
-                    Pré-visualização Papel Timbrado A4 (
-                    {selectedBrand === 'ambos'
-                      ? 'FortMídia + FortNews'
-                      : selectedBrand === 'fortnews'
-                        ? 'FortNews'
-                        : 'FortMídia'}
-                    )
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {selectedLetter.referencePdfUrl && (
-                    <a
-                      href={selectedLetter.referencePdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      PDF Original (Anexo)
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleCopyWhatsAppText}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/5 cursor-pointer whitespace-nowrap"
+        {/* Right column: Floating Live A4 Print Preview + PDF & Copy actions */}
+        {selectedLetter ? (
+          <FloatingPreviewDock
+            dockedClassName="lg:col-span-6"
+            defaultFloating
+            defaultSize="lg"
+            title={
+              <>
+                <Sparkles className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" aria-hidden="true" />
+                <span>
+                  Pré-visualização Papel Timbrado A4 (
+                  {selectedBrand === 'ambos'
+                    ? 'FortMídia + FortNews'
+                    : selectedBrand === 'fortnews'
+                      ? 'FortNews'
+                      : 'FortMídia'}
+                  )
+                </span>
+              </>
+            }
+            subtitle="Atualiza em tempo real conforme você edita o ofício"
+            headerActions={
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedLetter.referencePdfUrl && (
+                  <a
+                    href={selectedLetter.referencePdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
                   >
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    Copiar Texto
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportingPdf}
-                    onClick={handleDownloadPdf}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    {exportingPdf ? 'Gerando PDF...' : 'Baixar PDF Oficial'}
-                  </button>
-                </div>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    PDF Original
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyWhatsAppText}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/5 cursor-pointer whitespace-nowrap"
+                >
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                  Copiar Texto
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingPdf}
+                  onClick={handleDownloadPdf}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="h-3 w-3" aria-hidden="true" />
+                  {exportingPdf ? 'Gerando PDF...' : 'Baixar PDF Oficial'}
+                </button>
               </div>
-
+            }
+          >
               {/* A4 White Paper Simulation */}
               <div className="overflow-hidden rounded-xl border border-white/15 bg-white text-zinc-900 shadow-2xl">
                 <div className="flex h-1.5 w-full">
@@ -1393,9 +1399,10 @@ export const LettersModule: React.FC = () => {
                   </div>
                 </div>
               </div>
-            </>
-          )}
-        </div>
+          </FloatingPreviewDock>
+        ) : (
+          <div className="lg:col-span-6" />
+        )}
       </div>
     </div>
   );
