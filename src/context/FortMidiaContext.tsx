@@ -1119,10 +1119,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             ...INITIAL_SITE_ADS_CONFIG,
             ...(parsed.siteAdsConfig ?? {}),
           },
-          classifiedListings:
-            Array.isArray(parsed.classifiedListings) && parsed.classifiedListings.length > 0
-              ? parsed.classifiedListings
-              : INITIAL_CLASSIFIED_LISTINGS,
+          classifiedListings: Array.isArray(parsed.classifiedListings)
+            ? parsed.classifiedListings
+            : INITIAL_CLASSIFIED_LISTINGS,
           awardConfig: parsed.awardConfig
             ? { ...INITIAL_AWARD_EDITION_CONFIG, ...parsed.awardConfig }
             : INITIAL_AWARD_EDITION_CONFIG,
@@ -1469,13 +1468,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 ? hydratePautasWithInternalCodes(publicNewsRes.data.items)
                 : [],
             classifiedListings:
-              publicClassifiedsRes.ok &&
-              Array.isArray(publicClassifiedsRes.data?.items) &&
-              publicClassifiedsRes.data.items.length > 0
+              publicClassifiedsRes.ok && Array.isArray(publicClassifiedsRes.data?.items)
                 ? publicClassifiedsRes.data.items
-                : prev.classifiedListings.length > 0
-                  ? prev.classifiedListings
-                  : INITIAL_CLASSIFIED_LISTINGS,
+                : Array.isArray(publicSnapshot?.classifiedListings)
+                  ? publicSnapshot.classifiedListings
+                  : [],
             awardConfig:
               publicAwardsRes.ok && publicAwardsRes.data?.config
                 ? { ...INITIAL_AWARD_EDITION_CONFIG, ...publicAwardsRes.data.config }
@@ -1851,13 +1848,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             clientTasks: nextTasks !== null ? nextTasks : [],
             notifications: Array.isArray(snapshot?.notifications) ? snapshot.notifications : [],
             classifiedListings:
-              nextClassifieds !== null && nextClassifieds.length > 0
+              nextClassifieds !== null
                 ? nextClassifieds
-                : snapshot?.classifiedListings && snapshot.classifiedListings.length > 0
+                : Array.isArray(snapshot?.classifiedListings)
                   ? snapshot.classifiedListings
-                  : prev.classifiedListings.length > 0
-                    ? prev.classifiedListings
-                    : INITIAL_CLASSIFIED_LISTINGS,
+                  : [],
             awardConfig:
               awardsAdminRes.ok && awardsAdminRes.data?.config
                 ? { ...INITIAL_AWARD_EDITION_CONFIG, ...awardsAdminRes.data.config }
@@ -5026,6 +5021,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const updateClassified = (id: string, patch: Partial<ClassifiedListing>) => {
+    const previous = stateRef.current.classifiedListings.find((c) => c.id === id);
     const nowStamp = `${new Date().toLocaleDateString('pt-BR')} · ${new Date().toLocaleTimeString(
       'pt-BR',
       { hour: '2-digit', minute: '2-digit' }
@@ -5036,9 +5032,15 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         c.id === id ? { ...c, ...patch, updatedAt: nowStamp } : c
       ),
     }));
-    if (apiMode === 'online') {
-      void classifiedsApi.update(id, patch);
-    }
+    runApiMutation('atualizar anúncio na Feira do Rolo', () => classifiedsApi.update(id, patch), {
+      onRollback: () => {
+        if (!previous) return;
+        setState((prev) => ({
+          ...prev,
+          classifiedListings: prev.classifiedListings.map((c) => (c.id === id ? previous : c)),
+        }));
+      },
+    });
   };
 
   const moderateClassified: FortMidiaContextValue['moderateClassified'] = (
@@ -5125,13 +5127,19 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteClassified = (id: string) => {
+    const previousList = stateRef.current.classifiedListings;
     setState((prev) => ({
       ...prev,
       classifiedListings: prev.classifiedListings.filter((c) => c.id !== id),
     }));
-    if (apiMode === 'online') {
-      void classifiedsApi.remove(id);
-    }
+    runApiMutation('excluir anúncio da Feira do Rolo', () => classifiedsApi.remove(id), {
+      onRollback: () => {
+        setState((prev) => ({
+          ...prev,
+          classifiedListings: previousList,
+        }));
+      },
+    });
   };
 
   /* ============================================================================

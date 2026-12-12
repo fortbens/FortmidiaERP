@@ -176,7 +176,7 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
   const [fnDescription, setFnDescription] = useState('');
   const [floatingVideoPreview, setFloatingVideoPreview] = useState<
     'none' | 'fortmidia' | 'fortnews'
-  >('none');
+  >('fortmidia');
 
   const handleForceSaveSection = async (sectionId: string, customSuccessMsg?: string) => {
     setSavingSection(sectionId);
@@ -704,7 +704,9 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
             onFloatingChange={(floating) =>
               setFloatingVideoPreview(floating ? 'fortmidia' : 'none')
             }
-            defaultSize="md"
+            defaultSize="sm"
+            reserveSpaceWhenFloating={false}
+            initialAnchor="bottom-right"
             title={
               <>
                 <Film className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />
@@ -1087,7 +1089,9 @@ export const CmsFaviconVideosTab: React.FC<CmsFaviconVideosTabProps> = ({
             onFloatingChange={(floating) =>
               setFloatingVideoPreview(floating ? 'fortnews' : 'none')
             }
-            defaultSize="md"
+            defaultSize="sm"
+            reserveSpaceWhenFloating={false}
+            initialAnchor="bottom-right"
             title={
               <>
                 <Tv className="h-3.5 w-3.5 text-[#fa6607] shrink-0" aria-hidden="true" />

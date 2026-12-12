@@ -71,6 +71,9 @@ export const FloatingPreviewDock: React.FC<FloatingPreviewDockProps> = ({
   const [minimized, setMinimized] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const dragOriginRef = useRef<{
@@ -120,6 +123,7 @@ export const FloatingPreviewDock: React.FC<FloatingPreviewDockProps> = ({
   useEffect(() => {
     if (!isFloating) return;
     const handleResize = () => {
+      setViewportWidth(window.innerWidth);
       setPos((prev) => {
         if (!prev) return prev;
         return clampPosition(prev.x, prev.y, size);
@@ -166,10 +170,7 @@ export const FloatingPreviewDock: React.FC<FloatingPreviewDockProps> = ({
     }
   };
 
-  const floatingWidth =
-    typeof window !== 'undefined'
-      ? Math.min(SIZE_WIDTH_MAP[size], window.innerWidth - 24)
-      : SIZE_WIDTH_MAP[size];
+  const floatingWidth = Math.min(SIZE_WIDTH_MAP[size], Math.max(260, viewportWidth - 24));
 
   const floatingStyle: React.CSSProperties | undefined =
     isFloating && !minimized
@@ -180,14 +181,14 @@ export const FloatingPreviewDock: React.FC<FloatingPreviewDockProps> = ({
           right: pos ? undefined : '18px',
           width: `${floatingWidth}px`,
           maxHeight: 'calc(100vh - 92px)',
-          zIndex: 50,
+          zIndex: 80,
         }
       : isFloating && minimized
         ? {
             position: 'fixed',
             right: '18px',
             bottom: '18px',
-            zIndex: 50,
+            zIndex: 80,
           }
         : undefined;
 
