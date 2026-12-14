@@ -3563,8 +3563,18 @@ if ($resource === 'outdoors') {
 
     if (($method === 'PUT' || $method === 'PATCH') && $itemId) {
         $b = readJsonBody();
-        $patch = buildOutdoorDbRow($b, false);
-        updateFilteredRow($pdo, 'outdoor_points', $itemId, $patch);
+        $existsStmt = $pdo->prepare('SELECT id FROM outdoor_points WHERE id = :id LIMIT 1');
+        $existsStmt->execute([':id' => $itemId]);
+        $exists = (bool) $existsStmt->fetch();
+
+        if ($exists) {
+            $patch = buildOutdoorDbRow($b, false);
+            updateFilteredRow($pdo, 'outdoor_points', $itemId, $patch);
+        } else {
+            $row = buildOutdoorDbRow(array_merge($b, ['id' => $itemId]), true);
+            insertFilteredRow($pdo, 'outdoor_points', $row, false);
+        }
+
         $stmt = $pdo->prepare('SELECT * FROM outdoor_points WHERE id = :id LIMIT 1');
         $stmt->execute([':id' => $itemId]);
         $saved = $stmt->fetch();

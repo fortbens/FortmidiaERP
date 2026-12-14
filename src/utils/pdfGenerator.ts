@@ -674,7 +674,7 @@ export async function buildOfficialPriceTablePdfDoc(
       'Reserva de pontos de Outdoor e datas de estúdio mediante aprovação formal de orçamento ou assinatura de contrato.',
     ],
     senderName = 'Emerson Carneiro dos Santos',
-    senderRole = 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / FortNews',
+    senderRole = 'Diretor Comercial · Grupo FortMídia / FortNews',
     senderPhone = '(11) 95779-2424',
     senderEmail = OFFICIAL_CONTACT_EMAIL,
     includeCatalog,
@@ -1118,7 +1118,10 @@ export async function buildOfficialPriceTablePdfDoc(
   doc.setFontSize(8.1);
   doc.setTextColor(80, 80, 90);
   doc.text(
-    senderRole || 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / FortNews',
+    (senderRole || 'Diretor Comercial · Grupo FortMídia / FortNews').replace(
+      /super\s*admin(\s*\/\s*diretoria)?/gi,
+      'Diretor Comercial'
+    ),
     16,
     y + 14
   );

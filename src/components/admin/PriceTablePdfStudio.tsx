@@ -136,12 +136,13 @@ export const PriceTablePdfStudio: React.FC<PriceTablePdfStudioProps> = ({
   const [senderName, setSenderName] = useState(
     () => activeOperator?.name || 'Emerson Carneiro dos Santos'
   );
-  const [senderRole, setSenderRole] = useState(
-    () =>
-      activeOperator?.role
-        ? `${activeOperator.role} · Grupo FortMídia / FortNews`
-        : 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / FortNews'
-  );
+  const [senderRole, setSenderRole] = useState(() => {
+    const rawRole = activeOperator?.role?.trim() ?? '';
+    if (!rawRole || /super\s*admin/i.test(rawRole)) {
+      return 'Diretor Comercial · Grupo FortMídia / FortNews';
+    }
+    return `${rawRole} · Grupo FortMídia / FortNews`;
+  });
   const [senderPhone, setSenderPhone] = useState(
     () => activeOperator?.phone || '(11) 95779-2424'
   );

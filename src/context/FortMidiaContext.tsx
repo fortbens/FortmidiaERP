@@ -241,7 +241,10 @@ interface FortMidiaContextValue extends FortMidiaState {
   updateCatalogItem: (id: string, patch: Partial<BudgetCatalogItem>) => void;
   deleteCatalogItem: (id: string) => void;
   addOutdoorPoint: (point: Omit<OutdoorPoint, 'id'>) => void;
-  updateOutdoorPoint: (id: string, patch: Partial<OutdoorPoint>) => void;
+  updateOutdoorPoint: (
+    id: string,
+    patch: Partial<OutdoorPoint>
+  ) => Promise<{ ok: boolean; error?: string }>;
   deleteOutdoorPoint: (id: string) => void;
 
   /* Equipe, Hierarquia & Permissões */
@@ -3254,15 +3257,67 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   };
 
-  const updateOutdoorPoint = (id: string, patch: Partial<OutdoorPoint>) => {
+  const updateOutdoorPoint = async (
+    id: string,
+    patch: Partial<OutdoorPoint>
+  ): Promise<{ ok: boolean; error?: string }> => {
     const prevPoints = stateRef.current.outdoorPoints;
+    const currentPoint = prevPoints.find((o) => o.id === id);
+    if (!currentPoint) {
+      return { ok: false, error: 'Ponto de outdoor não encontrado.' };
+    }
+
+    const updatedPoint: OutdoorPoint = { ...currentPoint, ...patch };
+    const nextPoints = prevPoints.map((o) => (o.id === id ? updatedPoint : o));
+    const nextState: FortMidiaState = { ...stateRef.current, outdoorPoints: nextPoints };
+
     setState((prev) => ({
       ...prev,
       outdoorPoints: prev.outdoorPoints.map((o) => (o.id === id ? { ...o, ...patch } : o)),
     }));
-    runApiMutation('atualizar ponto de outdoor', () => campaignsApi.updateOutdoor(id, patch), {
-      onRollback: () => setState((prev) => ({ ...prev, outdoorPoints: prevPoints })),
-    });
+
+    if (apiModeRef.current === 'offline') {
+      persistStateSafely(nextState);
+      return { ok: true };
+    }
+
+    if (!hasApiSession()) {
+      setState((prev) => ({ ...prev, outdoorPoints: prevPoints }));
+      const error =
+        'Não foi possível atualizar ponto de outdoor: sessão sem autenticação ativa na API. Faça login novamente.';
+      setApiSyncMessage(null);
+      setApiSyncError(error);
+      return { ok: false, error };
+    }
+
+    // Envia o objeto completo para garantir atualização de todas as colunas e upsert seguro no MySQL
+    const res = await campaignsApi.updateOutdoor(id, updatedPoint);
+
+    if (!res.ok) {
+      if (res.status === 404) {
+        flushSnapshotNow(nextState, 'salvar pontos de outdoor');
+        return { ok: true };
+      }
+      if (apiModeRef.current === 'online' || !res.networkUnavailable) {
+        setState((prev) => ({ ...prev, outdoorPoints: prevPoints }));
+        reportApiError('atualizar ponto de outdoor', res);
+        return { ok: false, error: res.error || 'Falha ao salvar alterações do outdoor.' };
+      }
+      return { ok: true };
+    }
+
+    // Se o registro ainda não existia na tabela outdoor_points do MySQL, cria automaticamente
+    if (!res.data?.item) {
+      const createRes = await campaignsApi.createOutdoor(updatedPoint);
+      if (!createRes.ok && (apiModeRef.current === 'online' || !createRes.networkUnavailable)) {
+        setState((prev) => ({ ...prev, outdoorPoints: prevPoints }));
+        reportApiError('gravar ponto de outdoor', createRes);
+        return { ok: false, error: createRes.error || 'Falha ao gravar ponto de outdoor no banco.' };
+      }
+    }
+
+    setApiSyncError(null);
+    return { ok: true };
   };
 
   const deleteOutdoorPoint = (id: string) => {

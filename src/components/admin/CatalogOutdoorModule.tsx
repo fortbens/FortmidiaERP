@@ -5,6 +5,8 @@ import {
   MapPin,
   Package,
   Plus,
+  RotateCcw,
+  Save,
   Search,
   Send,
   Trash2,
@@ -16,6 +18,7 @@ import {
   CimbajuCity,
   OutdoorAvailability,
   OutdoorLighting,
+  OutdoorPoint,
 } from '../../types/fortmidia';
 import {
   downloadOutdoorInventoryPdf,
@@ -114,9 +117,137 @@ export const CatalogOutdoorModule: React.FC = () => {
   const [selectedMapPointId, setSelectedMapPointId] = useState<string | null>(null);
   const [pickCoordsOnMap, setPickCoordsOnMap] = useState(false);
 
+  // Draft editing state for existing Outdoors (prevents per-keystroke PUT spam and enables explicit Save)
+  const [outdoorDrafts, setOutdoorDrafts] = useState<Record<string, Partial<OutdoorPoint>>>({});
+  const [savingOutdoorId, setSavingOutdoorId] = useState<string | null>(null);
+  const [savedOutdoorId, setSavedOutdoorId] = useState<string | null>(null);
+  const [savingAllOutdoors, setSavingAllOutdoors] = useState(false);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+
   const showTempNotice = (msg: string) => {
+    setErrorNotice(null);
     setNotice(msg);
     window.setTimeout(() => setNotice(null), 3500);
+  };
+
+  const showTempError = (msg: string) => {
+    setNotice(null);
+    setErrorNotice(msg);
+    window.setTimeout(() => setErrorNotice(null), 5000);
+  };
+
+  const getEffectiveOutdoor = (point: OutdoorPoint): OutdoorPoint => {
+    const draft = outdoorDrafts[point.id];
+    return draft ? { ...point, ...draft } : point;
+  };
+
+  const patchOutdoorDraft = (id: string, patch: Partial<OutdoorPoint>) => {
+    setOutdoorDrafts((prev) => ({
+      ...prev,
+      [id]: { ...(prev[id] ?? {}), ...patch },
+    }));
+  };
+
+  const hasOutdoorDraftChanges = (point: OutdoorPoint): boolean => {
+    const draft = outdoorDrafts[point.id];
+    if (!draft) return false;
+    const keys = Object.keys(draft) as Array<keyof OutdoorPoint>;
+    return keys.some((key) => {
+      const a = draft[key] ?? '';
+      const b = point[key] ?? '';
+      return a !== b;
+    });
+  };
+
+  const dirtyOutdoorPoints = useMemo(
+    () => outdoorPoints.filter((pt) => hasOutdoorDraftChanges(pt)),
+    [outdoorPoints, outdoorDrafts]
+  );
+
+  const handleDiscardOutdoorDraft = (id: string) => {
+    setOutdoorDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const handleSaveOutdoor = async (point: OutdoorPoint) => {
+    const merged = getEffectiveOutdoor(point);
+    setSavingOutdoorId(point.id);
+    try {
+      const res = await updateOutdoorPoint(point.id, {
+        code: merged.code.trim() || point.code,
+        title: merged.title.trim() || point.title,
+        city: merged.city,
+        address: merged.address.trim(),
+        dimensions: merged.dimensions.trim() || '9x3m',
+        lighting: merged.lighting,
+        bimonthlyPrice: Math.max(0, Number(merged.bimonthlyPrice) || 0),
+        availability: merged.availability,
+        currentAdvertiser: merged.currentAdvertiser?.trim() || undefined,
+        availableFrom: merged.availableFrom || undefined,
+        lat: Number(merged.lat) || point.lat,
+        lng: Number(merged.lng) || point.lng,
+        notes: merged.notes?.trim() || undefined,
+      });
+      if (res.ok) {
+        handleDiscardOutdoorDraft(point.id);
+        setSavedOutdoorId(point.id);
+        window.setTimeout(() => {
+          setSavedOutdoorId((curr) => (curr === point.id ? null : curr));
+        }, 2800);
+        showTempNotice(`Outdoor ${merged.code} salvo com sucesso! As alterações permanecerão após atualizar a página.`);
+      } else {
+        showTempError(res.error || `Não foi possível salvar o outdoor ${merged.code}.`);
+      }
+    } finally {
+      setSavingOutdoorId(null);
+    }
+  };
+
+  const handleSaveAllOutdoors = async () => {
+    if (dirtyOutdoorPoints.length === 0) return;
+    setSavingAllOutdoors(true);
+    let savedCount = 0;
+    let lastError: string | null = null;
+    try {
+      for (const point of dirtyOutdoorPoints) {
+        const merged = getEffectiveOutdoor(point);
+        const res = await updateOutdoorPoint(point.id, {
+          code: merged.code.trim() || point.code,
+          title: merged.title.trim() || point.title,
+          city: merged.city,
+          address: merged.address.trim(),
+          dimensions: merged.dimensions.trim() || '9x3m',
+          lighting: merged.lighting,
+          bimonthlyPrice: Math.max(0, Number(merged.bimonthlyPrice) || 0),
+          availability: merged.availability,
+          currentAdvertiser: merged.currentAdvertiser?.trim() || undefined,
+          availableFrom: merged.availableFrom || undefined,
+          lat: Number(merged.lat) || point.lat,
+          lng: Number(merged.lng) || point.lng,
+          notes: merged.notes?.trim() || undefined,
+        });
+        if (res.ok) {
+          savedCount += 1;
+          handleDiscardOutdoorDraft(point.id);
+        } else {
+          lastError = res.error || `Erro ao salvar ${merged.code}`;
+        }
+      }
+      if (lastError) {
+        showTempError(
+          `${savedCount} outdoor(s) salvo(s), mas houve erro em um item: ${lastError}`
+        );
+      } else {
+        showTempNotice(
+          `${savedCount} outdoor(s) salvo(s) com sucesso! Alterações gravadas permanentemente.`
+        );
+      }
+    } finally {
+      setSavingAllOutdoors(false);
+    }
   };
 
   const filteredCatalog = useMemo(() => {
@@ -302,6 +433,12 @@ export const CatalogOutdoorModule: React.FC = () => {
         <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-300">
           <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{notice}</span>
+        </div>
+      )}
+
+      {errorNotice && (
+        <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-300">
+          <span>{errorNotice}</span>
         </div>
       )}
 
@@ -696,9 +833,13 @@ export const CatalogOutdoorModule: React.FC = () => {
               points={filteredOutdoors}
               selectedPointId={selectedMapPointId}
               onSelectPoint={(pt) => setSelectedMapPointId(pt ? pt.id : null)}
-              onQuickStatusChange={(id, availability) => {
-                updateOutdoorPoint(id, { availability });
-                showTempNotice('Disponibilidade do Outdoor atualizada pelo mapa.');
+              onQuickStatusChange={async (id, availability) => {
+                const res = await updateOutdoorPoint(id, { availability });
+                if (res.ok) {
+                  showTempNotice('Disponibilidade do Outdoor salva pelo mapa.');
+                } else {
+                  showTempError(res.error || 'Erro ao atualizar disponibilidade do Outdoor.');
+                }
               }}
               pickMode={showNewOutdoorForm && pickCoordsOnMap}
               pickedCoords={{
@@ -1020,157 +1161,331 @@ export const CatalogOutdoorModule: React.FC = () => {
             </form>
           )}
 
-          {/* Outdoors List with Inline Management */}
-          <div className="space-y-3">
-            {filteredOutdoors.map((point) => (
-              <div
-                key={point.id}
-                className="rounded-xl border border-white/10 bg-[#121215] p-5 space-y-4"
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-white/10 pb-3">
-                  <div className="space-y-1 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#D4AF37]">
-                        {point.code}
-                      </span>
-                      <span className="text-xs text-zinc-500">·</span>
-                      <span className="text-xs font-medium text-zinc-300">{point.city}</span>
-                      <span className="text-xs text-zinc-500">·</span>
-                      <span className="font-mono text-xs font-semibold text-white">
-                        {point.dimensions}
-                      </span>
-                    </div>
-                    <input
-                      type="text"
-                      value={point.title}
-                      onChange={(e) => updateOutdoorPoint(point.id, { title: e.target.value })}
-                      aria-label="Título do ponto de outdoor"
-                      className="w-full bg-transparent font-display text-base font-bold text-white focus:outline-none focus:underline"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedMapPointId(point.id);
-                        mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:border-[#FF6600] hover:text-[#FF6600] cursor-pointer"
-                    >
-                      <MapPin className="h-3 w-3" aria-hidden="true" />
-                      Pin no Mapa
-                    </button>
-                    <select
-                      value={point.availability}
-                      onChange={(e) =>
-                        updateOutdoorPoint(point.id, {
-                          availability: e.target.value as OutdoorAvailability,
-                        })
-                      }
-                      aria-label={`Disponibilidade de ${point.code}`}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${availBadgeStyle(
-                        point.availability
-                      )}`}
-                    >
-                      {OUTDOOR_AVAILABILITIES.map((av) => (
-                        <option key={av} value={av} className="bg-[#0A0A0A] text-white">
-                          {av}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => deleteOutdoorPoint(point.id)}
-                      aria-label={`Excluir outdoor ${point.code}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 text-zinc-400 hover:border-red-500/40 hover:text-red-400 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                  <div className="lg:col-span-2">
-                    <label className="block text-[10px] text-zinc-500 mb-1">
-                      Endereço Completo
-                    </label>
-                    <input
-                      type="text"
-                      value={point.address}
-                      onChange={(e) => updateOutdoorPoint(point.id, { address: e.target.value })}
-                      className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200 focus:border-[#FF6600] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] text-zinc-500 mb-1">Tamanho</label>
-                    <input
-                      type="text"
-                      value={point.dimensions}
-                      onChange={(e) =>
-                        updateOutdoorPoint(point.id, { dimensions: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] text-zinc-500 mb-1">Iluminação</label>
-                    <select
-                      value={point.lighting}
-                      onChange={(e) =>
-                        updateOutdoorPoint(point.id, {
-                          lighting: e.target.value as OutdoorLighting,
-                        })
-                      }
-                      className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-zinc-200"
-                    >
-                      {OUTDOOR_LIGHTINGS.map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] text-[#FF6600] font-medium mb-1">
-                      Valor Ciclo (R$)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={point.bimonthlyPrice}
-                      onChange={(e) =>
-                        updateOutdoorPoint(point.id, {
-                          bimonthlyPrice: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full rounded-lg border border-[#FF6600]/40 bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs font-bold text-white tabular-nums"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] text-zinc-500 mb-1">
-                      Anunciante / Liberação
-                    </label>
-                    <input
-                      type="text"
-                      value={point.currentAdvertiser ?? ''}
-                      onChange={(e) =>
-                        updateOutdoorPoint(point.id, {
-                          currentAdvertiser: e.target.value || undefined,
-                        })
-                      }
-                      placeholder="Sem ocupante"
-                      className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200"
-                    />
-                  </div>
-                </div>
+          {/* Banner de alterações não salvas */}
+          {dirtyOutdoorPoints.length > 0 && (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-[#FF6600]/50 bg-[#FF6600]/10 px-4 py-3">
+              <div className="text-xs font-medium text-orange-200">
+                Você tem{' '}
+                <strong className="font-bold text-white">{dirtyOutdoorPoints.length}</strong>{' '}
+                {dirtyOutdoorPoints.length === 1
+                  ? 'outdoor com alterações pendentes.'
+                  : 'outdoors com alterações pendentes.'}{' '}
+                Clique em <strong className="text-white">Salvar</strong> para gravar antes de sair ou atualizar a página.
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={handleSaveAllOutdoors}
+                disabled={savingAllOutdoors}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                {savingAllOutdoors
+                  ? 'Salvando todos...'
+                  : `Salvar Todas as Alterações (${dirtyOutdoorPoints.length})`}
+              </button>
+            </div>
+          )}
+
+          {/* Outdoors List with Explicit Save Management */}
+          <div className="space-y-3">
+            {filteredOutdoors.map((point) => {
+              const draft = getEffectiveOutdoor(point);
+              const isDirty = hasOutdoorDraftChanges(point);
+              const isSaving = savingOutdoorId === point.id || savingAllOutdoors;
+              const isJustSaved = savedOutdoorId === point.id && !isDirty;
+
+              return (
+                <form
+                  key={point.id}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSaveOutdoor(point);
+                  }}
+                  className={`rounded-xl border bg-[#121215] p-5 space-y-4 transition-colors ${
+                    isDirty
+                      ? 'border-[#FF6600]/60 shadow-[0_0_0_1px_rgba(255,102,0,0.2)]'
+                      : isJustSaved
+                        ? 'border-emerald-500/50'
+                        : 'border-white/10'
+                  }`}
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-white/10 pb-3">
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#D4AF37]">
+                          {draft.code}
+                        </span>
+                        <span className="text-xs text-zinc-500">·</span>
+                        <select
+                          value={draft.city}
+                          onChange={(e) =>
+                            patchOutdoorDraft(point.id, {
+                              city: e.target.value as CimbajuCity,
+                            })
+                          }
+                          aria-label={`Cidade de ${point.code}`}
+                          className="rounded-md border border-white/10 bg-[#0A0A0A] px-2 py-0.5 text-xs font-medium text-zinc-200 focus:border-[#FF6600] focus:outline-none"
+                        >
+                          {NEWS_TERRITORIES.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-xs text-zinc-500">·</span>
+                        <span className="font-mono text-xs font-semibold text-white">
+                          {draft.dimensions}
+                        </span>
+                        {isDirty && (
+                          <span className="rounded-md border border-[#FF6600]/40 bg-[#FF6600]/15 px-2 py-0.5 text-[10px] font-semibold text-[#FF8533]">
+                            Alterações não salvas
+                          </span>
+                        )}
+                        {isJustSaved && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            Salvo
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={draft.title}
+                        onChange={(e) => patchOutdoorDraft(point.id, { title: e.target.value })}
+                        aria-label="Título do ponto de outdoor"
+                        className="w-full bg-transparent font-display text-base font-bold text-white focus:outline-none focus:underline"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMapPointId(point.id);
+                          mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:border-[#FF6600] hover:text-[#FF6600] cursor-pointer"
+                      >
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                        Pin no Mapa
+                      </button>
+                      <select
+                        value={draft.availability}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, {
+                            availability: e.target.value as OutdoorAvailability,
+                          })
+                        }
+                        aria-label={`Disponibilidade de ${point.code}`}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${availBadgeStyle(
+                          draft.availability
+                        )}`}
+                      >
+                        {OUTDOOR_AVAILABILITIES.map((av) => (
+                          <option key={av} value={av} className="bg-[#0A0A0A] text-white">
+                            {av}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => deleteOutdoorPoint(point.id)}
+                        aria-label={`Excluir outdoor ${point.code}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 text-zinc-400 hover:border-red-500/40 hover:text-red-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <div className="lg:col-span-2">
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Endereço Completo
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.address}
+                        onChange={(e) => patchOutdoorDraft(point.id, { address: e.target.value })}
+                        placeholder="Rua, Avenida, Rodovia, número e bairro"
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-white focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">Tamanho</label>
+                      <input
+                        type="text"
+                        value={draft.dimensions}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, { dimensions: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-white focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">Iluminação</label>
+                      <select
+                        value={draft.lighting}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, {
+                            lighting: e.target.value as OutdoorLighting,
+                          })
+                        }
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-zinc-200 focus:border-[#FF6600] focus:outline-none"
+                      >
+                        {OUTDOOR_LIGHTINGS.map((l) => (
+                          <option key={l} value={l}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-[#FF6600] font-medium mb-1">
+                        Valor Ciclo (R$)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draft.bimonthlyPrice}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, {
+                            bimonthlyPrice: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full rounded-lg border border-[#FF6600]/40 bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs font-bold text-white tabular-nums focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">
+                        Anunciante / Liberação
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.currentAdvertiser ?? ''}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, {
+                            currentAdvertiser: e.target.value || undefined,
+                          })
+                        }
+                        placeholder="Sem ocupante"
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-200 focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Secondary details row: Notes, Coordinates & Available From */}
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <div className="lg:col-span-3">
+                      <label className="block text-[10px] text-zinc-500 mb-1">
+                        Observações / Referência de Fluxo
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.notes ?? ''}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, { notes: e.target.value || undefined })
+                        }
+                        placeholder="Sentido do trânsito, ponto de referência, visibilidade..."
+                        className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-1.5 text-xs text-zinc-300 focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-zinc-500 mb-1">Latitude</label>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        value={draft.lat}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, { lat: Number(e.target.value) || 0 })
+                        }
+                        className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-xs text-zinc-300 focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-zinc-500 mb-1">Longitude</label>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        value={draft.lng}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, { lng: Number(e.target.value) || 0 })
+                        }
+                        className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-xs text-zinc-300 focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-zinc-500 mb-1">Livre a partir de</label>
+                      <input
+                        type="date"
+                        value={draft.availableFrom ?? ''}
+                        onChange={(e) =>
+                          patchOutdoorDraft(point.id, {
+                            availableFrom: e.target.value || undefined,
+                          })
+                        }
+                        className="w-full rounded-lg border border-white/10 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-zinc-300 focus:border-[#FF6600] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Explicit Save Action Footer */}
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-t border-white/10 pt-3">
+                    <div className="text-[11px] text-zinc-400">
+                      {isDirty ? (
+                        <span className="text-[#FF8533] font-medium">
+                          Há alterações pendentes neste ponto. Clique em Salvar Alterações para gravar.
+                        </span>
+                      ) : isJustSaved ? (
+                        <span className="text-emerald-400 font-medium">
+                          Alterações salvas com sucesso no banco de dados.
+                        </span>
+                      ) : (
+                        <span>Altere endereço, preço ou disponibilidade e clique em Salvar.</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isDirty && (
+                        <button
+                          type="button"
+                          onClick={() => handleDiscardOutdoorDraft(point.id)}
+                          disabled={isSaving}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          Descartar
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={isSaving}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60 transition-colors ${
+                          isDirty
+                            ? 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm'
+                            : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                        }`}
+                      >
+                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                        {isSaving
+                          ? 'Salvando...'
+                          : isDirty
+                            ? 'Salvar Alterações'
+                            : 'Salvar Outdoor'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              );
+            })}
           </div>
         </div>
       )}
