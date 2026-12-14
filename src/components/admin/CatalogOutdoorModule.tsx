@@ -6,6 +6,7 @@ import {
   Package,
   Plus,
   Search,
+  Send,
   Trash2,
 } from 'lucide-react';
 import { NEWS_TERRITORIES } from '../../data/initialData';
@@ -21,8 +22,9 @@ import {
   downloadPriceTablePdf,
 } from '../../utils/pdfGenerator';
 import { OutdoorMapView } from './OutdoorMapView';
+import { PriceTablePdfStudio } from './PriceTablePdfStudio';
 
-type SubTab = 'catalogo' | 'outdoors';
+type SubTab = 'catalogo' | 'outdoors' | 'enviar_pdf';
 
 const BUDGET_CATEGORIES: BudgetItemCategory[] = [
   'Redes Sociais & Story',
@@ -58,6 +60,7 @@ export const CatalogOutdoorModule: React.FC = () => {
     outdoorPoints,
     quotas,
     siteSettings,
+    newsPortalSettings,
     addCatalogItem,
     updateCatalogItem,
     deleteCatalogItem,
@@ -68,9 +71,15 @@ export const CatalogOutdoorModule: React.FC = () => {
   } = useFortMidia();
 
   const [subTab, setSubTab] = useState<SubTab>('catalogo');
+  const [pdfPreset, setPdfPreset] = useState<'completo' | 'produtos' | 'outdoors'>('completo');
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const openPdfStudio = (preset: 'completo' | 'produtos' | 'outdoors') => {
+    setPdfPreset(preset);
+    setSubTab('enviar_pdf');
+  };
 
   // Catalog form state
   const [showNewCatalogForm, setShowNewCatalogForm] = useState(false);
@@ -196,8 +205,14 @@ export const CatalogOutdoorModule: React.FC = () => {
   const handleDownloadCatalogPdf = async () => {
     setPdfBusy('catalogo');
     try {
-      await downloadPriceTablePdf(budgetCatalog, siteSettings);
-      showTempNotice('PDF da Tabela Oficial de Preços gerado e baixado.');
+      await downloadPriceTablePdf(
+        budgetCatalog,
+        siteSettings,
+        quotas,
+        outdoorPoints,
+        newsPortalSettings.logoUrl
+      );
+      showTempNotice('PDF oficial da Tabela de Preços gerado e baixado com logos FortMídia.');
     } finally {
       setPdfBusy(null);
     }
@@ -206,8 +221,12 @@ export const CatalogOutdoorModule: React.FC = () => {
   const handleDownloadOutdoorsPdf = async () => {
     setPdfBusy('outdoors');
     try {
-      await downloadOutdoorInventoryPdf(outdoorPoints, siteSettings);
-      showTempNotice('PDF do Mapa de Outdoors OOH gerado e baixado.');
+      await downloadOutdoorInventoryPdf(
+        outdoorPoints,
+        siteSettings,
+        newsPortalSettings.logoUrl
+      );
+      showTempNotice('PDF oficial do Mapa de Outdoors OOH gerado e baixado com logos FortMídia.');
     } finally {
       setPdfBusy(null);
     }
@@ -239,7 +258,7 @@ export const CatalogOutdoorModule: React.FC = () => {
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121215] p-1">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#121215] p-1">
           <button
             type="button"
             onClick={() => setSubTab('catalogo')}
@@ -263,6 +282,18 @@ export const CatalogOutdoorModule: React.FC = () => {
           >
             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
             Outdoors ({availableOutdoors}/{totalOutdoors} livres)
+          </button>
+          <button
+            type="button"
+            onClick={() => openPdfStudio('completo')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              subTab === 'enviar_pdf'
+                ? 'bg-[#FF6600] text-white'
+                : 'text-[#D4AF37] hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+            Enviar Tabela em PDF
           </button>
         </div>
       </div>
@@ -314,12 +345,20 @@ export const CatalogOutdoorModule: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => openPdfStudio('produtos')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Enviar Tabela Oficial em PDF
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadCatalogPdf}
                 disabled={pdfBusy === 'catalogo'}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5 text-[#FF6600]" aria-hidden="true" />
-                {pdfBusy === 'catalogo' ? 'Gerando PDF...' : 'Gerar PDF Tabela de Preços'}
+                {pdfBusy === 'catalogo' ? 'Gerando PDF...' : 'Baixar PDF Rápido'}
               </button>
               <button
                 type="button"
@@ -725,12 +764,20 @@ export const CatalogOutdoorModule: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => openPdfStudio('outdoors')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Enviar Mapa OOH em PDF
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadOutdoorsPdf}
                 disabled={pdfBusy === 'outdoors'}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5 text-[#FF6600]" aria-hidden="true" />
-                {pdfBusy === 'outdoors' ? 'Gerando PDF...' : 'Gerar PDF Mapa de Outdoors'}
+                {pdfBusy === 'outdoors' ? 'Gerando PDF...' : 'Baixar PDF Rápido'}
               </button>
               <button
                 type="button"
@@ -1126,6 +1173,15 @@ export const CatalogOutdoorModule: React.FC = () => {
             ))}
           </div>
         </div>
+      )}
+
+      {/* ==================== SUB-TAB 3: ENVIAR TABELA DE PREÇOS & OUTDOORS EM PDF OFICIAL ==================== */}
+      {subTab === 'enviar_pdf' && (
+        <PriceTablePdfStudio
+          key={pdfPreset}
+          initialPreset={pdfPreset}
+          onNotify={showTempNotice}
+        />
       )}
     </div>
   );

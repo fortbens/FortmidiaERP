@@ -5,6 +5,7 @@ import {
   AwardCategory,
   AwardEditionConfig,
   BudgetCatalogItem,
+  CommercialQuota,
   MediaPlanBudget,
   OfficialLetterDocument,
   OutdoorPoint,
@@ -599,96 +600,618 @@ export async function downloadExecutiveDrePdf(
   doc.save(`FortMidia_Relatorio_Executivo_${today.replace(/\//g, '-')}.pdf`);
 }
 
-export async function downloadPriceTablePdf(
-  catalog: BudgetCatalogItem[],
-  siteSettings: SiteSettings
-): Promise<void> {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const today = new Date().toLocaleDateString('pt-BR');
+export type PriceTableBrandMode = 'fortmidia' | 'ambos' | 'fortnews';
 
-  const y = await drawLetterhead(
-    doc,
+export interface OfficialPriceTablePdfOptions {
+  brandMode: PriceTableBrandMode;
+  documentTitle?: string;
+  protocolCode?: string;
+  dateCityLine?: string;
+  validityLabel?: string;
+  accentColor?: string;
+  recipientName?: string;
+  recipientCompany?: string;
+  recipientRole?: string;
+  recipientContact?: string;
+  greeting?: string;
+  introText?: string;
+  commercialNotes?: string[];
+  senderName?: string;
+  senderRole?: string;
+  senderPhone?: string;
+  senderEmail?: string;
+  includeCatalog: boolean;
+  catalog: BudgetCatalogItem[];
+  includeQuotas: boolean;
+  quotas: CommercialQuota[];
+  includeOutdoors: boolean;
+  outdoors: OutdoorPoint[];
+  onlyAvailableOutdoors?: boolean;
+  siteSettings: SiteSettings;
+  newsPortalLogoUrl?: string;
+}
+
+function formatLongPtDate(date = new Date()): string {
+  return date.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+async function resolveLogoWithFallback(
+  preferredUrl: string | undefined,
+  fallbackUrl: string
+): Promise<{ dataUrl: string; aspect: number } | null> {
+  if (preferredUrl && preferredUrl.trim()) {
+    const custom = await loadCleanLogoDataUrl(preferredUrl.trim());
+    if (custom) return custom;
+  }
+  return loadCleanLogoDataUrl(fallbackUrl);
+}
+
+export async function buildOfficialPriceTablePdfDoc(
+  options: OfficialPriceTablePdfOptions
+): Promise<{ doc: jsPDF; filename: string }> {
+  const {
+    brandMode,
+    documentTitle = 'TABELA OFICIAL DE VALORES & MÍDIA KIT',
+    protocolCode = `TAB-FM-${new Date().getFullYear()}`,
+    dateCityLine = `Franco da Rocha - SP, ${formatLongPtDate()}`,
+    validityLabel = 'Validade: 30 dias · Valores sujeitos a disponibilidade',
+    accentColor = '#fa6607',
+    recipientName = '',
+    recipientCompany = '',
+    recipientRole = '',
+    recipientContact = '',
+    greeting = 'Prezado(a) Cliente / Parceiro(a),',
+    introText =
+      'Apresentamos a Tabela Oficial de Valores do Ecossistema Grupo FortMídia & Jornal FortNews — abrangendo Redes Sociais, Estúdio Podcast, Portal de Notícias, Mídia Exterior (Outdoors OOH), Impressos e Soluções FortTech IA com cobertura estratégica na Região CIMBAJU e Grande São Paulo.',
+    commercialNotes = [
+      'Condições especiais para contratos trimestrais, semestrais, anuais e combos 360° (Digital + Podcast + Outdoor).',
+      'Todos os planos incluem acompanhamento comercial dedicado e relatório de checking/comprovação de entrega.',
+      'Valores de Mídia Exterior (Outdoors OOH) consideram ciclo padrão de veiculação; produção/impressão de lona sob consulta.',
+      'Reserva de pontos de Outdoor e datas de estúdio mediante aprovação formal de orçamento ou assinatura de contrato.',
+    ],
+    senderName = 'Emerson Carneiro dos Santos',
+    senderRole = 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / FortNews',
+    senderPhone = '(11) 95779-2424',
+    senderEmail = OFFICIAL_CONTACT_EMAIL,
+    includeCatalog,
+    catalog,
+    includeQuotas,
+    quotas,
+    includeOutdoors,
+    outdoors,
+    onlyAvailableOutdoors = false,
     siteSettings,
-    'TABELA OFICIAL DE PREÇOS',
-    'MÍDIA KIT 2026',
-    `Atualizada em ${today}`
-  );
+    newsPortalLogoUrl,
+  } = options;
 
-  autoTable(doc, {
-    startY: y,
-    margin: { left: 14, right: 14 },
-    head: [['Produto / Serviço', 'Categoria', 'Prazo Padrão', 'Unidade', 'Valor Tabela']],
-    body: catalog.map((it) => [
-      `${it.productName}\n${it.defaultDescription}`,
-      it.category,
-      it.defaultPeriodLabel,
-      it.defaultUnitLabel,
-      formatBRL(it.defaultUnitValue),
-    ]),
-    headStyles: { fillColor: [250, 102, 7], textColor: 255, fontSize: 8.5 },
-    bodyStyles: { fontSize: 7.8, textColor: [39, 39, 42], cellPadding: 2.6 },
-    columnStyles: {
-      0: { cellWidth: 74 },
-      1: { cellWidth: 36 },
-      2: { cellWidth: 28 },
-      3: { cellWidth: 20, halign: 'center' },
-      4: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
-    },
-    alternateRowStyles: { fillColor: [250, 250, 252] },
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const [r, g, b] = hexToRgbTuple(accentColor || '#fa6607');
+
+  // 1. Top official corporate dual bar (72% orange accent + 28% gold — identical to Cartas & Convites)
+  doc.setFillColor(r, g, b);
+  doc.rect(0, 0, pageW * 0.72, 3.2, 'F');
+  doc.setFillColor(212, 175, 55);
+  doc.rect(pageW * 0.72, 0, pageW * 0.28, 3.2, 'F');
+
+  // 2. Official Letterhead Logos (FortMídia / FortNews / Dual)
+  const fmLogoSrc = siteSettings.logoUrl?.trim() || OFFICIAL_FORTMIDIA_LOGO_URL;
+  const fnLogoSrc = newsPortalLogoUrl?.trim() || OFFICIAL_FORTNEWS_LOGO_URL;
+
+  const headerTopY = 10.5;
+  if (brandMode === 'ambos') {
+    const [fmLogo, fnLogo] = await Promise.all([
+      resolveLogoWithFallback(fmLogoSrc, OFFICIAL_FORTMIDIA_LOGO_URL),
+      resolveLogoWithFallback(fnLogoSrc, OFFICIAL_FORTNEWS_LOGO_URL),
+    ]);
+    let cursorX = 16;
+    if (fmLogo) {
+      try {
+        const targetH = 15.5;
+        const targetW = Math.min(36, Math.max(22, targetH * fmLogo.aspect));
+        doc.addImage(fmLogo.dataUrl, 'PNG', cursorX, headerTopY + 0.5, targetW, targetH);
+        cursorX += targetW + 4;
+      } catch {
+        // ignore logo draw error
+      }
+    }
+    if (fnLogo) {
+      try {
+        const targetH = 13;
+        const targetW = Math.min(34, Math.max(20, targetH * fnLogo.aspect));
+        doc.addImage(fnLogo.dataUrl, 'PNG', cursorX, headerTopY + 1.8, targetW, targetH);
+      } catch {
+        // ignore logo draw error
+      }
+    }
+  } else if (brandMode === 'fortnews') {
+    const fnLogo = await resolveLogoWithFallback(fnLogoSrc, OFFICIAL_FORTNEWS_LOGO_URL);
+    if (fnLogo) {
+      try {
+        const targetH = 16;
+        const targetW = Math.min(54, Math.max(26, targetH * fnLogo.aspect));
+        doc.addImage(fnLogo.dataUrl, 'PNG', 16, headerTopY, targetW, targetH);
+      } catch {
+        // ignore logo draw error
+      }
+    }
+  } else {
+    const fmLogo = await resolveLogoWithFallback(fmLogoSrc, OFFICIAL_FORTMIDIA_LOGO_URL);
+    if (fmLogo) {
+      try {
+        const targetH = 18.5;
+        const targetW = Math.min(54, Math.max(26, targetH * fmLogo.aspect));
+        doc.addImage(fmLogo.dataUrl, 'PNG', 16, headerTopY, targetW, targetH);
+      } catch {
+        // ignore logo draw error
+      }
+    }
+  }
+
+  // Right-aligned corporate header metadata (identical layout to Cartas & Convites)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(r, g, b);
+  doc.text(documentTitle.trim().toUpperCase().slice(0, 44), pageW - 16, 15, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(65, 65, 75);
+  doc.text(dateCityLine.slice(0, 48), pageW - 16, 20.5, { align: 'right' });
+
+  doc.setFontSize(7.4);
+  doc.setTextColor(120, 120, 130);
+  doc.text(`Protocolo: ${protocolCode} · ${validityLabel}`.slice(0, 58), pageW - 16, 25, {
+    align: 'right',
   });
 
-  drawFooter(doc, siteSettings);
-  doc.save('FortMidia_Tabela_Precos_Oficial.pdf');
+  // Clean hairline rule under letterhead
+  let y = 33;
+  doc.setDrawColor(210, 210, 218);
+  doc.line(16, y, pageW - 16, y);
+  y += 7;
+
+  // 3. Optional Recipient Block (A/C — identical to Cartas & Convites)
+  const hasRecipient = Boolean(
+    recipientName.trim() ||
+      recipientCompany.trim() ||
+      recipientRole.trim() ||
+      recipientContact.trim()
+  );
+  if (hasRecipient) {
+    doc.setFillColor(248, 248, 250);
+    doc.setDrawColor(230, 230, 236);
+    doc.roundedRect(16, y, pageW - 32, 22, 1.5, 1.5, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(110, 110, 120);
+    doc.text('A/C (DESTINATÁRIO):', 20, y + 5.8);
+    doc.text('CARGO / CONTATO:', pageW / 2 + 4, y + 5.8);
+
+    doc.setFontSize(9.8);
+    doc.setTextColor(20, 20, 24);
+    doc.text((recipientName.trim() || 'À Diretoria Comercial').slice(0, 42), 20, y + 11);
+    doc.text((recipientRole.trim() || 'Representante').slice(0, 38), pageW / 2 + 4, y + 11);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(70, 70, 80);
+    doc.text(
+      `Empresa / Instituição: ${(recipientCompany.trim() || '—').slice(0, 40)}`,
+      20,
+      y + 17
+    );
+    doc.text(
+      `Contato: ${(recipientContact.trim() || '—').slice(0, 42)}`,
+      pageW / 2 + 4,
+      y + 17
+    );
+
+    y += 28;
+  }
+
+  // 4. Subject REF + Presentation Intro
+  const sectionsIncludedLabels: string[] = [];
+  if (includeCatalog && catalog.length > 0) sectionsIncludedLabels.push('PRODUTOS & SERVIÇOS');
+  if (includeQuotas && quotas.length > 0) sectionsIncludedLabels.push('COTAS COMERCIAIS');
+  if (includeOutdoors && outdoors.length > 0) sectionsIncludedLabels.push('OUTDOORS OOH');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.8);
+  doc.setTextColor(r, g, b);
+  const subjectLine = `REF.: ${documentTitle.trim().toUpperCase()}${
+    sectionsIncludedLabels.length > 0 ? ` — ${sectionsIncludedLabels.join(' · ')}` : ''
+  }`;
+  const subjectLines = doc.splitTextToSize(subjectLine, pageW - 32);
+  doc.text(subjectLines, 16, y);
+  y += subjectLines.length * 4.6 + 3.5;
+
+  if (greeting.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(24, 24, 28);
+    doc.text(greeting.trim(), 16, y);
+    y += 5;
+  }
+
+  if (introText.trim()) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(55, 55, 65);
+    const introLines = doc.splitTextToSize(introText.trim(), pageW - 32);
+    doc.text(introLines, 16, y);
+    y += introLines.length * 4.3 + 5.5;
+  }
+
+  let sectionCounter = 0;
+  const ensureSpace = (neededMm: number) => {
+    if (y + neededMm > pageH - 22) {
+      doc.addPage();
+      // Subtle top corporate bar on continuation pages
+      doc.setFillColor(r, g, b);
+      doc.rect(0, 0, pageW * 0.72, 2.0, 'F');
+      doc.setFillColor(212, 175, 55);
+      doc.rect(pageW * 0.72, 0, pageW * 0.28, 2.0, 'F');
+      y = 16;
+    }
+  };
+
+  // 5. SECTION: Tabela Oficial de Produtos & Serviços (agrupada por categoria)
+  if (includeCatalog && catalog.length > 0) {
+    sectionCounter += 1;
+    ensureSpace(26);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.2);
+    doc.setTextColor(20, 20, 24);
+    doc.text(
+      `${String(sectionCounter).padStart(2, '0')}. Tabela Oficial de Produtos & Serviços (${catalog.length} itens)`,
+      16,
+      y
+    );
+    y += 4;
+
+    // Group items by category while preserving order
+    const categoryOrder: string[] = [];
+    const grouped = new Map<string, BudgetCatalogItem[]>();
+    for (const item of catalog) {
+      const cat = item.category || 'Outros Serviços';
+      if (!grouped.has(cat)) {
+        grouped.set(cat, []);
+        categoryOrder.push(cat);
+      }
+      grouped.get(cat)!.push(item);
+    }
+
+    for (const catName of categoryOrder) {
+      const items = grouped.get(catName) || [];
+      ensureSpace(22);
+
+      // Category accent ribbon
+      doc.setFillColor(24, 24, 28);
+      doc.roundedRect(16, y, pageW - 32, 6.5, 1, 1, 'F');
+      doc.setFillColor(r, g, b);
+      doc.rect(16, y, 2.5, 6.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(255, 255, 255);
+      doc.text(`${catName.toUpperCase()} (${items.length})`, 21, y + 4.4);
+      y += 7.5;
+
+      autoTable(doc, {
+        startY: y,
+        margin: { left: 16, right: 16, bottom: 20 },
+        head: [['Produto / Serviço & Entregáveis', 'Prazo', 'Unidade', 'Valor Tabela']],
+        body: items.map((it) => [
+          it.defaultDescription
+            ? `${it.productName}\n${it.defaultDescription}`
+            : it.productName,
+          it.defaultPeriodLabel || '—',
+          it.defaultUnitLabel || 'unid.',
+          formatBRL(it.defaultUnitValue),
+        ]),
+        headStyles: {
+          fillColor: [245, 245, 248],
+          textColor: [60, 60, 70],
+          fontSize: 7.6,
+          fontStyle: 'bold',
+          lineWidth: 0.1,
+          lineColor: [225, 225, 232],
+        },
+        bodyStyles: {
+          fontSize: 7.8,
+          textColor: [35, 35, 42],
+          cellPadding: 2.5,
+          lineWidth: 0.1,
+          lineColor: [235, 235, 240],
+        },
+        columnStyles: {
+          0: { cellWidth: 102 },
+          1: { cellWidth: 28 },
+          2: { cellWidth: 20, halign: 'center' },
+          3: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [20, 20, 24] },
+        },
+        alternateRowStyles: { fillColor: [251, 251, 253] },
+      });
+
+      y =
+        ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) +
+        5;
+    }
+  }
+
+  // 6. SECTION: Cotas Comerciais & Pacotes da Vitrine
+  if (includeQuotas && quotas.length > 0) {
+    sectionCounter += 1;
+    ensureSpace(28);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.2);
+    doc.setTextColor(20, 20, 24);
+    doc.text(
+      `${String(sectionCounter).padStart(2, '0')}. Cotas Comerciais & Pacotes Oficiais (${quotas.length} cotas)`,
+      16,
+      y
+    );
+    y += 3.5;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 16, right: 16, bottom: 20 },
+      head: [['Cota / Pacote Comercial & Entregas', 'Ciclo', 'Investimento']],
+      body: quotas.map((q) => {
+        const delivPreview =
+          Array.isArray(q.deliverables) && q.deliverables.length > 0
+            ? `\n• ${q.deliverables.slice(0, 3).join(' · ')}`
+            : q.summary
+              ? `\n${q.summary}`
+              : '';
+        return [
+          `${q.title}${q.categoryLabel ? ` (${q.categoryLabel})` : ''}${delivPreview}`,
+          q.billingCycle || 'Mensal',
+          q.priceLabel || 'Sob consulta',
+        ];
+      }),
+      headStyles: { fillColor: [r, g, b], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+      bodyStyles: { fontSize: 7.8, textColor: [35, 35, 42], cellPadding: 2.6 },
+      columnStyles: {
+        0: { cellWidth: 118 },
+        1: { cellWidth: 28, halign: 'center' },
+        2: { cellWidth: 32, halign: 'right', fontStyle: 'bold', textColor: [20, 20, 24] },
+      },
+      alternateRowStyles: { fillColor: [255, 249, 244] },
+    });
+
+    y =
+      ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 24) + 6;
+  }
+
+  // 7. SECTION: Mapa & Tabela de Valores de Outdoors OOH
+  const targetOutdoors = onlyAvailableOutdoors
+    ? outdoors.filter((o) => o.availability === 'Disponível')
+    : outdoors;
+
+  if (includeOutdoors && targetOutdoors.length > 0) {
+    sectionCounter += 1;
+    ensureSpace(32);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.2);
+    doc.setTextColor(20, 20, 24);
+    doc.text(
+      `${String(sectionCounter).padStart(2, '0')}. Mídia Exterior — Tabela de Outdoors OOH (${targetOutdoors.length} ${onlyAvailableOutdoors ? 'pontos livres' : 'pontos'})`,
+      16,
+      y
+    );
+    y += 4;
+
+    const freeCount = targetOutdoors.filter((o) => o.availability === 'Disponível').length;
+    const resCount = targetOutdoors.filter((o) => o.availability === 'Reservado').length;
+    const occCount = targetOutdoors.filter((o) => o.availability === 'Ocupado').length;
+
+    doc.setFillColor(248, 248, 250);
+    doc.setDrawColor(225, 225, 232);
+    doc.roundedRect(16, y, pageW - 32, 9, 1.2, 1.2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(40, 40, 48);
+    doc.text(`Total Listado: ${targetOutdoors.length}`, 20, y + 5.7);
+    doc.setTextColor(22, 163, 74);
+    doc.text(`Livres: ${freeCount}`, 66, y + 5.7);
+    doc.setTextColor(202, 138, 4);
+    doc.text(`Reservados: ${resCount}`, 102, y + 5.7);
+    doc.setTextColor(220, 38, 38);
+    doc.text(`Ocupados: ${occCount}`, 144, y + 5.7);
+    y += 11.5;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 16, right: 16, bottom: 20 },
+      head: [['Código', 'Ponto & Endereço Completo', 'Cidade', 'Formato', 'Status', 'Valor Ciclo']],
+      body: targetOutdoors.map((o) => [
+        o.code,
+        `${o.title}\n${o.address}${o.notes ? ` · ${o.notes}` : ''}`,
+        o.city,
+        `${o.dimensions}\n${o.lighting}`,
+        o.availability,
+        formatBRL(o.bimonthlyPrice),
+      ]),
+      headStyles: { fillColor: [24, 24, 27], textColor: 255, fontSize: 7.7, fontStyle: 'bold' },
+      bodyStyles: { fontSize: 7.4, textColor: [35, 35, 42], cellPadding: 2.3 },
+      columnStyles: {
+        0: { cellWidth: 20, fontStyle: 'bold' },
+        1: { cellWidth: 68 },
+        2: { cellWidth: 24 },
+        3: { cellWidth: 24 },
+        4: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+        5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+      },
+      alternateRowStyles: { fillColor: [250, 250, 252] },
+      didParseCell: (hookData) => {
+        if (hookData.section === 'body' && hookData.column.index === 4) {
+          const val = String(hookData.cell.raw || '');
+          if (val === 'Disponível') hookData.cell.styles.textColor = [22, 163, 74];
+          else if (val === 'Reservado') hookData.cell.styles.textColor = [180, 120, 0];
+          else if (val === 'Ocupado') hookData.cell.styles.textColor = [220, 38, 38];
+        }
+      },
+    });
+
+    y =
+      ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 24) + 6;
+  }
+
+  // 8. Commercial Notes / Highlights Box (identical visual box to Cartas & Convites)
+  const validNotes = (commercialNotes || []).filter((n) => n.trim().length > 0);
+  if (validNotes.length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    const wrappedNotes = validNotes.map((item) =>
+      doc.splitTextToSize(item.trim(), pageW - 46) as string[]
+    );
+    const totalLines = wrappedNotes.reduce((acc, lines) => acc + lines.length, 0);
+    const boxH = 11 + totalLines * 4.2 + validNotes.length * 1.4;
+    ensureSpace(boxH + 8);
+
+    doc.setFillColor(248, 248, 250);
+    doc.setDrawColor(225, 225, 232);
+    doc.roundedRect(16, y, pageW - 32, boxH, 1.5, 1.5, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(r, g, b);
+    doc.text('CONDIÇÕES COMERCIAIS & DIFERENCIAIS', 20, y + 5.8);
+
+    let ny = y + 11;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(40, 40, 48);
+    for (const noteLines of wrappedNotes) {
+      doc.setFillColor(r, g, b);
+      doc.circle(21.5, ny - 1.1, 0.85, 'F');
+      doc.text(noteLines, 25, ny);
+      ny += noteLines.length * 4.2 + 1.4;
+    }
+    y += boxH + 7;
+  }
+
+  // 9. Executive Signature Block (identical to Cartas & Convites)
+  ensureSpace(34);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(50, 50, 58);
+  doc.text('Colocamo-nos à disposição para montar uma proposta personalizada 360° para sua marca.', 16, y);
+  y += 10;
+
+  doc.setDrawColor(160, 160, 170);
+  doc.line(16, y + 4, 98, y + 4);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.8);
+  doc.setTextColor(20, 20, 24);
+  doc.text(senderName || 'Emerson Carneiro dos Santos', 16, y + 9.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.1);
+  doc.setTextColor(80, 80, 90);
+  doc.text(
+    senderRole || 'Editor-Chefe & Diretor Executivo · Grupo FortMídia / FortNews',
+    16,
+    y + 14
+  );
+  doc.text(
+    `${senderPhone || '(11) 95779-2424'} · ${senderEmail || OFFICIAL_CONTACT_EMAIL}`,
+    16,
+    y + 18.5
+  );
+
+  // 10. Official Corporate Legal Footer on ALL pages (identical to Cartas & Convites)
+  const pageCount = doc.getNumberOfPages();
+  for (let i = 1; i <= pageCount; i += 1) {
+    doc.setPage(i);
+    doc.setDrawColor(230, 230, 235);
+    doc.line(16, pageH - 14, pageW - 16, pageH - 14);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.3);
+    doc.setTextColor(120, 120, 130);
+    doc.text(
+      `GRUPO FORT NEWS LTDA · CNPJ 66.550.817/0001-41 · ${siteSettings.siteDomain} · jornalfortnews.com.br`,
+      16,
+      pageH - 9
+    );
+    doc.text(`Página ${i} de ${pageCount}`, pageW - 16, pageH - 9, { align: 'right' });
+  }
+
+  const safeClient = recipientCompany.trim() || recipientName.trim();
+  const clientSlug = safeClient
+    ? `_${safeClient.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 26)}`
+    : '';
+  const filename = `FortMidia_Tabela_Oficial_Valores${clientSlug}.pdf`;
+
+  return { doc, filename };
+}
+
+export async function generateOfficialPriceTablePdfFile(
+  options: OfficialPriceTablePdfOptions
+): Promise<{ file: File; blob: Blob; filename: string }> {
+  const { doc, filename } = await buildOfficialPriceTablePdfDoc(options);
+  const blob = doc.output('blob');
+  const file = new File([blob], filename, { type: 'application/pdf' });
+  return { file, blob, filename };
+}
+
+export async function downloadOfficialPriceTablePdf(
+  options: OfficialPriceTablePdfOptions
+): Promise<string> {
+  const { doc, filename } = await buildOfficialPriceTablePdfDoc(options);
+  doc.save(filename);
+  return filename;
+}
+
+export async function downloadPriceTablePdf(
+  catalog: BudgetCatalogItem[],
+  siteSettings: SiteSettings,
+  quotas: CommercialQuota[] = [],
+  outdoors: OutdoorPoint[] = [],
+  newsPortalLogoUrl?: string
+): Promise<void> {
+  await downloadOfficialPriceTablePdf({
+    brandMode: 'ambos',
+    documentTitle: 'TABELA OFICIAL DE VALORES & MÍDIA KIT',
+    includeCatalog: true,
+    catalog,
+    includeQuotas: quotas.length > 0,
+    quotas,
+    includeOutdoors: outdoors.length > 0,
+    outdoors,
+    siteSettings,
+    newsPortalLogoUrl,
+  });
 }
 
 export async function downloadOutdoorInventoryPdf(
   outdoors: OutdoorPoint[],
-  siteSettings: SiteSettings
+  siteSettings: SiteSettings,
+  newsPortalLogoUrl?: string
 ): Promise<void> {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const today = new Date().toLocaleDateString('pt-BR');
-
-  const y = await drawLetterhead(
-    doc,
+  await downloadOfficialPriceTablePdf({
+    brandMode: 'ambos',
+    documentTitle: 'MAPA & TABELA DE VALORES · OUTDOORS OOH',
+    protocolCode: `OOH-FM-${new Date().getFullYear()}`,
+    introText:
+      'Confira o inventário oficial de Mídia Exterior (Outdoors OOH) do Grupo FortMídia com endereços estratégicos, dimensões, iluminação, disponibilidade em tempo real e valores de investimento por ciclo.',
+    includeCatalog: false,
+    catalog: [],
+    includeQuotas: false,
+    quotas: [],
+    includeOutdoors: true,
+    outdoors,
     siteSettings,
-    'MAPA DE OUTDOORS OOH',
-    `${outdoors.length} PONTOS`,
-    `Atualizado em ${today}`
-  );
-
-  autoTable(doc, {
-    startY: y,
-    margin: { left: 14, right: 14 },
-    head: [
-      [
-        'Código',
-        'Ponto & Endereço Completo',
-        'Cidade',
-        'Tamanho',
-        'Iluminação',
-        'Valor Ciclo',
-        'Disponibilidade',
-      ],
-    ],
-    body: outdoors.map((o) => [
-      o.code,
-      `${o.title}\n${o.address}`,
-      o.city,
-      o.dimensions,
-      o.lighting,
-      formatBRL(o.bimonthlyPrice),
-      o.currentAdvertiser ? `${o.availability} (${o.currentAdvertiser})` : o.availability,
-    ]),
-    headStyles: { fillColor: [24, 24, 27], textColor: 255, fontSize: 8.5 },
-    bodyStyles: { fontSize: 8, textColor: [39, 39, 42], cellPadding: 2.5 },
-    columnStyles: {
-      5: { halign: 'right', fontStyle: 'bold' },
-    },
-    alternateRowStyles: { fillColor: [250, 250, 252] },
+    newsPortalLogoUrl,
   });
-
-  drawFooter(doc, siteSettings);
-  doc.save('FortMidia_Mapa_Outdoors_OOH.pdf');
 }
 
 export async function downloadOfficialLetterPdf(
