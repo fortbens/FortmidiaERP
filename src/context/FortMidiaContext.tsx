@@ -321,7 +321,7 @@ interface FortMidiaContextValue extends FortMidiaState {
   setOnlySuperAdminCreatesGlobalPresets: (enabled: boolean) => boolean;
 
   /* Grade de Podcasts & Fotos dos Apresentadores */
-  addPodcastShow: (show: Omit<PodcastShow, 'id'>) => void;
+  addPodcastShow: (show: Omit<PodcastShow, 'id'>) => PodcastShow;
   updatePodcastShow: (id: string, patch: Partial<PodcastShow>) => void;
   deletePodcastShow: (id: string) => void;
 
@@ -2916,8 +2916,13 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...stateRef.current,
       studioBookings: currentBookings.map((b) => (b.id === id ? { ...b, ...patch } : b)),
     };
+    stateRef.current = nextState;
     setState(nextState);
-    flushSnapshotNow(nextState, 'salvar atualização do agendamento de estúdio');
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    } else {
+      flushSnapshotNow(nextState, 'salvar atualização do agendamento de estúdio');
+    }
     return { ok: true };
   };
 
@@ -2928,8 +2933,13 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         b.id === id ? { ...b, status } : b
       ),
     };
+    stateRef.current = nextState;
     setState(nextState);
-    flushSnapshotNow(nextState, 'atualizar status do agendamento de estúdio');
+    if (apiModeRef.current !== 'online') {
+      persistStateSafely(nextState);
+    } else {
+      flushSnapshotNow(nextState, 'atualizar status do agendamento de estúdio');
+    }
   };
 
   const deleteStudioBooking = (id: string) => {
@@ -4524,8 +4534,9 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   /* Grade de Podcasts & Fotos dos Apresentadores */
-  const addPodcastShow = (show: Omit<PodcastShow, 'id'>) => {
-    const nextShows = [...stateRef.current.podcastShows, { ...show, id: `pod-${Date.now()}` }];
+  const addPodcastShow = (show: Omit<PodcastShow, 'id'>): PodcastShow => {
+    const created: PodcastShow = { ...show, id: `pod-${Date.now()}` };
+    const nextShows = [...stateRef.current.podcastShows, created];
     const nextState: FortMidiaState = {
       ...stateRef.current,
       podcastShows: nextShows,
@@ -4538,6 +4549,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } else {
       flushSnapshotNow(nextState, 'incluir programa na grade oficial de podcasts');
     }
+    return created;
   };
 
   const updatePodcastShow = (id: string, patch: Partial<PodcastShow>) => {

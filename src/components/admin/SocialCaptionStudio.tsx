@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   Hash,
@@ -408,10 +409,114 @@ export const SocialCaptionStudio: React.FC<SocialCaptionStudioProps> = ({
   } | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<'all' | 'caption' | 'hashtags' | null>(null);
+  const [showCaptionPautaPicker, setShowCaptionPautaPicker] = useState(false);
+
+  const selectedPauta = pautas.find((p) => p.id === selectedPautaId) ?? null;
 
   const flashNotice = (msg: string) => {
     setStatusNotice(msg);
     window.setTimeout(() => setStatusNotice(null), 3500);
+  };
+
+  const extractOfficialCaptionFromPauta = (
+    art: EditorialPauta
+  ): { caption: string; hashtags: string; usedSavedSocial: boolean } => {
+    const portalDomain = stripEmojisClean(defaultPortalDomain || 'jornalfortnews.com.br');
+    const savedCaption = stripEmojisClean(art.socialCreative?.instagramCaption || '');
+    const savedTags = art.socialCreative?.hashtags
+      ? normalizeHashtagsString(art.socialCreative.hashtags)
+      : '';
+
+    if (savedCaption) {
+      return {
+        caption: savedCaption,
+        hashtags: savedTags,
+        usedSavedSocial: true,
+      };
+    }
+
+    const cleanTitle = stripEmojisClean(art.title);
+    const cleanSummary = stripEmojisClean(art.summary);
+    const cleanBody = stripEmojisClean(art.body);
+    const parts: string[] = [];
+
+    if (cleanTitle) {
+      const prefix = [art.seal, art.city]
+        .map((v) => stripEmojisClean(v).toUpperCase())
+        .filter(Boolean)
+        .join(' | ');
+      parts.push(prefix ? `${prefix} — ${cleanTitle}` : cleanTitle);
+    }
+
+    if (cleanSummary) {
+      parts.push(cleanSummary);
+    }
+
+    if (cleanBody) {
+      const normalizedSummary = cleanSummary.toLowerCase();
+      const bodyWithoutDupSummary =
+        normalizedSummary && cleanBody.toLowerCase().startsWith(normalizedSummary)
+          ? cleanBody.slice(cleanSummary.length).trim()
+          : cleanBody;
+      if (bodyWithoutDupSummary) {
+        parts.push(bodyWithoutDupSummary);
+      }
+    }
+
+    parts.push(`Leia a matéria completa em ${portalDomain}`);
+
+    return {
+      caption: stripEmojisClean(parts.join('\n\n')),
+      hashtags: savedTags,
+      usedSavedSocial: false,
+    };
+  };
+
+  const handleImportOfficialPautaCaption = (pautaOverride?: EditorialPauta) => {
+    const target = pautaOverride ?? selectedPauta;
+    if (!target) {
+      setShowCaptionPautaPicker(true);
+      flashNotice('Selecione abaixo a matéria do Portal FortNews para importar o Texto da Legenda oficial.');
+      return;
+    }
+
+    setAiError(null);
+    if (target.id !== selectedPautaId) {
+      onSelectPauta(target.id);
+    }
+
+    setTopicHeadline(stripEmojisClean(target.title));
+    setTopicSubtitle(stripEmojisClean(target.summary));
+    setTopicCity(stripEmojisClean(target.city || 'Regional CIMBAJU'));
+    setTopicCategory(stripEmojisClean(target.seal || 'Notícias'));
+    setTopicDetails(stripEmojisClean(target.body ? target.body.slice(0, 420) : ''));
+    setTopicCtaLink(stripEmojisClean(defaultPortalDomain || 'jornalfortnews.com.br'));
+
+    const extracted = extractOfficialCaptionFromPauta(target);
+    setSocialCaption(extracted.caption);
+    if (extracted.hashtags) {
+      setHashtags(extracted.hashtags);
+    } else if (!hashtags.trim()) {
+      const generated = buildEditorialSocialCopy({
+        platform,
+        tone,
+        brand,
+        headline: target.title,
+        subtitle: target.summary,
+        city: target.city || 'Regional CIMBAJU',
+        category: target.seal || 'Notícias',
+        ctaLink: defaultPortalDomain || 'jornalfortnews.com.br',
+        hashtagCount,
+      });
+      setHashtags(generated.hashtags);
+    }
+
+    setShowCaptionPautaPicker(false);
+    flashNotice(
+      extracted.usedSavedSocial
+        ? `Texto da Legenda oficial importado da matéria "${target.title.slice(0, 50)}".`
+        : `Texto oficial da matéria "${target.title.slice(0, 50)}" importado para a legenda.`
+    );
   };
 
   const pullFromCurrentArt = (notify = true) => {
@@ -608,14 +713,24 @@ export const SocialCaptionStudio: React.FC<SocialCaptionStudioProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => pullFromCurrentArt(true)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/5 cursor-pointer whitespace-nowrap"
-        >
-          <RefreshCw className="h-3.5 w-3.5 text-[#fa6607]" />
-          Puxar da Arte / Convite Atual
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleImportOfficialPautaCaption()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#fa6607]/50 bg-[#fa6607]/15 px-3.5 py-2 text-xs font-semibold text-orange-200 hover:bg-[#fa6607]/25 hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 text-[#fa6607]" />
+            Importar Legenda Oficial da Matéria
+          </button>
+          <button
+            type="button"
+            onClick={() => pullFromCurrentArt(true)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/5 cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-[#fa6607]" />
+            Puxar da Arte / Convite Atual
+          </button>
+        </div>
       </div>
 
       {statusNotice && (
@@ -912,27 +1027,81 @@ export const SocialCaptionStudio: React.FC<SocialCaptionStudioProps> = ({
           </div>
 
           {/* Caption Textarea */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-[11px] font-medium text-zinc-300">
                 Texto da Legenda
               </label>
-              {socialCaption && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSocialCaption('')}
-                  className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-red-400 cursor-pointer"
+                  onClick={() => handleImportOfficialPautaCaption()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#fa6607]/45 bg-[#fa6607]/15 px-2.5 py-1 text-[11px] font-semibold text-orange-200 hover:bg-[#fa6607]/25 hover:text-white cursor-pointer"
                 >
-                  <Trash2 className="h-3 w-3" />
-                  Limpar
+                  <Newspaper className="h-3 w-3 text-[#fa6607]" />
+                  {selectedPauta
+                    ? 'Importar Legenda Oficial da Matéria'
+                    : 'Importar Legenda da Matéria'}
                 </button>
-              )}
+                {selectedPauta && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCaptionPautaPicker((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0A] px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/5 hover:text-white cursor-pointer"
+                  >
+                    Trocar Matéria
+                  </button>
+                )}
+                {socialCaption && (
+                  <button
+                    type="button"
+                    onClick={() => setSocialCaption('')}
+                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-red-400 cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Limpar
+                  </button>
+                )}
+              </div>
             </div>
+
+            {showCaptionPautaPicker && (
+              <div className="rounded-lg border border-[#fa6607]/40 bg-[#0A0A0A] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-orange-200">
+                    Escolha a matéria para importar o Texto da Legenda oficial:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCaptionPautaPicker(false)}
+                    aria-label="Fechar seletor de matéria"
+                    className="text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <PautaSearchPicker
+                  pautas={pautas}
+                  selectedPautaId={selectedPautaId}
+                  onSelect={(id) => {
+                    if (!id) {
+                      onSelectPauta('');
+                      return;
+                    }
+                    const chosen = pautas.find((p) => p.id === id);
+                    if (chosen) {
+                      handleImportOfficialPautaCaption(chosen);
+                    }
+                  }}
+                />
+              </div>
+            )}
+
             <textarea
               rows={8}
               value={socialCaption}
               onChange={(e) => setSocialCaption(stripEmojisLive(e.target.value))}
-              placeholder="Clique em 'Gerar Legenda e # com IA' ou 'Gerar Modelo Editorial' para criar o texto..."
+              placeholder="Clique em 'Importar Legenda Oficial da Matéria', 'Gerar Legenda e # com IA' ou 'Gerar Modelo Editorial'..."
               className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3.5 py-2.5 text-xs leading-relaxed text-white"
             />
           </div>

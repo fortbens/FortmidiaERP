@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -19,12 +20,15 @@ import {
   Mic2,
   Minus,
   Plus,
+  Radio,
   Repeat,
   Sparkles,
+  Square,
   Star,
   Target,
   Trash2,
   UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useFortMidia } from '../../context/FortMidiaContext';
@@ -36,6 +40,7 @@ import { OFFICIAL_FORTMIDIA_LOGO_URL, OFFICIAL_FORTNEWS_LOGO_URL } from '../Fort
 import { NO_OCCURRENCE_VALUE, StudioPostEventModal } from './StudioPostEventModal';
 import { StudioOccurrencesReport } from './StudioOccurrencesReport';
 import { StudioImageReleaseModule } from './StudioImageReleaseModule';
+import { StudioRealizedProgramsPanel } from './StudioRealizedProgramsPanel';
 import {
   MIN_STUDIO_RESERVATION_DAYS,
   StudioSpaceReservationPanel,
@@ -565,7 +570,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
 
   /* ---------------- Workspace Tabs & Real Calendar State ---------------- */
   const [activeView, setActiveView] = useState<
-    'schedule' | 'reserve' | 'lineup' | 'report' | 'release'
+    'schedule' | 'realized' | 'reserve' | 'lineup' | 'report' | 'release'
   >(() => (isClientProfile ? 'reserve' : 'schedule'));
   const [releaseBookingId, setReleaseBookingId] = useState<string>('');
 
@@ -617,6 +622,18 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
   const [newShowStartHour, setNewShowStartHour] = useState('16:00');
   const [newShowDuration, setNewShowDuration] = useState<number>(2);
   const [newShowLogoUrl, setNewShowLogoUrl] = useState(OFFICIAL_FORTNEWS_LOGO_URL);
+
+  /* ---------------- Quick Add New Program & Host (Modal + Inline) ---------------- */
+  const [showQuickProgramModal, setShowQuickProgramModal] = useState(false);
+  const [showInlineNewProgram, setShowInlineNewProgram] = useState(false);
+  const [quickProgramTitle, setQuickProgramTitle] = useState('');
+  const [quickProgramHost, setQuickProgramHost] = useState('');
+  const [quickProgramWeekday, setQuickProgramWeekday] = useState<number>(0);
+  const [quickProgramStartHour, setQuickProgramStartHour] = useState('16:00');
+  const [quickProgramDuration, setQuickProgramDuration] = useState<number>(2);
+  const [quickProgramLogoUrl, setQuickProgramLogoUrl] = useState(OFFICIAL_FORTNEWS_LOGO_URL);
+  const [quickProgramAutoLink, setQuickProgramAutoLink] = useState(true);
+  const [quickProgramError, setQuickProgramError] = useState('');
 
   const showTempNotice = (msg: string) => {
     setNotice(msg);
@@ -1002,6 +1019,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       return;
     }
 
+    const nextAired = Boolean(editingBooking.aired);
     const res = updateStudioBooking(editingBooking.id, {
       date: editingBooking.date,
       startHour: editingBooking.startHour,
@@ -1014,9 +1032,15 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
       episodeTheme: editingBooking.episodeTheme?.trim() || undefined,
       episodeDescription: editingBooking.episodeDescription?.trim() || undefined,
       hourlyRate: editingBooking.bookingType === 'Locação Avulsa' ? 300 : 0,
-      status: editingBooking.status,
+      status: nextAired ? 'Gravado' : editingBooking.status,
       podcastShowId: editingBooking.podcastShowId || undefined,
       programLogoUrl: editingBooking.programLogoUrl?.trim() || undefined,
+      aired: nextAired,
+      airedAt: nextAired ? editingBooking.airedAt || new Date().toISOString() : undefined,
+      airedBy: nextAired
+        ? editingBooking.airedBy || activeOperator?.name || 'Produção FortNews'
+        : undefined,
+      airedUrl: editingBooking.airedUrl?.trim() || undefined,
     });
 
     if (!res.ok) {
@@ -1107,6 +1131,104 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
     showTempNotice('Programa adicionado à Grade Oficial de Produção.');
   };
 
+  const handleQuickCreateProgramAndHost = (
+    e?: React.FormEvent,
+    forceLinkToBooking = false
+  ) => {
+    if (e) e.preventDefault();
+    const cleanTitle = quickProgramTitle.trim();
+    const cleanHost = quickProgramHost.trim();
+    if (!cleanTitle || !cleanHost) {
+      setQuickProgramError('Informe o nome do novo programa e o nome do apresentador.');
+      return;
+    }
+
+    const createdShow = addPodcastShow({
+      title: cleanTitle,
+      host: cleanHost,
+      hostAvatarUrl: '/assets/aistudio/Microfone_dc305011.jpg',
+      programLogoUrl: quickProgramLogoUrl.trim() || OFFICIAL_FORTNEWS_LOGO_URL,
+      schedule: formatScheduleHuman(
+        quickProgramWeekday,
+        quickProgramStartHour,
+        quickProgramDuration
+      ),
+      daySlot: formatDaySlotBadge(quickProgramWeekday, quickProgramStartHour),
+      focus: 'Programa oficial do Estúdio FortNews Podcast.',
+      episodeTitle: `Estreia — ${cleanTitle}`,
+      durationSec: Math.round(quickProgramDuration * 3600),
+      baseFreqHz: 220,
+      accentNote: 'Grade FortNews',
+      sponsorshipGoal: DEFAULT_GOAL,
+      quotaValue: DEFAULT_QUOTA_VALUE,
+      soldQuotas: 0,
+      sponsors: [],
+    });
+
+    const shouldLink = forceLinkToBooking || quickProgramAutoLink;
+    if (shouldLink) {
+      setLinkedShowId(createdShow.id);
+      setProgramOrClient(createdShow.title);
+      setHostOrResponsible(createdShow.host);
+      setBookingLogoUrl(createdShow.programLogoUrl || OFFICIAL_FORTNEWS_LOGO_URL);
+      setStartHour(quickProgramStartHour);
+      setDurationHours(quickProgramDuration);
+      setBookingType('Grade Oficial (16h–20h)');
+    }
+
+    setQuickProgramTitle('');
+    setQuickProgramHost('');
+    setQuickProgramLogoUrl(OFFICIAL_FORTNEWS_LOGO_URL);
+    setQuickProgramError('');
+    setShowQuickProgramModal(false);
+    setShowInlineNewProgram(false);
+    showTempNotice(
+      `Programa "${createdShow.title}" (Apres.: ${createdShow.host}) cadastrado${
+        shouldLink ? ' e selecionado no agendamento!' : ' na Grade Oficial!'
+      }`
+    );
+  };
+
+  const handleToggleBookingAired = (booking: StudioBooking) => {
+    const nextAired = !booking.aired;
+    const res = updateStudioBooking(booking.id, {
+      aired: nextAired,
+      airedAt: nextAired ? new Date().toISOString() : undefined,
+      airedBy: nextAired ? activeOperator?.name || 'Produção FortNews' : undefined,
+      status: nextAired ? 'Gravado' : booking.status,
+    });
+    if (!res.ok) {
+      showTempNotice(res.error || 'Não foi possível atualizar o status de exibição.');
+      return;
+    }
+    showTempNotice(
+      nextAired
+        ? `"${booking.programOrClient}" marcado como FOI PARA O AR.`
+        : `"${booking.programOrClient}" desmarcado de Foi para o Ar.`
+    );
+  };
+
+  const handleSaveBookingAiredUrl = (bookingId: string, airedUrl: string) => {
+    const cleanUrl = airedUrl.trim();
+    const target = studioBookings.find((b) => b.id === bookingId);
+    updateStudioBooking(bookingId, {
+      airedUrl: cleanUrl || undefined,
+      ...(cleanUrl && target && !target.aired
+        ? {
+            aired: true,
+            airedAt: new Date().toISOString(),
+            airedBy: activeOperator?.name || 'Produção FortNews',
+            status: 'Gravado' as const,
+          }
+        : {}),
+    });
+    showTempNotice(
+      cleanUrl
+        ? 'Link de exibição salvo e programa marcado como Foi para o Ar.'
+        : 'Link de exibição removido.'
+    );
+  };
+
   const handleUpdateShowProductionSlot = (
     show: PodcastShow,
     patch: { weekdayIdx?: number; startHour?: string; durationHours?: number }
@@ -1176,6 +1298,19 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
 
   const savedReleasesCount = useMemo(
     () => studioBookings.filter((b) => Boolean(b.guestAuthorizationSurvey)).length,
+    [studioBookings]
+  );
+
+  const realizedBookingsCount = useMemo(
+    () =>
+      studioBookings.filter(
+        (b) => b.status === 'Gravado' || Boolean(b.aired) || b.date <= todayIso
+      ).length,
+    [studioBookings, todayIso]
+  );
+
+  const airedBookingsCount = useMemo(
+    () => studioBookings.filter((b) => Boolean(b.aired)).length,
     [studioBookings]
   );
 
@@ -1285,6 +1420,31 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
             </button>
           )}
 
+          {!isClientProfile && (
+            <button
+              type="button"
+              onClick={() => setActiveView('realized')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'realized'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Programas Realizados</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                  activeView === 'realized'
+                    ? 'bg-black/25 text-white'
+                    : 'bg-emerald-500/20 text-emerald-300'
+                }`}
+                title={`${airedBookingsCount} de ${realizedBookingsCount} programas realizados já foram para o ar`}
+              >
+                {airedBookingsCount}/{realizedBookingsCount} no ar
+              </span>
+            </button>
+          )}
+
           {canReserveStudioSpace && (
             <button
               type="button"
@@ -1369,9 +1529,24 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
           )}
         </div>
 
-        {/* Super Admin Bulk Clear Trigger */}
-        {canSuperAdminDelete && activeView === 'schedule' && studioBookings.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!isClientProfile && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuickProgramError('');
+                setQuickProgramAutoLink(true);
+                setShowQuickProgramModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#fa6607]/45 bg-[#fa6607]/15 px-3 py-1.5 text-xs font-semibold text-[#ff9d5c] hover:bg-[#fa6607] hover:text-white transition-colors cursor-pointer"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              + Novo Programa &amp; Apresentador
+            </button>
+          )}
+
+          {/* Super Admin Bulk Clear Trigger */}
+          {canSuperAdminDelete && activeView === 'schedule' && studioBookings.length > 0 && (
             <button
               type="button"
               onClick={() => setBulkDeleteMode((prev) => (prev ? null : 'week'))}
@@ -1380,8 +1555,8 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Limpar Agenda (Super Admin)
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Feedback Banner */}
@@ -1896,7 +2071,32 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                   </div>
                                 )}
 
-                                <div className="mt-1.5 grid grid-cols-3 gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleToggleBookingAired(bk);
+                                  }}
+                                  title={
+                                    bk.aired
+                                      ? 'Programa já marcado como Foi para o Ar — clique para desmarcar'
+                                      : 'Clique para ticar que este programa foi para o ar'
+                                  }
+                                  className={`mt-1.5 flex w-full items-center justify-center gap-1.5 rounded border px-1.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                                    bk.aired
+                                      ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                                      : 'border-white/15 bg-black/45 text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-200'
+                                  }`}
+                                >
+                                  {bk.aired ? (
+                                    <CheckSquare className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+                                  ) : (
+                                    <Square className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                  )}
+                                  {bk.aired ? 'Foi para o Ar' : 'Ticar: Foi p/ Ar'}
+                                </button>
+
+                                <div className="mt-1 grid grid-cols-3 gap-1">
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -1983,10 +2183,106 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                 </div>
               )}
 
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
-                  Vincular Programa Oficial (preenche dia e hora)
-                </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-medium text-zinc-400">
+                    Vincular Programa Oficial (preenche dia e hora)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickProgramError('');
+                      setShowInlineNewProgram((prev) => !prev);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#fa6607]/45 bg-[#fa6607]/15 px-2 py-0.5 text-[10px] font-semibold text-[#ff9d5c] hover:bg-[#fa6607] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    {showInlineNewProgram ? 'Fechar' : 'Novo Programa'}
+                  </button>
+                </div>
+
+                {showInlineNewProgram && (
+                  <div className="rounded-lg border border-[#fa6607]/35 bg-[#0A0A0C] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-[#ff9d5c] flex items-center gap-1.5">
+                        <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Cadastrar Novo Programa &amp; Apresentador
+                      </span>
+                    </div>
+                    {quickProgramError && (
+                      <p className="text-[11px] text-red-300">{quickProgramError}</p>
+                    )}
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        value={quickProgramTitle}
+                        onChange={(e) => {
+                          setQuickProgramTitle(e.target.value);
+                          setQuickProgramError('');
+                        }}
+                        placeholder="Nome do novo programa (ex.: Voz Empreendedora)"
+                        className="w-full rounded-lg border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={quickProgramHost}
+                        onChange={(e) => {
+                          setQuickProgramHost(e.target.value);
+                          setQuickProgramError('');
+                        }}
+                        placeholder="Nome do(a) apresentador(a) *"
+                        className="w-full rounded-lg border border-white/15 bg-[#121215] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                      />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <select
+                          aria-label="Dia padrão do novo programa"
+                          value={quickProgramWeekday}
+                          onChange={(e) => setQuickProgramWeekday(Number(e.target.value))}
+                          className="rounded-lg border border-white/15 bg-[#121215] px-2 py-1.5 text-[11px] text-white focus:border-[#fa6607] focus:outline-none"
+                        >
+                          {WEEKDAY_META.map((d) => (
+                            <option key={d.idx} value={d.idx}>
+                              {d.short}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Horário padrão do novo programa"
+                          value={quickProgramStartHour}
+                          onChange={(e) => setQuickProgramStartHour(e.target.value)}
+                          className="rounded-lg border border-white/15 bg-[#121215] px-2 py-1.5 font-mono text-[11px] text-white focus:border-[#fa6607] focus:outline-none"
+                        >
+                          {HOURS.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Duração padrão do novo programa"
+                          value={quickProgramDuration}
+                          onChange={(e) => setQuickProgramDuration(Number(e.target.value))}
+                          className="rounded-lg border border-white/15 bg-[#121215] px-2 py-1.5 text-[11px] text-white focus:border-[#fa6607] focus:outline-none"
+                        >
+                          {[1, 2, 3, 4].map((h) => (
+                            <option key={h} value={h}>
+                              {h}h
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickCreateProgramAndHost(undefined, true)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#fa6607] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        Salvar Programa e Usar Agora
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <select
                   value={linkedShowId}
                   onChange={(e) => handleLinkShowOnCreate(e.target.value)}
@@ -1997,7 +2293,7 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                     const st = getSponsorshipStats(show);
                     return (
                       <option key={show.id} value={show.id}>
-                        {show.title} ({show.daySlot} · {st.soldQuotas}/{st.totalQuotas} cotas)
+                        {show.title} — Apres.: {show.host} ({show.daySlot} · {st.soldQuotas}/{st.totalQuotas} cotas)
                       </option>
                     );
                   })}
@@ -2435,22 +2731,45 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
                                 : '—'}
                             </td>
                             <td className="px-4 py-3">
-                              <select
-                                aria-label={`Status de reserva ${b.programOrClient}`}
-                                value={b.status}
-                                onChange={(e) => {
-                                  const nextStatus = e.target.value as StudioBooking['status'];
-                                  updateStudioBookingStatus(b.id, nextStatus);
-                                  if (nextStatus === 'Gravado' && !b.postEventReport) {
-                                    setFeedbackBooking({ ...b, status: 'Gravado' });
+                              <div className="flex flex-col gap-1.5 items-start">
+                                <select
+                                  aria-label={`Status de reserva ${b.programOrClient}`}
+                                  value={b.status}
+                                  onChange={(e) => {
+                                    const nextStatus = e.target.value as StudioBooking['status'];
+                                    updateStudioBookingStatus(b.id, nextStatus);
+                                    if (nextStatus === 'Gravado' && !b.postEventReport) {
+                                      setFeedbackBooking({ ...b, status: 'Gravado' });
+                                    }
+                                  }}
+                                  className="rounded-md border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-xs text-zinc-200 focus:border-[#fa6607] focus:outline-none cursor-pointer"
+                                >
+                                  <option value="Confirmado">Confirmado</option>
+                                  <option value="Reservado">Reservado</option>
+                                  <option value="Gravado">Gravado</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleBookingAired(b)}
+                                  title={
+                                    b.aired
+                                      ? 'Marcado como Foi para o Ar — clique para desmarcar'
+                                      : 'Clique para ticar que este programa foi para o ar'
                                   }
-                                }}
-                                className="rounded-md border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-xs text-zinc-200 focus:border-[#fa6607] focus:outline-none cursor-pointer"
-                              >
-                                <option value="Confirmado">Confirmado</option>
-                                <option value="Reservado">Reservado</option>
-                                <option value="Gravado">Gravado</option>
-                              </select>
+                                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                    b.aired
+                                      ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                                      : 'border-white/15 bg-white/5 text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-200'
+                                  }`}
+                                >
+                                  {b.aired ? (
+                                    <CheckSquare className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+                                  ) : (
+                                    <Square className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                  )}
+                                  {b.aired ? 'Foi para o Ar' : 'Ticar: Foi p/ Ar'}
+                                </button>
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-right whitespace-nowrap">
                               {canSuperAdminDelete && isConfirming ? (
@@ -2535,6 +2854,30 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
             </div>
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+       * ABA: PROGRAMAS REALIZADOS & CHECKLIST "FOI PARA O AR"
+       * ===================================================================== */}
+      {activeView === 'realized' && !isClientProfile && (
+        <StudioRealizedProgramsPanel
+          bookings={studioBookings}
+          podcastShows={podcastShows}
+          onToggleAired={handleToggleBookingAired}
+          onSaveAiredUrl={handleSaveBookingAiredUrl}
+          onMarkRecorded={(booking) => {
+            updateStudioBookingStatus(booking.id, 'Gravado');
+            showTempNotice(`"${booking.programOrClient}" marcado como Gravado.`);
+          }}
+          onOpenEdit={openEditModal}
+          onOpenFeedback={(booking) => setFeedbackBooking(booking)}
+          onOpenRelease={openImageReleaseForBooking}
+          onJumpToDate={(isoDate) => {
+            setWeekStartIso(getMondayOfIso(isoDate));
+            setSelectedDate(isoDate);
+            setActiveView('schedule');
+          }}
+        />
       )}
 
       {/* =====================================================================
@@ -3420,6 +3763,62 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
               </div>
             </div>
 
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingBooking((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            aired: !prev.aired,
+                            status: !prev.aired ? 'Gravado' : prev.status,
+                          }
+                        : null
+                    )
+                  }
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    editingBooking.aired
+                      ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                      : 'border-white/15 bg-[#0A0A0A] text-zinc-200 hover:border-emerald-400/50'
+                  }`}
+                >
+                  {editingBooking.aired ? (
+                    <CheckSquare className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+                  ) : (
+                    <Square className="h-4 w-4 text-zinc-400" aria-hidden="true" />
+                  )}
+                  <span>
+                    {editingBooking.aired
+                      ? 'Ticado: Este programa FOI PARA O AR'
+                      : 'Ticar: Este programa já foi para o ar'}
+                  </span>
+                </button>
+                {editingBooking.airedAt && editingBooking.aired && (
+                  <span className="font-mono text-[10px] text-emerald-300/80">
+                    Marcado em {new Date(editingBooking.airedAt).toLocaleDateString('pt-BR')}
+                  </span>
+                )}
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-zinc-400 mb-1">
+                  Link do Episódio no Ar (YouTube / Reels / Portal — opcional)
+                </label>
+                <input
+                  type="url"
+                  value={editingBooking.airedUrl || ''}
+                  onChange={(e) =>
+                    setEditingBooking((prev) =>
+                      prev ? { ...prev, airedUrl: e.target.value } : null
+                    )
+                  }
+                  placeholder="https://youtube.com/watch?v=..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                 Programa ou Cliente *
@@ -3706,6 +4105,199 @@ export const StudioScheduleModule: React.FC<StudioScheduleModuleProps> = ({ isSu
           onClose={() => setFeedbackBooking(null)}
           onSave={(patch) => handleSavePostEventFeedback(feedbackBooking.id, patch)}
         />
+      )}
+
+      {/* Quick Add New Program & Host Modal */}
+      {showQuickProgramModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setShowQuickProgramModal(false)}
+        >
+          <form
+            onSubmit={(e) => handleQuickCreateProgramAndHost(e, false)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#121215] p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#fa6607]/40 bg-[#fa6607]/15 text-[#fa6607]">
+                  <UserPlus className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="font-display text-base font-bold text-white">
+                    Novo Programa &amp; Apresentador
+                  </h3>
+                  <p className="text-[11px] text-zinc-400">
+                    Cadastre um programa oficial com apresentador para usar na Grade Real e nos
+                    Agendamentos.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuickProgramModal(false)}
+                aria-label="Fechar janela de novo programa"
+                className="rounded-lg border border-white/10 p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {quickProgramError && (
+              <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {quickProgramError}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                  Nome do Novo Programa *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={quickProgramTitle}
+                  onChange={(e) => {
+                    setQuickProgramTitle(e.target.value);
+                    setQuickProgramError('');
+                  }}
+                  placeholder="Ex.: Podcast Empreende CIMBAJU"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                  Nome do Apresentador(a) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={quickProgramHost}
+                  onChange={(e) => {
+                    setQuickProgramHost(e.target.value);
+                    setQuickProgramError('');
+                  }}
+                  placeholder="Ex.: Carlos Henrique / Dra. Fernanda"
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#fa6607] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Dia Padrão
+                  </label>
+                  <select
+                    value={quickProgramWeekday}
+                    onChange={(e) => setQuickProgramWeekday(Number(e.target.value))}
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                  >
+                    {WEEKDAY_META.map((d) => (
+                      <option key={d.idx} value={d.idx}>
+                        {d.full}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Horário Início
+                  </label>
+                  <select
+                    value={quickProgramStartHour}
+                    onChange={(e) => setQuickProgramStartHour(e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-2 font-mono text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                  >
+                    {HOURS.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Duração
+                  </label>
+                  <select
+                    value={quickProgramDuration}
+                    onChange={(e) => setQuickProgramDuration(Number(e.target.value))}
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
+                  >
+                    {[1, 2, 3, 4].map((h) => (
+                      <option key={h} value={h}>
+                        {h} hora{h > 1 ? 's' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                  Logo do Programa (opcional)
+                </label>
+                <div className="flex items-center gap-3">
+                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#0A0A0A] p-1 flex items-center justify-center">
+                    <MediaFrame
+                      src={quickProgramLogoUrl || OFFICIAL_FORTNEWS_LOGO_URL}
+                      alt={quickProgramTitle || 'Logo do programa'}
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="text"
+                      value={quickProgramLogoUrl}
+                      onChange={(e) => setQuickProgramLogoUrl(e.target.value)}
+                      placeholder="URL da logo ou envie abaixo..."
+                      className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 focus:border-[#fa6607] focus:outline-none"
+                    />
+                    <ImageUploadDropzone
+                      variant="compact"
+                      label="Enviar Logo do Programa"
+                      helperText="PNG/JPG/WebP"
+                      onChange={(e) =>
+                        void uploadStudioLogoFile(e, (url) => setQuickProgramLogoUrl(url))
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-2 text-xs text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={quickProgramAutoLink}
+                  onChange={(e) => setQuickProgramAutoLink(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-[#fa6607]"
+                />
+                <span>Já selecionar este programa no formulário de Novo Agendamento</span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowQuickProgramModal(false)}
+                className="rounded-lg border border-white/15 px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Cadastrar Programa &amp; Apresentador
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

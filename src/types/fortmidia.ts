@@ -290,6 +290,14 @@ export interface StudioBooking {
   status: 'Confirmado' | 'Gravado' | 'Reservado';
   podcastShowId?: string;
   programLogoUrl?: string;
+  /** Marcação de que o programa gravado/realizado já foi exibido ou publicado no ar. */
+  aired?: boolean;
+  /** Data/hora em que o programa foi marcado como "Foi para o Ar". */
+  airedAt?: string;
+  /** Link opcional da transmissão ou episódio publicado (YouTube, Reels, etc.). */
+  airedUrl?: string;
+  /** Responsável que confirmou a veiculação no ar. */
+  airedBy?: string;
   postEventReport?: StudioPostEventReport;
   guestAuthorizationSurvey?: StudioGuestAuthorizationSurvey;
 }
