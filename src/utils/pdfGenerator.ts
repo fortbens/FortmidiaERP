@@ -2389,5 +2389,837 @@ export async function downloadStudioImageReleasePdf(
   doc.save(`Autorizacao_Imagem_e_Pesquisa_${safeGuest}.pdf`);
 }
 
+/* ============================================================================
+ * DECLARAÇÃO OFICIAL DE JORNALISTA / CHEFE DE REDAÇÃO & CREDENCIAL DE IMPRENSA
+ * (Acesso Exclusivo Super Admin — Apresentação em Eventos & Coletivas)
+ * ============================================================================ */
+
+export type PressCredentialBrandMode = 'ambos' | 'fortnews' | 'fortmidia';
+export type PressCredentialTheme = 'executivo' | 'classico';
+
+export interface PressCredentialPdfData {
+  protocolCode: string;
+  issueCityDate: string;
+  brandMode: PressCredentialBrandMode;
+  theme: PressCredentialTheme;
+  documentTitle: string;
+  documentSubtitle: string;
+  journalistName: string;
+  journalistRg: string;
+  journalistCpf?: string;
+  journalistMtb?: string;
+  journalistRole: string;
+  portalName: string;
+  groupName: string;
+  companyCnpj: string;
+  photoDataUrl?: string;
+  recipientHeading: string;
+  eventName?: string;
+  eventOrganizer?: string;
+  eventLocation?: string;
+  eventDate?: string;
+  validityLabel: string;
+  declarationBody: string;
+  signerName: string;
+  signerRole: string;
+  contactPhone: string;
+  contactEmail: string;
+  portalUrl: string;
+  includePressBadgePage: boolean;
+}
+
+function buildCredentialAuthHash(protocol: string, rg: string): string {
+  const seed = `${protocol}|${rg}|FORTNEWS-PRESS-2026`;
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const hex = (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  return `FN-${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+}
+
+async function loadPhotoForPdf(src?: string): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith('data:image/')) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sizeW = 360;
+          const sizeH = 450; // 4:5 portrait crop
+          const canvas = document.createElement('canvas');
+          canvas.width = sizeW;
+          canvas.height = sizeH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          const iw = img.naturalWidth || sizeW;
+          const ih = img.naturalHeight || sizeH;
+          const scale = Math.max(sizeW / iw, sizeH / ih);
+          const dw = iw * scale;
+          const dh = ih * scale;
+          const dx = (sizeW - dw) / 2;
+          const dy = (sizeH - dh) / 3; // slight top-bias for face framing
+          ctx.fillStyle = '#18181B';
+          ctx.fillRect(0, 0, sizeW, sizeH);
+          ctx.drawImage(img, dx, dy, dw, dh);
+          resolve(canvas.toDataURL('image/jpeg', 0.92));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+  const loaded = await loadCleanLogoDataUrl(src);
+  return loaded ? loaded.dataUrl : null;
+}
+
+async function buildPressCredentialPdfDoc(
+  data: PressCredentialPdfData,
+  siteSettings: SiteSettings
+): Promise<{ doc: jsPDF; fileName: string }> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth(); // 210
+  const pageH = doc.internal.pageSize.getHeight(); // 297
+  const isExecutive = data.theme === 'executivo';
+  const authCode = buildCredentialAuthHash(data.protocolCode, data.journalistRg);
+
+  // Subtle architectural outer certificate border
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+
+  doc.setDrawColor(228, 224, 216);
+  doc.setLineWidth(0.45);
+  doc.rect(7.5, 7.5, pageW - 15, pageH - 15);
+
+  doc.setDrawColor(212, 175, 55);
+  doc.setLineWidth(0.25);
+  doc.rect(9.2, 9.2, pageW - 18.4, pageH - 18.4);
+
+  // Top Dual Corporate Bar (FortNews Orange + Metallic Gold)
+  doc.setFillColor(250, 102, 7);
+  doc.rect(0, 0, pageW * 0.68, 4.2, 'F');
+  doc.setFillColor(212, 175, 55);
+  doc.rect(pageW * 0.68, 0, pageW * 0.32, 4.2, 'F');
+
+  // Load Official Logos & Optional Journalist Portrait
+  const [fnLogo, fmLogo, portraitUrl] = await Promise.all([
+    data.brandMode === 'fortmidia'
+      ? Promise.resolve(null)
+      : loadCleanLogoDataUrl(OFFICIAL_FORTNEWS_LOGO_URL),
+    data.brandMode === 'fortnews'
+      ? Promise.resolve(null)
+      : loadCleanLogoDataUrl(OFFICIAL_FORTMIDIA_LOGO_URL),
+    loadPhotoForPdf(data.photoDataUrl),
+  ]);
+
+  // Header Letterhead
+  let logoCursorX = 16;
+  const headerY = 14.5;
+
+  if (fnLogo) {
+    try {
+      const targetH = data.brandMode === 'ambos' ? 14 : 16.5;
+      const targetW = Math.min(44, Math.max(24, targetH * fnLogo.aspect));
+      doc.addImage(fnLogo.dataUrl, 'PNG', logoCursorX, headerY + 1, targetW, targetH);
+      logoCursorX += targetW + 5;
+    } catch {
+      // ignore image error
+    }
+  }
+
+  if (fmLogo) {
+    try {
+      if (fnLogo) {
+        doc.setDrawColor(215, 215, 222);
+        doc.setLineWidth(0.3);
+        doc.line(logoCursorX - 2.5, headerY + 2, logoCursorX - 2.5, headerY + 15);
+      }
+      const targetH = data.brandMode === 'ambos' ? 14.5 : 17;
+      const targetW = Math.min(38, Math.max(22, targetH * fmLogo.aspect));
+      doc.addImage(fmLogo.dataUrl, 'PNG', logoCursorX, headerY + 0.6, targetW, targetH);
+      logoCursorX += targetW + 4;
+    } catch {
+      // ignore image error
+    }
+  }
+
+  // Right Official PRESS Seal Pill + Protocol
+  doc.setFillColor(18, 18, 22);
+  doc.setDrawColor(212, 175, 55);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(pageW - 68, headerY + 0.5, 52, 7.6, 1.4, 1.4, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(255, 255, 255);
+  doc.text('IMPRENSA OFICIAL  ·  PRESS', pageW - 42, headerY + 5.4, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(75, 75, 84);
+  doc.text(`Protocolo: ${data.protocolCode}`, pageW - 16, headerY + 12.2, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.4);
+  doc.setTextColor(115, 115, 125);
+  doc.text(data.issueCityDate, pageW - 16, headerY + 16.2, { align: 'right' });
+
+  let y = 35;
+
+  // Hero Title Banner
+  if (isExecutive) {
+    doc.setFillColor(17, 17, 21);
+    doc.roundedRect(15, y, pageW - 30, 23.5, 2, 2, 'F');
+    // Left orange accent bar on banner
+    doc.setFillColor(250, 102, 7);
+    doc.rect(15, y, 2.8, 23.5, 'F');
+    // Subtle gold hairline along bottom of banner
+    doc.setFillColor(212, 175, 55);
+    doc.rect(17.8, y + 22.8, pageW - 32.8, 0.7, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.3);
+    doc.setTextColor(255, 166, 98);
+    doc.text(
+      `${data.portalName.toUpperCase()}  ·  ${data.groupName.toUpperCase()}`,
+      pageW / 2,
+      y + 6.4,
+      { align: 'center' }
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13.2);
+    doc.setTextColor(255, 255, 255);
+    doc.text(data.documentTitle.toUpperCase(), pageW / 2, y + 13.6, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(205, 205, 215);
+    doc.text(data.documentSubtitle, pageW / 2, y + 19.3, { align: 'center' });
+  } else {
+    doc.setFillColor(250, 248, 244);
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(15, y, pageW - 30, 23.5, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.3);
+    doc.setTextColor(250, 102, 7);
+    doc.text(
+      `${data.portalName.toUpperCase()}  ·  ${data.groupName.toUpperCase()}`,
+      pageW / 2,
+      y + 6.4,
+      { align: 'center' }
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13.2);
+    doc.setTextColor(22, 22, 26);
+    doc.text(data.documentTitle.toUpperCase(), pageW / 2, y + 13.6, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(90, 90, 100);
+    doc.text(data.documentSubtitle, pageW / 2, y + 19.3, { align: 'center' });
+  }
+
+  y += 29.5;
+
+  // Ficha Funcional do Profissional Credenciado
+  const hasPortrait = Boolean(portraitUrl);
+  const cardH = 44;
+  doc.setFillColor(250, 249, 246);
+  doc.setDrawColor(225, 222, 215);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(15, y, pageW - 30, cardH, 2, 2, 'FD');
+
+  // Vertical orange highlight strip on left
+  doc.setFillColor(250, 102, 7);
+  doc.roundedRect(15, y, 2.4, cardH, 0.8, 0.8, 'F');
+
+  let infoX = 21.5;
+  if (hasPortrait && portraitUrl) {
+    const pX = 20.5;
+    const pY = y + 4.5;
+    const pW = 28;
+    const pH = 35;
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.6);
+    doc.roundedRect(pX - 0.6, pY - 0.6, pW + 1.2, pH + 1.2, 1.5, 1.5, 'S');
+    try {
+      doc.addImage(portraitUrl, 'JPEG', pX, pY, pW, pH);
+    } catch {
+      // ignore
+    }
+    infoX = pX + pW + 6;
+  }
+
+  const colRightX = hasPortrait ? 132 : 124;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.1);
+  doc.setTextColor(130, 125, 118);
+  doc.text('IDENTIFICAÇÃO DO PROFISSIONAL CREDENCIADO', infoX, y + 6.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(18, 18, 22);
+  doc.text((data.journalistName || 'Emerson Carneiro dos Santos').toUpperCase(), infoX, y + 12.6);
+
+  // Role highlight pill
+  const roleLabel = (data.journalistRole || 'Jornalista · Chefe de Redação').toUpperCase();
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  const roleW = Math.min(pageW - 20 - infoX, doc.getTextWidth(roleLabel) + 7);
+  doc.setFillColor(250, 102, 7);
+  doc.roundedRect(infoX, y + 14.8, roleW, 5.6, 1, 1, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.text(roleLabel, infoX + 3.5, y + 18.6);
+
+  // Credentials metadata row 1
+  const row1Y = y + 26.8;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.9);
+  doc.setTextColor(125, 125, 134);
+  doc.text('DOCUMENTO DE IDENTIDADE (RG)', infoX, row1Y);
+  doc.text(
+    data.journalistMtb?.trim()
+      ? 'REGISTRO PROFISSIONAL (MTB)'
+      : data.journalistCpf?.trim()
+        ? 'CPF'
+        : 'CNPJ DO VEÍCULO',
+    colRightX,
+    row1Y
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(20, 20, 24);
+  doc.text(`RG ${data.journalistRg || '30.534.964-8'}`, infoX, row1Y + 4.4);
+
+  const rightVal1 = data.journalistMtb?.trim()
+    ? data.journalistMtb.trim()
+    : data.journalistCpf?.trim()
+      ? data.journalistCpf.trim()
+      : data.companyCnpj || '66.550.817/0001-41';
+  doc.text(rightVal1, colRightX, row1Y + 4.4);
+
+  // Credentials metadata row 2
+  const row2Y = y + 36.6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.9);
+  doc.setTextColor(125, 125, 134);
+  doc.text('VEÍCULO / PORTAL OFICIAL', infoX, row2Y);
+  doc.text('VALIDADE DA CREDENCIAL', colRightX, row2Y);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(38, 38, 44);
+  doc.text(
+    `${data.portalName} (${data.portalUrl})`.slice(0, hasPortrait ? 46 : 54),
+    infoX,
+    row2Y + 4
+  );
+  doc.text((data.validityLabel || 'Válida em Território Nacional').slice(0, 36), colRightX, row2Y + 4);
+
+  y += cardH + 6.5;
+
+  // Optional Event / Assessoria Box
+  const hasEventInfo = Boolean(
+    data.eventName?.trim() ||
+      data.eventOrganizer?.trim() ||
+      data.eventLocation?.trim() ||
+      data.eventDate?.trim()
+  );
+  if (hasEventInfo) {
+    const eventLines: string[] = [];
+    if (data.eventName?.trim()) eventLines.push(`Evento / Pauta: ${data.eventName.trim()}`);
+    if (data.eventOrganizer?.trim())
+      eventLines.push(`Organização / Assessoria: ${data.eventOrganizer.trim()}`);
+    const dateLoc = [
+      data.eventDate?.trim() ? `Data: ${data.eventDate.trim()}` : '',
+      data.eventLocation?.trim() ? `Local: ${data.eventLocation.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('   ·   ');
+    if (dateLoc) eventLines.push(dateLoc);
+
+    const boxH = 10 + eventLines.length * 4.5;
+    doc.setFillColor(255, 248, 243);
+    doc.setDrawColor(250, 102, 7);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(15, y, pageW - 30, boxH, 1.8, 1.8, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(250, 102, 7);
+    doc.text('DESTINAÇÃO · APRESENTAÇÃO EM EVENTO / CREDENCIAMENTO', 19.5, y + 5.6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.6);
+    doc.setTextColor(32, 32, 38);
+    let ey = y + 10.6;
+    for (const line of eventLines) {
+      doc.text(line.slice(0, 92), 19.5, ey);
+      ey += 4.5;
+    }
+    y += boxH + 7;
+  }
+
+  // Recipient Heading ("A QUEM POSSA INTERESSAR" etc.)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.2);
+  doc.setTextColor(22, 22, 26);
+  doc.text((data.recipientHeading || 'A QUEM POSSA INTERESSAR,').toUpperCase(), 16, y);
+
+  // Thin short accent underline below heading
+  doc.setFillColor(250, 102, 7);
+  doc.rect(16, y + 1.8, 26, 0.7, 'F');
+  y += 8.5;
+
+  // Declaration Body Paragraphs
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.1);
+  doc.setTextColor(38, 38, 45);
+  const paragraphs = (data.declarationBody || '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  for (const para of paragraphs) {
+    const wrapped = doc.splitTextToSize(para, pageW - 32) as string[];
+    doc.text(wrapped, 16, y, { align: 'left', lineHeightFactor: 1.38 });
+    y += wrapped.length * 5.05 + 3.6;
+  }
+
+  // Scope of Editorial Powers (3 Executive Chips)
+  y = Math.max(y + 1, 198);
+  if (y < 216) {
+    const pillars = [
+      { title: 'COBERTURA & ENTREVISTAS', desc: 'Autorizado a realizar pautas e entrevistas' },
+      { title: 'IMAGEM & AUDIOVISUAL', desc: 'Captação fotográfica, vídeo e lives oficiais' },
+      { title: 'ACESSO DE IMPRENSA', desc: 'Credenciamento em eventos e coletivas' },
+    ];
+    const gap = 3.5;
+    const chipW = (pageW - 30 - gap * 2) / 3;
+    pillars.forEach((p, idx) => {
+      const cx = 15 + idx * (chipW + gap);
+      doc.setFillColor(248, 248, 250);
+      doc.setDrawColor(226, 226, 232);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(cx, y, chipW, 14.5, 1.5, 1.5, 'FD');
+
+      doc.setFillColor(idx === 1 ? 212 : 250, idx === 1 ? 175 : 102, idx === 1 ? 55 : 7);
+      doc.rect(cx, y, chipW, 1.2, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.1);
+      doc.setTextColor(24, 24, 28);
+      doc.text(p.title, cx + chipW / 2, y + 6.3, { align: 'center' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.9);
+      doc.setTextColor(95, 95, 105);
+      doc.text(p.desc, cx + chipW / 2, y + 11, { align: 'center' });
+    });
+    y += 20.5;
+  }
+
+  // City/Date + Signature + Official Vector Stamp Seal
+  const sigTopY = Math.max(y + 4, 230);
+
+  // Left: Institutional Verification & Confirmation Box
+  doc.setFillColor(248, 248, 250);
+  doc.setDrawColor(222, 222, 230);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(15, sigTopY, 86, 33, 1.8, 1.8, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(250, 102, 7);
+  doc.text('CONFIRMAÇÃO PARA ASSESSORIAS & EVENTOS', 19, sigTopY + 5.6);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.7);
+  doc.setTextColor(45, 45, 52);
+  doc.text(`CNPJ: ${data.companyCnpj || '66.550.817/0001-41'}`, 19, sigTopY + 10.6);
+  doc.text(`WhatsApp / Redação: ${data.contactPhone}`, 19, sigTopY + 15.2);
+  doc.text(`E-mail: ${data.contactEmail}`, 19, sigTopY + 19.8);
+  doc.text(`Portais: ${data.portalUrl} · ${siteSettings.siteDomain}`, 19, sigTopY + 24.4);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.1);
+  doc.setTextColor(90, 90, 100);
+  doc.text(`Código de Autenticidade: ${authCode}`, 19, sigTopY + 29.6);
+
+  // Right: Official Signature & Circular Press Verification Stamp
+  const sigCenterX = 152;
+  const sigLineY = sigTopY + 18;
+
+  // Subtle vector official circular seal behind/beside signature
+  const sealX = 182;
+  const sealY = sigTopY + 13;
+  doc.setDrawColor(212, 175, 55);
+  doc.setLineWidth(0.55);
+  doc.circle(sealX, sealY, 10.5, 'S');
+  doc.setDrawColor(250, 102, 7);
+  doc.setLineWidth(0.25);
+  doc.circle(sealX, sealY, 8.8, 'S');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.5);
+  doc.setTextColor(250, 102, 7);
+  doc.text('IMPRENSA', sealX, sealY - 2.6, { align: 'center' });
+  doc.setFontSize(6.6);
+  doc.setTextColor(24, 24, 28);
+  doc.text('FORTNEWS', sealX, sealY + 1.1, { align: 'center' });
+  doc.setFontSize(4.9);
+  doc.setTextColor(160, 130, 35);
+  doc.text('OFICIAL', sealX, sealY + 4.4, { align: 'center' });
+
+  doc.setDrawColor(90, 90, 100);
+  doc.setLineWidth(0.4);
+  doc.line(112, sigLineY, 186, sigLineY);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.setTextColor(18, 18, 22);
+  doc.text(data.signerName || 'Emerson Carneiro dos Santos', sigCenterX - 3, sigLineY + 5, {
+    align: 'center',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(80, 80, 90);
+  doc.text(
+    data.signerRole || 'Diretoria Executiva · Grupo FortMídia / Portal FortNews',
+    sigCenterX - 3,
+    sigLineY + 9.4,
+    { align: 'center' }
+  );
+
+  doc.setFontSize(7.2);
+  doc.setTextColor(125, 125, 135);
+  doc.text(data.issueCityDate, sigCenterX - 3, sigLineY + 13.5, { align: 'center' });
+
+  // Bottom institutional hairline footer (Page 1)
+  doc.setDrawColor(225, 225, 232);
+  doc.setLineWidth(0.3);
+  doc.line(15, pageH - 16, pageW - 15, pageH - 16);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(115, 115, 125);
+  doc.text(
+    `${data.portalName} · ${data.groupName} · CNPJ ${data.companyCnpj} · Documento Oficial de Credenciamento de Imprensa`,
+    pageW / 2,
+    pageH - 11.8,
+    { align: 'center' }
+  );
+
+  /* ==========================================================================
+   * PAGE 2 (OPTIONAL): CRACHÁ / CREDENCIAL DE IMPRENSA RECORTÁVEL (FRENTE & VERSO)
+   * ========================================================================== */
+  if (data.includePressBadgePage) {
+    doc.addPage('a4', 'portrait');
+    doc.setFillColor(246, 246, 248);
+    doc.rect(0, 0, pageW, pageH, 'F');
+
+    // Top bar
+    doc.setFillColor(250, 102, 7);
+    doc.rect(0, 0, pageW * 0.68, 3.8, 'F');
+    doc.setFillColor(212, 175, 55);
+    doc.rect(pageW * 0.68, 0, pageW * 0.32, 3.8, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(22, 22, 26);
+    doc.text('CREDENCIAL DE IMPRENSA RECORTÁVEL · FRENTE E VERSO', pageW / 2, 18, {
+      align: 'center',
+    });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.4);
+    doc.setTextColor(95, 95, 105);
+    doc.text(
+      'Formato padrão crachá de eventos (88 × 126 mm) · Imprima em papel couché 250g/300g ou plastifique para uso com cordão.',
+      pageW / 2,
+      23.5,
+      { align: 'center' }
+    );
+
+    const badgeW = 86;
+    const badgeH = 126;
+    const badgeY = 42;
+    const frontX = 14;
+    const backX = pageW - 14 - badgeW;
+
+    const drawCropMarks = (bx: number, by: number, bw: number, bh: number) => {
+      doc.setDrawColor(150, 150, 160);
+      doc.setLineWidth(0.25);
+      const len = 4;
+      const gap = 2;
+      // Top-left
+      doc.line(bx - gap - len, by, bx - gap, by);
+      doc.line(bx, by - gap - len, bx, by - gap);
+      // Top-right
+      doc.line(bx + bw + gap, by, bx + bw + gap + len, by);
+      doc.line(bx + bw, by - gap - len, bx + bw, by - gap);
+      // Bottom-left
+      doc.line(bx - gap - len, by + bh, bx - gap, by + bh);
+      doc.line(bx, by + bh + gap, bx, by + bh + gap + len);
+      // Bottom-right
+      doc.line(bx + bw + gap, by + bh, bx + bw + gap + len, by + bh);
+      doc.line(bx + bw, by + bh + gap, bx + bw, by + bh + gap + len);
+    };
+
+    // ----- FRENTE DO CRACHÁ -----
+    drawCropMarks(frontX, badgeY, badgeW, badgeH);
+    doc.setFillColor(14, 14, 18);
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(frontX, badgeY, badgeW, badgeH, 3, 3, 'FD');
+
+    // Lanyard slot guide
+    doc.setFillColor(246, 246, 248);
+    doc.roundedRect(frontX + badgeW / 2 - 8, badgeY + 4.5, 16, 3.2, 1.5, 1.5, 'F');
+
+    // Top orange PRESS band
+    doc.setFillColor(250, 102, 7);
+    doc.rect(frontX, badgeY + 11.5, badgeW, 13.5, 'F');
+    doc.setFillColor(212, 175, 55);
+    doc.rect(frontX, badgeY + 25, badgeW, 1.1, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.setTextColor(255, 255, 255);
+    doc.text('IMPRENSA', frontX + badgeW / 2, badgeY + 19.6, { align: 'center' });
+    doc.setFontSize(6.8);
+    doc.setTextColor(255, 242, 232);
+    doc.text('PRESS  ·  CREDENCIAL OFICIAL', frontX + badgeW / 2, badgeY + 23.6, { align: 'center' });
+
+    // Portal Logo box on white pill for crystal legibility
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(frontX + 12, badgeY + 30, badgeW - 24, 15.5, 2, 2, 'F');
+    const badgeLogo = fnLogo || fmLogo;
+    if (badgeLogo) {
+      try {
+        const lh = 11.5;
+        const lw = Math.min(badgeW - 32, Math.max(24, lh * badgeLogo.aspect));
+        doc.addImage(
+          badgeLogo.dataUrl,
+          'PNG',
+          frontX + (badgeW - lw) / 2,
+          badgeY + 32,
+          lw,
+          lh
+        );
+      } catch {
+        // ignore
+      }
+    } else {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(20, 20, 24);
+      doc.text('PORTAL FORTNEWS', frontX + badgeW / 2, badgeY + 39.5, { align: 'center' });
+    }
+
+    // Photo or Editorial Monogram Shield
+    const photoCenterY = badgeY + 51;
+    if (portraitUrl) {
+      const bw = 28;
+      const bh = 35;
+      const bx = frontX + (badgeW - bw) / 2;
+      doc.setDrawColor(212, 175, 55);
+      doc.setLineWidth(0.7);
+      doc.roundedRect(bx - 0.8, photoCenterY - 0.8, bw + 1.6, bh + 1.6, 2, 2, 'S');
+      try {
+        doc.addImage(portraitUrl, 'JPEG', bx, photoCenterY, bw, bh);
+      } catch {
+        // ignore
+      }
+    } else {
+      doc.setFillColor(26, 26, 32);
+      doc.setDrawColor(212, 175, 55);
+      doc.setLineWidth(0.55);
+      doc.roundedRect(frontX + 16, photoCenterY + 3, badgeW - 32, 27, 2.5, 2.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(250, 102, 7);
+      doc.text('JORNALISMO OFICIAL', frontX + badgeW / 2, photoCenterY + 13.5, { align: 'center' });
+      doc.setFontSize(7.2);
+      doc.setTextColor(212, 175, 55);
+      doc.text('ACESSO IMPRENSA / EVENTOS', frontX + badgeW / 2, photoCenterY + 20.5, {
+        align: 'center',
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(180, 180, 190);
+      doc.text(data.portalUrl, frontX + badgeW / 2, photoCenterY + 26, { align: 'center' });
+    }
+
+    // Journalist Name & Role
+    const nameY = badgeY + 93;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(255, 255, 255);
+    const wrappedBadgeName = doc.splitTextToSize(
+      (data.journalistName || 'Emerson Carneiro dos Santos').toUpperCase(),
+      badgeW - 12
+    ) as string[];
+    doc.text(wrappedBadgeName.slice(0, 2), frontX + badgeW / 2, nameY, { align: 'center' });
+
+    const rolePillY = nameY + (wrappedBadgeName.length > 1 ? 8.5 : 5);
+    doc.setFillColor(250, 102, 7);
+    doc.roundedRect(frontX + 8, rolePillY, badgeW - 16, 6.2, 1.2, 1.2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(255, 255, 255);
+    doc.text(
+      (data.journalistRole || 'CHEFE DE REDAÇÃO').toUpperCase().slice(0, 34),
+      frontX + badgeW / 2,
+      rolePillY + 4.3,
+      { align: 'center' }
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(235, 235, 240);
+    doc.text(`RG: ${data.journalistRg || '30.534.964-8'}`, frontX + badgeW / 2, badgeY + 115.5, {
+      align: 'center',
+    });
+
+    // Bottom Gold Strip
+    doc.setFillColor(212, 175, 55);
+    doc.rect(frontX, badgeY + badgeH - 6.5, badgeW, 6.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(18, 18, 22);
+    doc.text(
+      `${data.portalName.toUpperCase()}  ·  ${authCode}`,
+      frontX + badgeW / 2,
+      badgeY + badgeH - 2.3,
+      { align: 'center' }
+    );
+
+    // ----- VERSO DO CRACHÁ -----
+    drawCropMarks(backX, badgeY, badgeW, badgeH);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(backX, badgeY, badgeW, badgeH, 3, 3, 'FD');
+
+    // Lanyard slot guide
+    doc.setFillColor(232, 232, 238);
+    doc.roundedRect(backX + badgeW / 2 - 8, badgeY + 4.5, 16, 3.2, 1.5, 1.5, 'F');
+
+    doc.setFillColor(18, 18, 22);
+    doc.rect(backX, badgeY + 11.5, badgeW, 10, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('INFORMAÇÕES DE CREDENCIAMENTO', backX + badgeW / 2, badgeY + 17.8, {
+      align: 'center',
+    });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(45, 45, 54);
+    const backNote = doc.splitTextToSize(
+      `Esta credencial identifica o(a) portador(a) como profissional oficial de imprensa do ${data.portalName} (${data.groupName}), autorizado(a) a realizar cobertura jornalística, entrevistas, captação fotográfica e gravações audiovisuais em eventos, solenidades e coletivas.`,
+      badgeW - 14
+    ) as string[];
+    doc.text(backNote, backX + 7, badgeY + 29, { lineHeightFactor: 1.4 });
+
+    // Structured Data Box on Back
+    doc.setFillColor(248, 248, 250);
+    doc.setDrawColor(225, 225, 232);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(backX + 7, badgeY + 62, badgeW - 14, 38, 1.6, 1.6, 'FD');
+
+    const bRows = [
+      ['TITULAR:', data.journalistName],
+      ['CARGO:', data.journalistRole],
+      ['RG:', data.journalistRg],
+      ['CNPJ:', data.companyCnpj],
+      ['CONTATO:', data.contactPhone],
+      ['PORTAL:', data.portalUrl],
+      ['AUTENTICAÇÃO:', authCode],
+    ];
+    let by = badgeY + 67.2;
+    for (const [label, val] of bRows) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(120, 120, 130);
+      doc.text(label, backX + 10, by);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(24, 24, 30);
+      doc.text(String(val || '—').slice(0, 32), backX + 29, by);
+      by += 4.9;
+    }
+
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(6.8);
+    doc.setTextColor(110, 110, 120);
+    doc.text('Uso pessoal e intransferível. Apresente junto com documento com foto.', backX + badgeW / 2, badgeY + 108, {
+      align: 'center',
+      maxWidth: badgeW - 14,
+    });
+
+    doc.setFillColor(250, 102, 7);
+    doc.rect(backX, badgeY + badgeH - 6.5, badgeW, 6.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.7);
+    doc.setTextColor(255, 255, 255);
+    doc.text(`${data.contactEmail}  ·  ${data.contactPhone}`, backX + badgeW / 2, badgeY + badgeH - 2.3, {
+      align: 'center',
+    });
+
+    // Labels under badges
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(80, 80, 90);
+    doc.text('FRENTE DO CRACHÁ (86 × 126 mm)', frontX + badgeW / 2, badgeY + badgeH + 10, {
+      align: 'center',
+    });
+    doc.text('VERSO DO CRACHÁ (86 × 126 mm)', backX + badgeW / 2, badgeY + badgeH + 10, {
+      align: 'center',
+    });
+  }
+
+  const safeName = (data.journalistName || 'Emerson_Carneiro')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  const fileName = `Credencial_Imprensa_${safeName}_${data.protocolCode.replace(/[^a-zA-Z0-9-]+/g, '')}.pdf`;
+
+  return { doc, fileName };
+}
+
+export async function downloadPressCredentialPdf(
+  data: PressCredentialPdfData,
+  siteSettings: SiteSettings
+): Promise<string> {
+  const { doc, fileName } = await buildPressCredentialPdfDoc(data, siteSettings);
+  doc.save(fileName);
+  return fileName;
+}
+
+export async function generatePressCredentialPdfFile(
+  data: PressCredentialPdfData,
+  siteSettings: SiteSettings
+): Promise<{ file: File; fileName: string }> {
+  const { doc, fileName } = await buildPressCredentialPdfDoc(data, siteSettings);
+  const blob = doc.output('blob');
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+  return { file, fileName };
+}
+
+
 
 

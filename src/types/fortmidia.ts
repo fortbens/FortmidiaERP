@@ -588,6 +588,7 @@ export type AdminTabId =
   | 'presets'
   | 'auditoria'
   | 'melhores_ano'
+  | 'credencial_imprensa'
   | 'cms';
 
 export type TeamRole =

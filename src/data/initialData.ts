@@ -1625,6 +1625,7 @@ export const ALL_ADMIN_TABS: AdminTabId[] = [
   'presets',
   'auditoria',
   'melhores_ano',
+  'credencial_imprensa',
   'cms',
 ];
 

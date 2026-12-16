@@ -66,6 +66,7 @@ const MODULE_LABELS: Record<AdminTabId, string> = {
   presets: 'Presets & Layout Global',
   auditoria: 'Log de Auditoria',
   melhores_ano: 'Troféu Melhores do Ano',
+  credencial_imprensa: 'Credencial Imprensa PDF (Super Admin)',
   cms: 'CMS Portais & Deploy',
 };
 
@@ -1460,11 +1461,16 @@ export const TeamUsersModule: React.FC = () => {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const memberIsSuperAdmin =
+                        editingMember.role === 'Super Admin / Diretoria' ||
+                        editingMember.hierarchyLevel === 1;
                       void updateTeamMember(editingMember.id, {
-                        allowedModules: [...ALL_ADMIN_TABS],
-                      })
-                    }
+                        allowedModules: memberIsSuperAdmin
+                          ? [...ALL_ADMIN_TABS]
+                          : ALL_ADMIN_TABS.filter((id) => id !== 'credencial_imprensa'),
+                      });
+                    }}
                     className="text-[11px] text-[#FF6600] hover:underline cursor-pointer"
                   >
                     Liberar Todos
@@ -1481,20 +1487,38 @@ export const TeamUsersModule: React.FC = () => {
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {ALL_ADMIN_TABS.map((tabId) => {
-                  const active = (editingMember.allowedModules || []).includes(tabId);
+                  const memberIsSuperAdmin =
+                    editingMember.role === 'Super Admin / Diretoria' ||
+                    editingMember.hierarchyLevel === 1;
+                  const superAdminOnlyLocked =
+                    tabId === 'credencial_imprensa' && !memberIsSuperAdmin;
+                  const active =
+                    !superAdminOnlyLocked && (editingMember.allowedModules || []).includes(tabId);
                   return (
                     <label
                       key={tabId}
-                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] cursor-pointer ${
-                        active
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-white'
-                          : 'border-white/10 bg-[#0A0A0A] text-zinc-400'
+                      title={
+                        superAdminOnlyLocked
+                          ? 'Módulo exclusivo do Super Admin / Diretoria'
+                          : MODULE_LABELS[tabId]
+                      }
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
+                        superAdminOnlyLocked
+                          ? 'border-white/5 bg-[#08080A] text-zinc-600 cursor-not-allowed'
+                          : active
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-white cursor-pointer'
+                            : 'border-white/10 bg-[#0A0A0A] text-zinc-400 cursor-pointer'
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={active}
-                        onChange={() => void toggleModulePermission(editingMember, tabId)}
+                        disabled={superAdminOnlyLocked}
+                        onChange={() => {
+                          if (!superAdminOnlyLocked) {
+                            void toggleModulePermission(editingMember, tabId);
+                          }
+                        }}
                         className="accent-[#FF6600]"
                       />
                       <span className="truncate">{MODULE_LABELS[tabId]}</span>

@@ -16,6 +16,7 @@ import {
   FileText,
   Globe,
   History,
+  IdCard,
   Kanban,
   Layers,
   LayoutDashboard,
@@ -63,6 +64,7 @@ import { MarketingStudioModule } from './MarketingStudioModule';
 import { NotificationsModule } from './NotificationsModule';
 import { PortalNewsEditorModule } from './PortalNewsEditorModule';
 import { PresetsManagerModule } from './PresetsManagerModule';
+import { PressCredentialModule } from './PressCredentialModule';
 import { ReportersModule } from './ReportersModule';
 import { ReportsModule } from './ReportsModule';
 import { SourcesModule } from './SourcesModule';
@@ -111,6 +113,13 @@ const NAV_ITEMS: NavItemConfig[] = [
     id: 'jornalismo',
     label: 'Redação & Cidadão',
     icon: Newspaper,
+    section: 'editorial_top',
+    featured: true,
+  },
+  {
+    id: 'credencial_imprensa',
+    label: 'Credencial Imprensa PDF',
+    icon: IdCard,
     section: 'editorial_top',
     featured: true,
   },
@@ -373,17 +382,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const allowedTabIds = useMemo<AdminTabId[]>(() => {
     if (isSuperAdmin) return ALL_ADMIN_TABS;
+    let baseTabs: AdminTabId[];
     if (activeOperator?.allowedModules && activeOperator.allowedModules.length > 0) {
       // Compatibilidade retroativa: perfis antigos com acesso a 'comercial' também enxergam 'leads'
-      if (
+      baseTabs =
         activeOperator.allowedModules.includes('comercial') &&
         !activeOperator.allowedModules.includes('leads')
-      ) {
-        return [...activeOperator.allowedModules, 'leads'];
-      }
-      return activeOperator.allowedModules;
+          ? [...activeOperator.allowedModules, 'leads']
+          : activeOperator.allowedModules;
+    } else {
+      baseTabs = activeOperator ? ROLE_PRESETS[activeOperator.role].allowedModules : ALL_ADMIN_TABS;
     }
-    return activeOperator ? ROLE_PRESETS[activeOperator.role].allowedModules : ALL_ADMIN_TABS;
+    // Bloqueio absoluto: Credencial de Imprensa é exclusivamente do Super Admin
+    return baseTabs.filter((tabId) => tabId !== 'credencial_imprensa');
   }, [activeOperator, isSuperAdmin]);
 
   const visibleNavItems = useMemo(
@@ -1200,6 +1211,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
           )}
           {resolvedTab === 'auditoria' && <AuditLogModule />}
+          {resolvedTab === 'credencial_imprensa' && isSuperAdmin && (
+            <PressCredentialModule isSuperAdmin={isSuperAdmin} />
+          )}
           {resolvedTab === 'cms' && (
             <CmsModule
               onPreviewPortal={onBackToPortal}
