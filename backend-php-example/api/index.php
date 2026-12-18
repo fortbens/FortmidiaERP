@@ -5036,4 +5036,41 @@ if ($resource === 'ai' && $method === 'POST') {
     ]);
 }
 
+// ============================================================================
+// ROTAS DE STATUS / FALLBACK DO INSTAGRAM DIRECT PUBLISH (META GRAPH API)
+// ============================================================================
+if ($routePath === '/auth/instagram/status' && $method === 'GET') {
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'fortmidia.com.br');
+    $baseOrigin = $scheme . '://' . $host;
+    jsonResponse(200, [
+        'configured' => false,
+        'connected' => false,
+        'connectedAt' => null,
+        'accounts' => [],
+        'callbackUrl' => $baseOrigin . '/auth/callback',
+        'appUrl' => $baseOrigin,
+    ]);
+}
+
+if ($routePath === '/auth/instagram/url' && $method === 'GET') {
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'fortmidia.com.br');
+    $baseOrigin = $scheme . '://' . $host;
+    jsonResponse(400, [
+        'error' => 'Publicação automática via Meta Graph API requer META_APP_ID e META_APP_SECRET configurados no servidor. Você pode baixar a arte pronta e copiar a legenda abaixo.',
+        'callbackUrl' => $baseOrigin . '/auth/callback',
+    ]);
+}
+
+if ($routePath === '/auth/instagram/logout' && $method === 'POST') {
+    jsonResponse(200, ['ok' => true]);
+}
+
+if ($routePath === '/instagram/publish' && $method === 'POST') {
+    jsonResponse(400, [
+        'error' => 'Conecte uma conta Profissional do Instagram com META_APP_ID e META_APP_SECRET configurados para publicar automaticamente.',
+    ]);
+}
+
 jsonResponse(404, ['error' => 'Endpoint REST não encontrado.']);

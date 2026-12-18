@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Instagram,
   Layers,
@@ -72,8 +73,21 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
     null
   );
   const [copiedCallback, setCopiedCallback] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
 
   const popupRef = useRef<Window | null>(null);
+
+  const buildFallbackStatus = useCallback((): InstagramAuthStatus => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return {
+      configured: false,
+      connected: false,
+      connectedAt: null,
+      accounts: [],
+      callbackUrl: origin ? `${origin}/auth/callback` : '/auth/callback',
+      appUrl: origin,
+    };
+  }, []);
 
   useEffect(() => {
     if (initialImageDataUrl) {
@@ -98,24 +112,54 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
     setLoadingStatus(true);
     try {
       const res = await fetch('/api/auth/instagram/status', { credentials: 'include' });
-      const data = (await res.json()) as InstagramAuthStatus;
-      setStatus(data);
-      if (data.accounts && data.accounts.length > 0) {
+      const raw = (await res.json().catch(() => null)) as
+        | (Partial<InstagramAuthStatus> & { error?: string })
+        | null;
+
+      if (!res.ok || !raw || typeof raw.configured !== 'boolean') {
+        setStatus(buildFallbackStatus());
+        setNotice({
+          kind: 'info',
+          text: 'Integração direta com a API do Instagram ainda não ativada neste servidor. Você já pode baixar a arte pronta e copiar a legenda abaixo para publicar no Instagram.',
+        });
+        return;
+      }
+
+      const safeAccounts = Array.isArray(raw.accounts)
+        ? raw.accounts.filter((a): a is InstagramAccountInfo => Boolean(a && a.igUserId))
+        : [];
+      const fallback = buildFallbackStatus();
+      const normalized: InstagramAuthStatus = {
+        configured: Boolean(raw.configured),
+        connected: Boolean(raw.connected && safeAccounts.length > 0),
+        connectedAt: typeof raw.connectedAt === 'string' ? raw.connectedAt : null,
+        accounts: safeAccounts,
+        callbackUrl:
+          typeof raw.callbackUrl === 'string' && raw.callbackUrl.trim()
+            ? raw.callbackUrl
+            : fallback.callbackUrl,
+        appUrl:
+          typeof raw.appUrl === 'string' && raw.appUrl.trim() ? raw.appUrl : fallback.appUrl,
+      };
+
+      setStatus(normalized);
+      if (safeAccounts.length > 0) {
         setSelectedAccountId((prev) =>
-          prev && data.accounts.some((a) => a.igUserId === prev)
+          prev && safeAccounts.some((a) => a.igUserId === prev)
             ? prev
-            : data.accounts[0].igUserId
+            : safeAccounts[0].igUserId
         );
       }
     } catch {
+      setStatus(buildFallbackStatus());
       setNotice({
-        kind: 'error',
-        text: 'Não foi possível verificar o status da integração com o Instagram.',
+        kind: 'info',
+        text: 'Não foi possível verificar a conexão automática com o Instagram agora. Você ainda pode baixar a arte e copiar a legenda abaixo.',
       });
     } finally {
       setLoadingStatus(false);
     }
-  }, []);
+  }, [buildFallbackStatus]);
 
   useEffect(() => {
     void fetchStatus();
@@ -356,8 +400,31 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
     }
   };
 
+  const handleCopyCaption = async () => {
+    if (!caption.trim()) return;
+    try {
+      await navigator.clipboard.writeText(caption);
+      setCopiedCaption(true);
+      window.setTimeout(() => setCopiedCaption(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleDownloadActiveArt = () => {
+    const activeImg = target === 'story' ? storyImageDataUrl || feedImageDataUrl : feedImageDataUrl;
+    if (!activeImg) return;
+    const link = document.createElement('a');
+    link.href = activeImg;
+    link.download = `fortnews-instagram-${target}-${Date.now()}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const accounts = Array.isArray(status?.accounts) ? status.accounts : [];
   const selectedAccount =
-    status?.accounts.find((a) => a.igUserId === selectedAccountId) ?? status?.accounts[0] ?? null;
+    accounts.find((a) => a.igUserId === selectedAccountId) ?? accounts[0] ?? null;
 
   return (
     <div className="space-y-6">
@@ -433,12 +500,12 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
         </div>
 
         {/* Connected Accounts Selector */}
-        {status?.connected && status.accounts.length > 0 && (
+        {status?.connected && accounts.length > 0 && (
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
                 <CheckCircle2 className="h-4 w-4" />
-                {status.accounts.length} conta(s) Instagram conectada(s)
+                {accounts.length} conta(s) Instagram conectada(s)
               </span>
               {status.connectedAt && (
                 <span className="text-[11px] text-zinc-400">
@@ -447,7 +514,7 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
               )}
             </div>
             <div className="flex flex-wrap gap-2">
-              {status.accounts.map((acc) => {
+              {accounts.map((acc) => {
                 const isSelected = acc.igUserId === selectedAccount?.igUserId;
                 return (
                   <button
@@ -728,25 +795,51 @@ export const InstagramDirectPublishPanel: React.FC<InstagramDirectPublishPanelPr
                 'Conecte uma conta do Instagram acima para liberar o envio direto.'
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => void handlePublish()}
-              disabled={publishing || !status?.connected}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#ee2a7b] to-[#fa6607] px-5 py-2.5 text-xs font-bold text-white shadow-lg hover:opacity-95 cursor-pointer disabled:opacity-50"
-            >
-              {publishing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
+            <div className="flex flex-wrap items-center gap-2">
+              {(feedImageDataUrl || storyImageDataUrl) && (
+                <button
+                  type="button"
+                  onClick={handleDownloadActiveArt}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0A0A0A] px-3.5 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#fa6607]/60 hover:text-white cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#fa6607]" />
+                  Baixar Arte
+                </button>
               )}
-              {publishing
-                ? 'Publicando no Instagram...'
-                : target === 'feed'
-                  ? 'Publicar Agora no Feed'
-                  : target === 'story'
-                    ? 'Publicar Agora nos Stories'
-                    : 'Publicar no Feed + Stories'}
-            </button>
+              {caption.trim() && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCaption()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0A0A0A] px-3.5 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#fa6607]/60 hover:text-white cursor-pointer"
+                >
+                  {copiedCaption ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-zinc-300" />
+                  )}
+                  {copiedCaption ? 'Legenda Copiada' : 'Copiar Legenda'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handlePublish()}
+                disabled={publishing || !status?.connected}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#ee2a7b] to-[#fa6607] px-5 py-2.5 text-xs font-bold text-white shadow-lg hover:opacity-95 cursor-pointer disabled:opacity-50"
+              >
+                {publishing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                {publishing
+                  ? 'Publicando no Instagram...'
+                  : target === 'feed'
+                    ? 'Publicar Agora no Feed'
+                    : target === 'story'
+                      ? 'Publicar Agora nos Stories'
+                      : 'Publicar no Feed + Stories'}
+              </button>
+            </div>
           </div>
         </div>
 

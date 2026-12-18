@@ -692,6 +692,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
   const [igDraftTarget, setIgDraftTarget] = useState<'feed' | 'story' | 'both'>('feed');
 
   const handleSendCurrentArtToInstagram = (forcedTarget?: 'feed' | 'story' | 'both') => {
+    if (studioMode !== 'legendas' && studioMode !== 'instagram') {
+      setLastVisualMode(studioMode);
+    }
     const canvas = canvasRef.current;
     if (canvas) {
       try {
@@ -705,6 +708,9 @@ export const MarketingStudioModule: React.FC<MarketingStudioModuleProps> = ({
       formatId === 'story_9_16' || formatId === 'reels_9_16' || formatId === 'shorts_9_16';
     setIgDraftTarget(forcedTarget || (isVertical ? 'story' : 'feed'));
     setStudioMode('instagram');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleSwitchStudioMode = (mode: StudioMode) => {

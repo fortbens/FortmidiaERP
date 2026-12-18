@@ -76,6 +76,66 @@ interface AdminDashboardProps {
   onOpenFortNewsPortal?: () => void;
 }
 
+interface AdminModuleErrorBoundaryProps {
+  resetKey: string;
+  children: React.ReactNode;
+}
+
+interface AdminModuleErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AdminModuleErrorBoundary extends React.Component<
+  AdminModuleErrorBoundaryProps,
+  AdminModuleErrorBoundaryState
+> {
+  state: AdminModuleErrorBoundaryState = { hasError: false, errorMessage: '' };
+
+  static getDerivedStateFromError(error: unknown): AdminModuleErrorBoundaryState {
+    const msg =
+      error instanceof Error && error.message
+        ? error.message
+        : 'Erro inesperado ao carregar este módulo.';
+    return { hasError: true, errorMessage: msg };
+  }
+
+  componentDidUpdate(prevProps: AdminModuleErrorBoundaryProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-red-500/35 bg-[#151113] p-6 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-display text-base font-bold text-white">
+              Ocorreu um erro ao exibir esta tela
+            </h2>
+            <p className="text-xs text-zinc-400 max-w-md mx-auto">
+              {this.state.errorMessage}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e55a00] cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Tentar novamente
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 type NavSectionKey = 'editorial_top' | 'portal_producao' | 'comercial_financeiro' | 'sistema_gestao';
 
 interface NavItemConfig {
@@ -1137,89 +1197,91 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
-          {resolvedTab === 'cockpit' && (
-            <CockpitModule
-              onNavigateTab={(tab) => setActiveTab(tab)}
-              onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
-            />
-          )}
-          {resolvedTab === 'financeiro' && <FinanceModule />}
-          {resolvedTab === 'orcamento' && <BudgetMediaPlanModule />}
-          {resolvedTab === 'catalogo' && <CatalogOutdoorModule />}
-          {resolvedTab === 'publicidade' && <AdvertisingModule />}
-          {resolvedTab === 'comercial' && <CommercialModule isSuperAdmin={isSuperAdmin} />}
-          {resolvedTab === 'leads' && (
-            <LeadsModule
-              isSuperAdmin={isSuperAdmin}
-              onNavigateContracts={() => setActiveTab('comercial')}
-            />
-          )}
-          {resolvedTab === 'cartas' && <LettersModule />}
-          {resolvedTab === 'melhores_ano' && (
-            <AwardsTrophyModule
-              isSuperAdmin={isSuperAdmin}
-              onOpenLettersModule={() => setActiveTab('cartas')}
-            />
-          )}
-          {resolvedTab === 'clientes' && (
-            <ClientPortalBoard
-              adminMode
-              isSuperAdmin={isSuperAdmin}
-              lockedClientName={
-                activeOperator?.role === 'Cliente / Anunciante'
-                  ? activeOperator.linkedClientName || activeOperator.name
-                  : undefined
-              }
-            />
-          )}
-          {resolvedTab === 'portal_noticias' && (
-            <PortalNewsEditorModule
-              onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
-              onOpenMarketingStudio={(pautaId) => {
-                setStudioPautaId(pautaId ?? null);
-                setActiveTab('marketing');
-              }}
-            />
-          )}
-          {resolvedTab === 'classificados' && (
-            <ClassifiedsModule
-              onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
-            />
-          )}
-          {resolvedTab === 'jornalismo' && <JournalismModule />}
-          {resolvedTab === 'reporteres' && <ReportersModule />}
-          {resolvedTab === 'fontes' && <SourcesModule />}
-          {resolvedTab === 'marketing' && <MarketingStudioModule initialPautaId={studioPautaId} />}
-          {resolvedTab === 'estudio' && <StudioScheduleModule isSuperAdmin={isSuperAdmin} />}
-          {resolvedTab === 'agenda' && <AgendaModule />}
-          {resolvedTab === 'notificacoes' && (
-            <NotificationsModule onNavigateTab={(tab) => setActiveTab(tab)} />
-          )}
-          {resolvedTab === 'relatorios' && <ReportsModule />}
-          {resolvedTab === 'institucional' && (
-            <InstitutionalPresentation
-              adminMode
-              onBackToPortal={onBackToPortal}
-              onOpenFortNews={onOpenFortNewsPortal}
-            />
-          )}
-          {resolvedTab === 'equipe' && <TeamUsersModule />}
-          {resolvedTab === 'presets' && (
-            <PresetsManagerModule
-              onPreviewPortal={onBackToPortal}
-              onOpenFortNewsPortal={onOpenFortNewsPortal}
-            />
-          )}
-          {resolvedTab === 'auditoria' && <AuditLogModule />}
-          {resolvedTab === 'credencial_imprensa' && isSuperAdmin && (
-            <PressCredentialModule isSuperAdmin={isSuperAdmin} />
-          )}
-          {resolvedTab === 'cms' && (
-            <CmsModule
-              onPreviewPortal={onBackToPortal}
-              onOpenFortNewsPortal={onOpenFortNewsPortal}
-            />
-          )}
+          <AdminModuleErrorBoundary resetKey={resolvedTab}>
+            {resolvedTab === 'cockpit' && (
+              <CockpitModule
+                onNavigateTab={(tab) => setActiveTab(tab)}
+                onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
+              />
+            )}
+            {resolvedTab === 'financeiro' && <FinanceModule />}
+            {resolvedTab === 'orcamento' && <BudgetMediaPlanModule />}
+            {resolvedTab === 'catalogo' && <CatalogOutdoorModule />}
+            {resolvedTab === 'publicidade' && <AdvertisingModule />}
+            {resolvedTab === 'comercial' && <CommercialModule isSuperAdmin={isSuperAdmin} />}
+            {resolvedTab === 'leads' && (
+              <LeadsModule
+                isSuperAdmin={isSuperAdmin}
+                onNavigateContracts={() => setActiveTab('comercial')}
+              />
+            )}
+            {resolvedTab === 'cartas' && <LettersModule />}
+            {resolvedTab === 'melhores_ano' && (
+              <AwardsTrophyModule
+                isSuperAdmin={isSuperAdmin}
+                onOpenLettersModule={() => setActiveTab('cartas')}
+              />
+            )}
+            {resolvedTab === 'clientes' && (
+              <ClientPortalBoard
+                adminMode
+                isSuperAdmin={isSuperAdmin}
+                lockedClientName={
+                  activeOperator?.role === 'Cliente / Anunciante'
+                    ? activeOperator.linkedClientName || activeOperator.name
+                    : undefined
+                }
+              />
+            )}
+            {resolvedTab === 'portal_noticias' && (
+              <PortalNewsEditorModule
+                onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
+                onOpenMarketingStudio={(pautaId) => {
+                  setStudioPautaId(pautaId ?? null);
+                  setActiveTab('marketing');
+                }}
+              />
+            )}
+            {resolvedTab === 'classificados' && (
+              <ClassifiedsModule
+                onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}
+              />
+            )}
+            {resolvedTab === 'jornalismo' && <JournalismModule />}
+            {resolvedTab === 'reporteres' && <ReportersModule />}
+            {resolvedTab === 'fontes' && <SourcesModule />}
+            {resolvedTab === 'marketing' && <MarketingStudioModule initialPautaId={studioPautaId} />}
+            {resolvedTab === 'estudio' && <StudioScheduleModule isSuperAdmin={isSuperAdmin} />}
+            {resolvedTab === 'agenda' && <AgendaModule />}
+            {resolvedTab === 'notificacoes' && (
+              <NotificationsModule onNavigateTab={(tab) => setActiveTab(tab)} />
+            )}
+            {resolvedTab === 'relatorios' && <ReportsModule />}
+            {resolvedTab === 'institucional' && (
+              <InstitutionalPresentation
+                adminMode
+                onBackToPortal={onBackToPortal}
+                onOpenFortNews={onOpenFortNewsPortal}
+              />
+            )}
+            {resolvedTab === 'equipe' && <TeamUsersModule />}
+            {resolvedTab === 'presets' && (
+              <PresetsManagerModule
+                onPreviewPortal={onBackToPortal}
+                onOpenFortNewsPortal={onOpenFortNewsPortal}
+              />
+            )}
+            {resolvedTab === 'auditoria' && <AuditLogModule />}
+            {resolvedTab === 'credencial_imprensa' && isSuperAdmin && (
+              <PressCredentialModule isSuperAdmin={isSuperAdmin} />
+            )}
+            {resolvedTab === 'cms' && (
+              <CmsModule
+                onPreviewPortal={onBackToPortal}
+                onOpenFortNewsPortal={onOpenFortNewsPortal}
+              />
+            )}
+          </AdminModuleErrorBoundary>
         </main>
       </div>
     </div>
