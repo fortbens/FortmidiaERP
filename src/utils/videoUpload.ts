@@ -3,7 +3,7 @@ import { API_BASE_URL, getApiAuthToken } from '../services/api';
 const IDB_DB_NAME = 'fortmidia_local_media_v1';
 const IDB_STORE_NAME = 'videos';
 const IDB_PREFIX = 'idb://video/';
-const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB
+const MAX_VIDEO_BYTES = 300 * 1024 * 1024; // 300 MB
 
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|ogg)$/i;
 
@@ -379,7 +379,7 @@ export async function uploadVideoFile(
   }
   if (file.size > MAX_VIDEO_BYTES) {
     throw new Error(
-      'O vídeo ultrapassa 100 MB. Comprima o arquivo ou cole um link do YouTube, Vimeo ou MP4.'
+      'O vídeo ultrapassa 300 MB. Comprima o arquivo ou cole um link do YouTube, Vimeo ou MP4.'
     );
   }
 

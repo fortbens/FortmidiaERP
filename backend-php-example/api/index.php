@@ -1728,7 +1728,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
     $defaultExt = $isImage ? 'webp' : 'mp4';
     $subDir = $isImage ? 'images' : 'videos';
     $prefix = $isImage ? 'img-' : 'vid-';
-    $maxBytes = $isImage ? (15 * 1024 * 1024) : (100 * 1024 * 1024);
+    $maxBytes = $isImage ? (15 * 1024 * 1024) : (300 * 1024 * 1024);
 
     $uploadDir = dirname(__DIR__) . '/uploads/' . $subDir;
     if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
@@ -1745,7 +1745,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
     $totalChunks = isset($_GET['totalChunks']) ? (int) $_GET['totalChunks'] : 0;
 
     if ($rawUploadId !== '' && $totalChunks > 1 && $chunkIndex >= 0 && $chunkIndex < $totalChunks) {
-        if (!preg_match('/^[a-zA-Z0-9_-]{8,48}$/', $rawUploadId) || $totalChunks > 120) {
+        if (!preg_match('/^[a-zA-Z0-9_-]{8,48}$/', $rawUploadId) || $totalChunks > 250) {
             jsonResponse(400, ['error' => 'Parâmetros de upload em blocos inválidos.']);
         }
 
@@ -1783,7 +1783,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
         }
         if ($accumulatedBytes > $maxBytes) {
             @unlink($tmpPath);
-            jsonResponse(413, ['error' => $isImage ? 'A imagem excede o limite de 15 MB.' : 'O vídeo excede o limite de 100 MB.']);
+            jsonResponse(413, ['error' => $isImage ? 'A imagem excede o limite de 15 MB.' : 'O vídeo excede o limite de 300 MB.']);
         }
 
         if ($chunkIndex < $totalChunks - 1) {
@@ -1826,7 +1826,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
         }
         $size = (int) ($_FILES['file']['size'] ?? 0);
         if ($size <= 0 || $size > $maxBytes) {
-            jsonResponse(413, ['error' => $isImage ? 'Imagem inválida ou acima de 15 MB.' : 'Arquivo de vídeo inválido ou acima de 100 MB.']);
+            jsonResponse(413, ['error' => $isImage ? 'Imagem inválida ou acima de 15 MB.' : 'Arquivo de vídeo inválido ou acima de 300 MB.']);
         }
         if (!move_uploaded_file((string) $_FILES['file']['tmp_name'], $targetPath)) {
             jsonResponse(500, ['error' => "Falha ao mover arquivo para /uploads/{$subDir}."]);
@@ -1854,7 +1854,7 @@ if ($resource === 'media' && $subResource === 'upload' && $method === 'POST') {
             fclose($in);
             fclose($out);
             @unlink($targetPath);
-            jsonResponse(413, ['error' => $isImage ? 'A imagem excede o limite de 15 MB.' : 'O vídeo excede o limite de 100 MB.']);
+            jsonResponse(413, ['error' => $isImage ? 'A imagem excede o limite de 15 MB.' : 'O vídeo excede o limite de 300 MB.']);
         }
         fwrite($out, $chunk);
     }

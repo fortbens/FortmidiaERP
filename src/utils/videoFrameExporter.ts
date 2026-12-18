@@ -9,6 +9,7 @@ export interface FramedVideoExportProgress {
 
 export interface FramedVideoExportOptions {
   videoUrl: string;
+  fileSizeBytes?: number;
   width: number;
   height: number;
   renderVideoLayer: (
@@ -107,7 +108,7 @@ function waitForDecodedVideoPaint(vid: HTMLVideoElement): Promise<void> {
   });
 }
 
-function seekVideoFrame(vid: HTMLVideoElement, targetTime: number, timeoutMs = 1200): Promise<void> {
+function seekVideoFrame(vid: HTMLVideoElement, targetTime: number, timeoutMs = 2500): Promise<void> {
   return new Promise((resolve) => {
     const safeTarget = Math.max(0, Math.min(targetTime, Math.max(0, (vid.duration || 0) - 0.004)));
     if (Math.abs(vid.currentTime - safeTarget) < 0.002 && vid.readyState >= 2) {
@@ -158,7 +159,7 @@ export function captureVideoPosterCanvas(vid: HTMLVideoElement): HTMLCanvasEleme
 async function loadAndWarmupOffscreenVideo(
   videoUrl: string,
   signal?: AbortSignal,
-  timeoutMs = 20000
+  timeoutMs = 45000
 ): Promise<HTMLVideoElement> {
   if (signal?.aborted) throw createAbortError();
 
@@ -228,7 +229,7 @@ async function loadAndWarmupOffscreenVideo(
                 )
               );
             }
-          }, 2800);
+          }, 6000);
         }
       };
 
@@ -392,7 +393,7 @@ async function decodeAndPickMp4AudioCodec(
     const ctx = new AudioCtx();
     let decoded: AudioBuffer | null = null;
     try {
-      decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+      decoded = await ctx.decodeAudioData(arrayBuffer);
     } finally {
       await ctx.close().catch(() => undefined);
     }
@@ -867,17 +868,22 @@ export async function exportFramedVideo(
     totalSec: 0,
   });
 
-  const offVideo = await loadAndWarmupOffscreenVideo(options.videoUrl, options.signal);
+  const offVideo = await loadAndWarmupOffscreenVideo(options.videoUrl, options.signal, 45000);
   try {
-    // Primary path: Offline WebCodecs MP4 (H.264/VP9 + AAC/Opus in .mp4 container)
-    try {
-      const mp4Result = await exportWithWebCodecsMp4(options, offVideo);
-      if (mp4Result) return mp4Result;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
+    // For very large videos (> 140 MB up to 300 MB), stream directly through silent MediaRecorder
+    // to prevent browser OOM when decoding a 300 MB ArrayBuffer in RAM.
+    const isVeryLargeFile = Boolean(options.fileSizeBytes && options.fileSizeBytes > 140 * 1024 * 1024);
+    if (!isVeryLargeFile) {
+      // Primary path: Offline WebCodecs MP4 (H.264/VP9 + AAC/Opus in .mp4 container)
+      try {
+        const mp4Result = await exportWithWebCodecsMp4(options, offVideo);
+        if (mp4Result) return mp4Result;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw err;
+        }
+        // Fall through cleanly to silent MediaRecorder (prefers MP4 first)
       }
-      // Fall through cleanly to silent MediaRecorder (prefers MP4 first)
     }
 
     return await exportWithSilentMediaRecorder(options, offVideo);

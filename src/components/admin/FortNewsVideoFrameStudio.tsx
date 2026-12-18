@@ -41,6 +41,8 @@ export const OFFICIAL_FORTNEWS_VECTOR_LOGO_URL =
 
 const VIDEO_FRAME_PRESETS_KEY = 'fortnews_video_frame_presets_v1';
 const VIDEO_FRAME_DEFAULT_PRESET_KEY = 'fortnews_video_frame_default_preset_v1';
+const MAX_FRAME_VIDEO_MB = 300;
+const MAX_FRAME_VIDEO_BYTES = MAX_FRAME_VIDEO_MB * 1024 * 1024;
 
 interface VideoFramePreset {
   id: string;
@@ -738,6 +740,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const [mediaSourceType, setMediaSourceType] = useState<'video' | 'photo'>('photo');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoFileName, setVideoFileName] = useState('');
+  const [videoFileSizeBytes, setVideoFileSizeBytes] = useState<number>(0);
   const [photoUrl, setPhotoUrl] = useState('/assets/aistudio/Microfone_dc305011.jpg');
   const [mediaFit, setMediaFit] = useState<'cover' | 'contain'>(initialPreset.mediaFit);
   const [mediaZoom, setMediaZoom] = useState(initialPreset.mediaZoom);
@@ -1611,29 +1614,47 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       setMediaSourceType('photo');
       setVideoUrl(null);
       setVideoFileName('');
+      setVideoFileSizeBytes(0);
       setVideoDuration(0);
       showToast('Carregamento de vídeo cancelado.');
     }
   };
 
   const processVideoFile = (file: File) => {
+    if (file.size > MAX_FRAME_VIDEO_BYTES) {
+      const actualMb = (file.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+      const msg = `O vídeo selecionado tem ${actualMb} MB e ultrapassa o limite de ${MAX_FRAME_VIDEO_MB} MB. Reduza um pouco o arquivo e tente novamente.`;
+      setVideoLoadError(msg);
+      showToast(msg);
+      return;
+    }
+
     clearVideoLoadTimers();
     const url = URL.createObjectURL(file);
     videoPosterCanvasRef.current = null;
     warmedVideoUrlRef.current = null;
     videoLoadSettledRef.current = false;
 
+    const isLargeVideo = file.size > 80 * 1024 * 1024;
+    const sizeMbLabel = (file.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+
     setVideoLoadError(null);
     setIsVideoLoading(true);
-    setVideoLoadingPhase('Carregando vídeo e decodificando primeiro quadro...');
+    setVideoLoadingPhase(
+      isLargeVideo
+        ? `Carregando vídeo grande (${sizeMbLabel} MB) e decodificando primeiro quadro...`
+        : 'Carregando vídeo e decodificando primeiro quadro...'
+    );
     setVideoFileName(file.name);
+    setVideoFileSizeBytes(file.size);
     setIsPlaying(false);
     setVideoCurrentTime(0);
     setVideoDuration(0);
     setMediaSourceType('video');
     setVideoUrl(url);
 
-    // Safety timeout: never leave the UI stuck indefinitely on a spinner
+    // Safety timeout scaled for up to 300 MB videos so large MP4/MOV files finish indexing
+    const loadTimeoutMs = isLargeVideo ? 45000 : 20000;
     videoLoadTimerRef.current = window.setTimeout(() => {
       const vid = videoElRef.current;
       if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
@@ -1651,11 +1672,11 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
         showToast(msg);
       } else {
         const msg =
-          'O vídeo demorou para responder no navegador. Tente exportar em MP4 (H.264) com tamanho menor.';
+          'O vídeo demorou para responder no navegador. Tente exportar em MP4 (H.264) com até 300 MB.';
         setVideoLoadError(msg);
         showToast(msg);
       }
-    }, 10000);
+    }, loadTimeoutMs);
   };
 
   const processPhotoFile = (file: File) => {
@@ -1952,6 +1973,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     try {
       const result = await exportFramedVideo({
         videoUrl,
+        fileSizeBytes: videoFileSizeBytes,
         width: CANVAS_W,
         height: CANVAS_H,
         renderVideoLayer: (ctx, offVideo) => drawMediaLayer(ctx, offVideo),
@@ -2030,7 +2052,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   setVideoLoadError(msg);
                   showToast(msg);
                 }
-              }, 2600);
+              }, 6000);
             }
           }}
           onLoadedData={(e) => {
@@ -2340,7 +2362,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                       : 'Arraste e solte um vídeo ou foto aqui'}
                   </p>
                   <p className="text-[11px] text-zinc-400">
-                    MP4, MOV, WebM, JPG, PNG ou WebP · clique aqui ou use os botões abaixo
+                    Vídeos MP4, MOV ou WebM até {MAX_FRAME_VIDEO_MB} MB · Fotos JPG, PNG ou WebP
                   </p>
                 </div>
               </div>
@@ -2365,7 +2387,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   {videoFileName ? 'Trocar Vídeo (MP4/MOV)' : 'Enviar Vídeo (MP4 / MOV)'}
                 </span>
                 <span className="text-[10px] font-medium text-zinc-300">
-                  ou arraste o vídeo acima
+                  até {MAX_FRAME_VIDEO_MB} MB · ou arraste acima
                 </span>
               </button>
 
@@ -2392,6 +2414,9 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   Vídeo ativo: <strong className="text-white">{videoFileName}</strong>
                 </span>
                 <span className="font-mono tabular-nums text-zinc-400 shrink-0">
+                  {videoFileSizeBytes > 0
+                    ? `${(videoFileSizeBytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB · `
+                    : ''}
                   {formatSec(videoDuration)}
                 </span>
               </div>
