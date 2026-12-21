@@ -142,6 +142,11 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
   } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const [isDraggingPhotoBtn, setIsDraggingPhotoBtn] = useState(false);
+  const [isDraggingVideo, setIsDraggingVideo] = useState(false);
+  const [isDraggingVideoBtn, setIsDraggingVideoBtn] = useState(false);
+  const photoDragDepthRef = useRef(0);
+  const videoDragDepthRef = useRef(0);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const editorSectionRef = useRef<HTMLElement | null>(null);
@@ -521,20 +526,29 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
     await applyPhotoFile(file);
   };
 
-  const handlePhotoDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+  const isVideoFileCandidate = (file: File) =>
+    file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|ogg)$/i.test(file.name);
+
+  const isImageFileCandidate = (file: File) =>
+    file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(file.name);
+
+  const handlePhotoDrop = async (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    photoDragDepthRef.current = 0;
     setIsDraggingPhoto(false);
-    const file = e.dataTransfer.files?.[0];
+    setIsDraggingPhotoBtn(false);
+    if (photoUploading || videoUploading) return;
+    const file = e.dataTransfer?.files?.[0];
     if (!file) return;
+    if (isVideoFileCandidate(file) && !isImageFileCandidate(file)) {
+      await applyVideoFile(file);
+      return;
+    }
     await applyPhotoFile(file);
   };
 
-  const handleUploadVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const applyVideoFile = async (file: File) => {
     setVideoUploading(true);
     setVideoUploadProgress(0);
     setVideoError(null);
@@ -578,6 +592,29 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
       setVideoUploading(false);
       setVideoUploadProgress(null);
     }
+  };
+
+  const handleUploadVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await applyVideoFile(file);
+  };
+
+  const handleVideoDrop = async (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    videoDragDepthRef.current = 0;
+    setIsDraggingVideo(false);
+    setIsDraggingVideoBtn(false);
+    if (videoUploading || photoUploading) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (isImageFileCandidate(file) && !isVideoFileCandidate(file)) {
+      await applyPhotoFile(file);
+      return;
+    }
+    await applyVideoFile(file);
   };
 
   const handleReuploadLocalVideo = async () => {
@@ -884,72 +921,148 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                   onChange={handleUploadVideo}
                 />
 
-                {videoUrl.trim() && (
-                  <div className="overflow-hidden rounded-lg border border-white/15 bg-black">
-                    <div className="aspect-video max-h-48 w-full bg-black">
-                      {getVideoEmbedUrl(videoUrl) ? (
-                        <iframe
-                          src={getVideoEmbedUrl(videoUrl) || undefined}
-                          title={title || 'Pré-visualização do vídeo'}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                          className="h-full w-full border-0"
-                        />
-                      ) : (
-                        <ResolvedVideo
-                          src={videoUrl}
-                          poster={imageUrl || getYouTubeThumbnailUrl(videoUrl) || undefined}
-                          controls
-                          playsInline
-                          className="h-full w-full object-contain"
-                        />
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121215] px-3 py-2 text-[11px]">
-                      <span
-                        className={`inline-flex items-center gap-1.5 font-medium min-w-0 truncate ${
-                          isLocalVideoUri(videoUrl) ? 'text-amber-300' : 'text-emerald-300'
-                        }`}
-                      >
-                        {isLocalVideoUri(videoUrl) ? (
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                {/* Live Video Preview + Drag & Drop Upload Box */}
+                <div
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (videoUploading) return;
+                    videoDragDepthRef.current += 1;
+                    setIsDraggingVideo(true);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (videoUploading) return;
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                    if (!isDraggingVideo) setIsDraggingVideo(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    videoDragDepthRef.current = Math.max(0, videoDragDepthRef.current - 1);
+                    if (videoDragDepthRef.current === 0) setIsDraggingVideo(false);
+                  }}
+                  onDrop={handleVideoDrop}
+                  className={`relative overflow-hidden rounded-lg border transition-all ${
+                    isDraggingVideo
+                      ? 'border-[#fa6607] bg-[#fa6607]/15 ring-2 ring-[#fa6607]/40'
+                      : 'border-white/15 bg-black'
+                  }`}
+                >
+                  {videoUrl.trim() ? (
+                    <>
+                      <div className="aspect-video max-h-48 w-full bg-black">
+                        {getVideoEmbedUrl(videoUrl) ? (
+                          <iframe
+                            src={getVideoEmbedUrl(videoUrl) || undefined}
+                            title={title || 'Pré-visualização do vídeo'}
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                            className="h-full w-full border-0"
+                          />
                         ) : (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <ResolvedVideo
+                            src={videoUrl}
+                            poster={imageUrl || getYouTubeThumbnailUrl(videoUrl) || undefined}
+                            controls
+                            playsInline
+                            className="h-full w-full object-contain"
+                          />
                         )}
-                        {videoMeta
-                          ? `${videoMeta.fileName} (${videoMeta.sizeMb} MB · ${
-                              videoMeta.storage === 'server' ? 'Servidor' : 'Somente local'
-                            })`
-                          : isLocalVideoUri(videoUrl)
-                            ? 'Vídeo salvo apenas localmente (reenvie ao servidor)'
-                            : videoUrl.includes('/uploads/videos/')
-                              ? 'Vídeo hospedado no servidor e pronto no portal'
-                              : 'Vídeo vinculado à matéria'}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => videoInputRef.current?.click()}
-                          disabled={videoUploading}
-                          className="rounded bg-[#FF6600] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#e55a00] cursor-pointer disabled:opacity-60"
-                        >
-                          Trocar Vídeo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVideoUrl('');
-                            setVideoMeta(null);
-                            setVideoError(null);
-                          }}
-                          className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-white/5 cursor-pointer"
-                        >
-                          Remover
-                        </button>
                       </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121215] px-3 py-2 text-[11px]">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-medium min-w-0 truncate ${
+                            isLocalVideoUri(videoUrl) ? 'text-amber-300' : 'text-emerald-300'
+                          }`}
+                        >
+                          {isLocalVideoUri(videoUrl) ? (
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          {videoMeta
+                            ? `${videoMeta.fileName} (${videoMeta.sizeMb} MB · ${
+                                videoMeta.storage === 'server' ? 'Servidor' : 'Somente local'
+                              })`
+                            : isLocalVideoUri(videoUrl)
+                              ? 'Vídeo salvo apenas localmente (reenvie ao servidor)'
+                              : videoUrl.includes('/uploads/videos/')
+                                ? 'Vídeo hospedado no servidor e pronto no portal'
+                                : 'Vídeo vinculado à matéria'}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => videoInputRef.current?.click()}
+                            disabled={videoUploading}
+                            className="rounded bg-[#FF6600] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#e55a00] cursor-pointer disabled:opacity-60"
+                          >
+                            Trocar Vídeo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVideoUrl('');
+                              setVideoMeta(null);
+                              setVideoError(null);
+                            }}
+                            className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-white/5 cursor-pointer"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => videoInputRef.current?.click()}
+                      disabled={videoUploading}
+                      className={`flex min-h-[8.5rem] w-full flex-col items-center justify-center gap-2 border-2 border-dashed p-4 text-center transition-all cursor-pointer disabled:opacity-60 ${
+                        isDraggingVideo
+                          ? 'border-[#fa6607] bg-[#fa6607]/15'
+                          : 'border-[#fa6607]/45 bg-[#121216] hover:border-[#fa6607] hover:bg-[#fa6607]/[0.07]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#fa6607]/25 hover:bg-[#e55a00]">
+                        {videoUploading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Upload className="h-4 w-4" />
+                        )}
+                        {videoUploading
+                          ? videoUploadProgress !== null
+                            ? `Enviando vídeo (${videoUploadProgress}%)...`
+                            : 'Enviando vídeo...'
+                          : isDraggingVideo
+                            ? 'Solte o vídeo aqui'
+                            : 'Selecionar Vídeo da Matéria'}
+                      </span>
+                      <span className="text-[11px] font-medium text-zinc-300">
+                        {isDraggingVideo
+                          ? 'Solte para iniciar o upload automaticamente'
+                          : 'ou arraste e solte o vídeo aqui'}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">
+                        MP4, WebM ou MOV · Até 300 MB · Também aceita link YouTube / Vimeo abaixo
+                      </span>
+                    </button>
+                  )}
+
+                  {isDraggingVideo && videoUrl.trim() && (
+                    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 bg-black/80 backdrop-blur-[2px] border-2 border-dashed border-[#fa6607] rounded-lg text-center px-4">
+                      <Upload className="h-6 w-6 text-[#fa6607]" />
+                      <span className="text-xs font-bold text-white">
+                        Solte o novo vídeo aqui para substituir
+                      </span>
+                      <span className="text-[10px] text-zinc-300">
+                        MP4, WebM ou MOV · Até 300 MB
+                      </span>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {(videoMeta?.storage === 'local' || isLocalVideoUri(videoUrl)) && (
                   <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[11px] text-amber-200 leading-relaxed">
@@ -1054,8 +1167,30 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => videoInputRef.current?.click()}
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!videoUploading) setIsDraggingVideoBtn(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                      if (!videoUploading) setIsDraggingVideoBtn(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsDraggingVideoBtn(false);
+                    }}
+                    onDrop={handleVideoDrop}
                     disabled={videoUploading}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF6600]/40 bg-[#FF6600]/10 px-3 py-2 text-xs font-medium text-[#FF6600] hover:bg-[#FF6600]/20 cursor-pointer shrink-0 disabled:opacity-60"
+                    title="Clique para selecionar ou arraste e solte um vídeo aqui"
+                    className={`inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs font-semibold cursor-pointer shrink-0 transition-all disabled:opacity-60 ${
+                      isDraggingVideoBtn
+                        ? 'border-[#fa6607] bg-[#fa6607] text-white ring-2 ring-[#fa6607]/40 scale-[1.02]'
+                        : 'border-[#FF6600]/60 bg-[#FF6600]/12 text-[#FF6600] hover:bg-[#FF6600]/22'
+                    }`}
                   >
                     {videoUploading ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1066,7 +1201,9 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                       ? videoUploadProgress !== null
                         ? `Enviando (${videoUploadProgress}%)...`
                         : 'Subindo Vídeo...'
-                      : 'Subir Vídeo'}
+                      : isDraggingVideoBtn
+                        ? 'Solte o Vídeo'
+                        : 'Subir Vídeo (ou arraste)'}
                   </button>
                 </div>
               </div>
@@ -1111,15 +1248,30 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
 
             {/* Live Cover Photo Preview + Drag & Drop Upload Box */}
             <div
-              onDragOver={(e) => {
+              onDragEnter={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
+                if (photoUploading) return;
+                photoDragDepthRef.current += 1;
                 setIsDraggingPhoto(true);
               }}
-              onDragLeave={() => setIsDraggingPhoto(false)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (photoUploading) return;
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                if (!isDraggingPhoto) setIsDraggingPhoto(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                photoDragDepthRef.current = Math.max(0, photoDragDepthRef.current - 1);
+                if (photoDragDepthRef.current === 0) setIsDraggingPhoto(false);
+              }}
               onDrop={handlePhotoDrop}
-              className={`relative overflow-hidden rounded-lg border transition-colors ${
+              className={`relative overflow-hidden rounded-lg border transition-all ${
                 isDraggingPhoto
-                  ? 'border-[#FF6600] bg-[#FF6600]/10'
+                  ? 'border-[#FF6600] bg-[#FF6600]/15 ring-2 ring-[#FF6600]/40'
                   : 'border-white/15 bg-[#121215]'
               }`}
             >
@@ -1130,6 +1282,9 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                     alt={title || 'Pré-visualização da foto de capa'}
                     className="h-full w-full object-cover"
                   />
+                  <div className="pointer-events-none absolute top-2 left-2 rounded-md border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur-sm">
+                    Arraste e solte uma foto aqui para trocar
+                  </div>
                   <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 py-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -1173,7 +1328,11 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
                   disabled={photoUploading}
-                  className="flex min-h-[9.5rem] w-full flex-col items-center justify-center gap-2.5 border-2 border-dashed border-[#fa6607]/45 bg-[#121216] p-4 text-center hover:border-[#fa6607] hover:bg-[#fa6607]/[0.07] transition-all cursor-pointer"
+                  className={`flex min-h-[9.5rem] w-full flex-col items-center justify-center gap-2.5 border-2 border-dashed p-4 text-center transition-all cursor-pointer ${
+                    isDraggingPhoto
+                      ? 'border-[#fa6607] bg-[#fa6607]/15'
+                      : 'border-[#fa6607]/45 bg-[#121216] hover:border-[#fa6607] hover:bg-[#fa6607]/[0.07]'
+                  }`}
                 >
                   <span className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#fa6607]/25 hover:bg-[#e55a00]">
                     {photoUploading ? (
@@ -1181,15 +1340,33 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                     ) : (
                       <Upload className="h-4 w-4" />
                     )}
-                    {photoUploading ? 'Otimizando e carregando foto...' : 'Selecionar Foto de Capa'}
+                    {photoUploading
+                      ? 'Otimizando e carregando foto...'
+                      : isDraggingPhoto
+                        ? 'Solte a foto aqui'
+                        : 'Selecionar Foto de Capa'}
                   </span>
                   <span className="text-[11px] font-medium text-zinc-300">
-                    ou arraste e solte a imagem aqui
+                    {isDraggingPhoto
+                      ? 'Solte para aplicar automaticamente na capa'
+                      : 'ou arraste e solte a imagem aqui'}
                   </span>
                   <span className="text-[10px] text-zinc-500">
                     JPG, PNG ou WebP · Otimização automática para publicação no Portal
                   </span>
                 </button>
+              )}
+
+              {isDraggingPhoto && imageUrl.trim() && (
+                <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 bg-black/80 backdrop-blur-[2px] border-2 border-dashed border-[#fa6607] rounded-lg text-center px-4">
+                  <Upload className="h-6 w-6 text-[#fa6607]" />
+                  <span className="text-xs font-bold text-white">
+                    Solte a foto aqui para aplicar na capa da matéria
+                  </span>
+                  <span className="text-[10px] text-zinc-300">
+                    JPG, PNG ou WebP · Otimização automática
+                  </span>
+                </div>
               )}
             </div>
 
@@ -1263,15 +1440,41 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!photoUploading) setIsDraggingPhotoBtn(true);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                  if (!photoUploading) setIsDraggingPhotoBtn(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDraggingPhotoBtn(false);
+                }}
+                onDrop={handlePhotoDrop}
                 disabled={photoUploading}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF6600]/40 bg-[#FF6600]/15 px-3 py-2 text-xs font-semibold text-[#FF6600] hover:bg-[#FF6600]/25 cursor-pointer shrink-0 disabled:opacity-60"
+                title="Clique para selecionar ou arraste e solte uma foto aqui"
+                className={`inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs font-semibold cursor-pointer shrink-0 transition-all disabled:opacity-60 ${
+                  isDraggingPhotoBtn
+                    ? 'border-[#fa6607] bg-[#fa6607] text-white ring-2 ring-[#fa6607]/40 scale-[1.02]'
+                    : 'border-[#FF6600]/60 bg-[#FF6600]/15 text-[#FF6600] hover:bg-[#FF6600]/25'
+                }`}
               >
                 {photoUploading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Upload className="h-3.5 w-3.5" />
                 )}
-                {photoUploading ? 'Subindo...' : 'Subir Foto'}
+                {photoUploading
+                  ? 'Subindo...'
+                  : isDraggingPhotoBtn
+                    ? 'Solte a Foto'
+                    : 'Subir Foto (ou arraste)'}
               </button>
             </div>
           </div>
