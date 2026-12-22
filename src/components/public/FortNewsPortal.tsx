@@ -11,6 +11,7 @@ import {
   Instagram,
   Megaphone,
   MessageCircle,
+  MessageSquare,
   Phone,
   Play,
   Radio,
@@ -18,6 +19,7 @@ import {
   Share2,
   Star,
   Store,
+  ThumbsUp,
   Trophy,
   Tv,
   Youtube,
@@ -40,6 +42,7 @@ import { FalaCidadaoModal } from './FalaCidadaoModal';
 import { FortNewsClassifiedsSection } from './FortNewsClassifiedsSection';
 import { AwardsTrophyPortal } from './AwardsTrophyPortal';
 import { YouTubeChannelSection } from './YouTubeChannelSection';
+import { ArticleEngagementSection, ArticleLikeButton } from './ArticleEngagementSection';
 
 interface FortNewsPortalProps {
   onBackToHolding: () => void;
@@ -68,7 +71,19 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
     siteAdsConfig,
     siteSettings,
     newsPortalSettings,
+    articleComments,
+    articleLikes,
   } = useFortMidia();
+
+  const approvedCommentsCountByArticle = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of articleComments) {
+      if (c.status === 'Aprovado') {
+        map[c.articleId] = (map[c.articleId] || 0) + 1;
+      }
+    }
+    return map;
+  }, [articleComments]);
   const [selectedSeal, setSelectedSeal] = useState<'Todas' | NewsSeal>('Todas');
   const [selectedCity, setSelectedCity] = useState<'Todas' | CimbajuCity>('Todas');
   const [searchQuery, setSearchQuery] = useState('');
@@ -719,6 +734,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <ArticleLikeButton articleId={readingArticle.id} theme="light" compact />
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(
                       `${readingArticle.title} — Leia no Jornal FortNews (${siteSettings.newsPortalUrl})`
@@ -800,6 +816,13 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
               <div className="mt-6 space-y-4 text-sm sm:text-base leading-relaxed text-zinc-800 whitespace-pre-line break-words">
                 {readingArticle.body}
               </div>
+
+              {/* Curtidas ("Gostei") e Comentários dos Leitores */}
+              <ArticleEngagementSection
+                articleId={readingArticle.id}
+                articleTitle={readingArticle.title}
+                theme="light"
+              />
 
               {/* Publicidade no Intervalo / Rodapé da Matéria */}
               {portalAdsEnabled && siteAdsConfig.inFeedEnabled && activeInFeedBanners.length > 0 && (
@@ -1014,9 +1037,18 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                       </div>
                       <div className="border-t border-zinc-100 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
                         <span className="truncate">Por {leadStory.reporter}</span>
-                        <span className="font-mono tabular-nums shrink-0">
-                          {leadStory.publishedAt || leadStory.deadline}
-                        </span>
+                        <div className="flex items-center gap-3 font-mono tabular-nums shrink-0">
+                          <span className="inline-flex items-center gap-1 text-zinc-600">
+                            <ThumbsUp className="h-3 w-3 text-[#fa6607]" aria-hidden="true" />
+                            {articleLikes[leadStory.id] || 0}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-zinc-600">
+                            <MessageSquare className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                            {approvedCommentsCountByArticle[leadStory.id] || 0}
+                          </span>
+                          <span className="text-zinc-300" aria-hidden="true">·</span>
+                          <span>{leadStory.publishedAt || leadStory.deadline}</span>
+                        </div>
                       </div>
                     </article>
                   )}
@@ -1324,11 +1356,20 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
                                       {art.summary}
                                     </p>
                                   </div>
-                                  <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-500">
+                                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
                                     <span>Por {art.reporter}</span>
-                                    <span className="font-mono tabular-nums">
-                                      {art.publishedAt || art.deadline}
-                                    </span>
+                                    <div className="flex items-center gap-2.5 font-mono tabular-nums">
+                                      <span className="inline-flex items-center gap-1 text-zinc-600">
+                                        <ThumbsUp className="h-3 w-3 text-[#fa6607]" aria-hidden="true" />
+                                        {articleLikes[art.id] || 0}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 text-zinc-600">
+                                        <MessageSquare className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                        {approvedCommentsCountByArticle[art.id] || 0}
+                                      </span>
+                                      <span className="text-zinc-300" aria-hidden="true">·</span>
+                                      <span>{art.publishedAt || art.deadline}</span>
+                                    </div>
                                   </div>
                                 </div>
                               </article>

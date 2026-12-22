@@ -1,6 +1,9 @@
 import {
   AdvertisingCampaign,
   AdvertisingStatus,
+  ArticleComment,
+  ArticleCommentStatus,
+  ArticleLikesMap,
   ArtworkStatus,
   AwardCategory,
   AwardEditionConfig,
@@ -952,6 +955,65 @@ export const awardsApi = {
     apiRequest<{ ok: boolean }>(`/awards/votes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+};
+
+/* ============================================================================
+ * 7D. Comentários & Curtidas ("Gostei") em Matérias (/api/comentarios & /api/curtidas)
+ * ============================================================================ */
+export interface ArticleEngagementPublicResponse {
+  comments?: ArticleComment[];
+  likes?: ArticleLikesMap;
+}
+
+export const articleEngagementApi = {
+  listPublic: () =>
+    apiRequest<ArticleEngagementPublicResponse>('/comentarios', {
+      skipAuth: true,
+    }),
+  listAdmin: () =>
+    apiRequest<ArticleEngagementPublicResponse>('/comentarios?scope=admin'),
+  submitComment: (payload: {
+    articleId: string;
+    articleTitle: string;
+    authorName: string;
+    authorCity?: string;
+    authorEmail?: string;
+    content: string;
+  }) =>
+    apiRequest<{ ok?: boolean; item?: ArticleComment }>('/comentarios', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    }),
+  moderateComment: (
+    id: string,
+    patch: {
+      status?: ArticleCommentStatus;
+      moderationNotes?: string;
+      officialReply?: string;
+      repliedBy?: string;
+    }
+  ) =>
+    apiRequest<{ ok?: boolean; item?: ArticleComment }>(
+      `/comentarios/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: patch,
+      }
+    ),
+  deleteComment: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/comentarios/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  toggleLike: (payload: { articleId: string; action: 'like' | 'unlike'; visitorKey: string }) =>
+    apiRequest<{ ok?: boolean; articleId?: string; count?: number; liked?: boolean }>(
+      '/curtidas',
+      {
+        method: 'POST',
+        body: payload,
+        skipAuth: true,
+      }
+    ),
 };
 
 /* ============================================================================

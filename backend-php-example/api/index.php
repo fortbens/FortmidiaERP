@@ -5073,4 +5073,292 @@ if ($routePath === '/instagram/publish' && $method === 'POST') {
     ]);
 }
 
+// ============================================================================
+// COMENTÁRIOS & CURTIDAS ("GOSTEI") NAS MATÉRIAS DO FORTNEWS
+// ============================================================================
+if ($resource === 'comentarios' || $resource === 'curtidas') {
+    $pdo = getPdo($config);
+
+    // Criação automática das tabelas MySQL caso ainda não existam
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS `article_comments` (
+            `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+            `article_id` VARCHAR(120) NOT NULL,
+            `article_title` VARCHAR(255) NOT NULL DEFAULT "",
+            `author_name` VARCHAR(100) NOT NULL,
+            `author_city` VARCHAR(80) DEFAULT NULL,
+            `author_email` VARCHAR(160) DEFAULT NULL,
+            `content` TEXT NOT NULL,
+            `status` VARCHAR(32) NOT NULL DEFAULT "Pendente",
+            `created_at_label` VARCHAR(40) NOT NULL,
+            `moderated_at_label` VARCHAR(40) DEFAULT NULL,
+            `moderated_by` VARCHAR(120) DEFAULT NULL,
+            `moderation_notes` TEXT DEFAULT NULL,
+            `official_reply` TEXT DEFAULT NULL,
+            `replied_by` VARCHAR(120) DEFAULT NULL,
+            `replied_at_label` VARCHAR(40) DEFAULT NULL,
+            `submitter_ip_hash` CHAR(64) DEFAULT NULL,
+            `created_ts` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX `idx_comments_article_status` (`article_id`, `status`),
+            INDEX `idx_comments_status_ts` (`status`, `created_ts`),
+            INDEX `idx_comments_ip_ts` (`submitter_ip_hash`, `created_ts`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS `article_likes` (
+            `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            `article_id` VARCHAR(120) NOT NULL,
+            `voter_hash` CHAR(64) NOT NULL,
+            `created_ts` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY `uniq_article_voter` (`article_id`, `voter_hash`),
+            INDEX `idx_likes_article` (`article_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
+    $formatComment = static function (array $r, bool $includePrivate): array {
+        $item = [
+            'id' => (string) $r['id'],
+            'articleId' => (string) $r['article_id'],
+            'articleTitle' => (string) ($r['article_title'] ?? ''),
+            'authorName' => (string) $r['author_name'],
+            'content' => (string) $r['content'],
+            'status' => (string) $r['status'],
+            'createdAt' => (string) $r['created_at_label'],
+        ];
+        if (!empty($r['author_city'])) {
+            $item['authorCity'] = (string) $r['author_city'];
+        }
+        if (!empty($r['official_reply'])) {
+            $item['officialReply'] = (string) $r['official_reply'];
+            if (!empty($r['replied_by'])) $item['repliedBy'] = (string) $r['replied_by'];
+            if (!empty($r['replied_at_label'])) $item['repliedAt'] = (string) $r['replied_at_label'];
+        }
+        if ($includePrivate) {
+            if (!empty($r['author_email'])) $item['authorEmail'] = (string) $r['author_email'];
+            if (!empty($r['moderated_at_label'])) $item['moderatedAt'] = (string) $r['moderated_at_label'];
+            if (!empty($r['moderated_by'])) $item['moderatedBy'] = (string) $r['moderated_by'];
+            if (!empty($r['moderation_notes'])) $item['moderationNotes'] = (string) $r['moderation_notes'];
+        }
+        return $item;
+    };
+
+    $loadLikesMap = static function (PDO $db): array {
+        $rows = $db->query('SELECT article_id, COUNT(*) AS cnt FROM article_likes GROUP BY article_id')->fetchAll();
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(string) $row['article_id']] = (int) $row['cnt'];
+        }
+        return $map;
+    };
+
+    // POST /api/curtidas — alterna "Gostei" na matéria
+    if ($resource === 'curtidas' && $method === 'POST') {
+        $b = readJsonBody();
+        $articleId = trim(substr((string) ($b['articleId'] ?? ''), 0, 120));
+        $action = (string) ($b['action'] ?? 'like');
+        $visitorKey = trim(substr((string) ($b['visitorKey'] ?? ''), 0, 120));
+
+        if ($articleId === '') {
+            jsonResponse(400, ['error' => 'Matéria inválida para curtida.']);
+        }
+        if ($action !== 'like' && $action !== 'unlike') {
+            $action = 'like';
+        }
+
+        $ipRaw = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+        $voterHash = hash('sha256', ($visitorKey !== '' ? $visitorKey : $ipRaw) . '|fortnews-like|' . $articleId);
+
+        if ($action === 'unlike') {
+            $del = $pdo->prepare('DELETE FROM article_likes WHERE article_id = :aid AND voter_hash = :vh');
+            $del->execute([':aid' => $articleId, ':vh' => $voterHash]);
+            $liked = false;
+        } else {
+            $ins = $pdo->prepare('INSERT IGNORE INTO article_likes (article_id, voter_hash) VALUES (:aid, :vh)');
+            $ins->execute([':aid' => $articleId, ':vh' => $voterHash]);
+            $liked = true;
+        }
+
+        $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM article_likes WHERE article_id = :aid');
+        $cntStmt->execute([':aid' => $articleId]);
+        $count = (int) $cntStmt->fetchColumn();
+
+        jsonResponse(200, [
+            'ok' => true,
+            'articleId' => $articleId,
+            'count' => $count,
+            'liked' => $liked,
+        ]);
+    }
+
+    // GET /api/comentarios (público = apenas Aprovados + curtidas; admin = todos + PII para moderação)
+    if ($resource === 'comentarios' && $method === 'GET') {
+        $isAdminScope = ($_GET['scope'] ?? '') === 'admin';
+        $likesMap = $loadLikesMap($pdo);
+
+        if ($isAdminScope) {
+            requireAuth($pdo);
+            $rows = $pdo->query('SELECT * FROM article_comments ORDER BY created_ts DESC LIMIT 500')->fetchAll();
+            jsonResponse(200, [
+                'comments' => array_map(fn($r) => $formatComment($r, true), $rows),
+                'likes' => $likesMap,
+            ]);
+        }
+
+        $stmt = $pdo->prepare("SELECT * FROM article_comments WHERE status = 'Aprovado' ORDER BY created_ts DESC LIMIT 400");
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+        jsonResponse(200, [
+            'comments' => array_map(fn($r) => $formatComment($r, false), $rows),
+            'likes' => $likesMap,
+        ]);
+    }
+
+    // POST /api/comentarios — envio público (sempre entra como Pendente para moderação no CRM)
+    if ($resource === 'comentarios' && $method === 'POST') {
+        $b = readJsonBody();
+        if (trim((string) ($b['websiteHp'] ?? '')) !== '') {
+            jsonResponse(400, ['error' => 'Envio bloqueado pela proteção anti-spam.']);
+        }
+
+        $articleId = trim(substr((string) ($b['articleId'] ?? ''), 0, 120));
+        $articleTitle = trim(substr((string) ($b['articleTitle'] ?? ''), 0, 240));
+        $authorName = trim(substr(preg_replace('/[\x00-\x1F\x7F]/u', '', (string) ($b['authorName'] ?? '')) ?? '', 0, 80));
+        $authorCity = trim(substr(preg_replace('/[\x00-\x1F\x7F]/u', '', (string) ($b['authorCity'] ?? '')) ?? '', 0, 60));
+        $authorEmail = trim(substr((string) ($b['authorEmail'] ?? ''), 0, 120));
+        $content = trim(substr(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', (string) ($b['content'] ?? '')) ?? '', 0, 1000));
+
+        if ($articleId === '') {
+            jsonResponse(400, ['error' => 'Matéria inválida para comentário.']);
+        }
+        if (mb_strlen($authorName, 'UTF-8') < 2) {
+            jsonResponse(400, ['error' => 'Informe seu nome (mínimo 2 caracteres).']);
+        }
+        if (mb_strlen($content, 'UTF-8') < 3) {
+            jsonResponse(400, ['error' => 'Escreva um comentário com pelo menos 3 caracteres.']);
+        }
+        if ($authorEmail !== '' && !filter_var($authorEmail, FILTER_VALIDATE_EMAIL)) {
+            jsonResponse(400, ['error' => 'O e-mail informado não parece válido.']);
+        }
+
+        $ipRaw = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+        $ipHash = hash('sha256', $ipRaw . '|fortnews-comments');
+
+        $rlStmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM article_comments WHERE submitter_ip_hash = :ip AND created_ts >= (NOW() - INTERVAL 1 HOUR)'
+        );
+        $rlStmt->execute([':ip' => $ipHash]);
+        if ((int) $rlStmt->fetchColumn() >= 10) {
+            jsonResponse(429, ['error' => 'Limite temporário de comentários atingido. Aguarde alguns minutos.']);
+        }
+
+        $id = 'cmt-' . time() . '-' . bin2hex(random_bytes(4));
+        $createdAtLabel = date('d/m/Y · H:i');
+
+        $ins = $pdo->prepare(
+            'INSERT INTO article_comments
+                (id, article_id, article_title, author_name, author_city, author_email, content, status, created_at_label, submitter_ip_hash)
+             VALUES
+                (:id, :aid, :atitle, :aname, :acity, :aemail, :content, :status, :clabel, :iphash)'
+        );
+        $ins->execute([
+            ':id' => $id,
+            ':aid' => $articleId,
+            ':atitle' => $articleTitle,
+            ':aname' => $authorName,
+            ':acity' => $authorCity !== '' ? $authorCity : null,
+            ':aemail' => $authorEmail !== '' ? $authorEmail : null,
+            ':content' => $content,
+            ':status' => 'Pendente',
+            ':clabel' => $createdAtLabel,
+            ':iphash' => $ipHash,
+        ]);
+
+        jsonResponse(201, [
+            'ok' => true,
+            'item' => [
+                'id' => $id,
+                'articleId' => $articleId,
+                'articleTitle' => $articleTitle,
+                'authorName' => $authorName,
+                'authorCity' => $authorCity !== '' ? $authorCity : null,
+                'content' => $content,
+                'status' => 'Pendente',
+                'createdAt' => $createdAtLabel,
+            ],
+        ]);
+    }
+
+    // PUT /api/comentarios/{id} — moderação no CRM (Aprovar / Rejeitar / Spam / Resposta Oficial)
+    if ($resource === 'comentarios' && $method === 'PUT' && $subResource) {
+        $authUser = requireAuth($pdo);
+        $b = readJsonBody();
+        $targetId = $subResource;
+
+        $stmt = $pdo->prepare('SELECT * FROM article_comments WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $targetId]);
+        $existing = $stmt->fetch();
+        if (!$existing) {
+            jsonResponse(404, ['error' => 'Comentário não encontrado.']);
+        }
+
+        $allowedStatuses = ['Pendente', 'Aprovado', 'Rejeitado', 'Spam'];
+        $nextStatus = isset($b['status']) && in_array((string) $b['status'], $allowedStatuses, true)
+            ? (string) $b['status']
+            : (string) $existing['status'];
+        $nextNotes = array_key_exists('moderationNotes', $b)
+            ? trim(substr((string) ($b['moderationNotes'] ?? ''), 0, 500))
+            : (string) ($existing['moderation_notes'] ?? '');
+        $nextReply = array_key_exists('officialReply', $b)
+            ? trim(substr((string) ($b['officialReply'] ?? ''), 0, 1000))
+            : (string) ($existing['official_reply'] ?? '');
+        $moderatorName = (string) ($authUser['name'] ?? 'Redação FortNews');
+        $nowLabel = date('d/m/Y · H:i');
+
+        $repliedBy = $nextReply !== ''
+            ? trim(substr((string) ($b['repliedBy'] ?? ($existing['replied_by'] ?: $moderatorName)), 0, 120))
+            : null;
+        $repliedAt = $nextReply !== ''
+            ? ($existing['replied_at_label'] ?: $nowLabel)
+            : null;
+
+        $upd = $pdo->prepare(
+            'UPDATE article_comments
+             SET status = :st,
+                 moderation_notes = :notes,
+                 moderated_by = :mby,
+                 moderated_at_label = :mat,
+                 official_reply = :reply,
+                 replied_by = :rby,
+                 replied_at_label = :rat
+             WHERE id = :id'
+        );
+        $upd->execute([
+            ':st' => $nextStatus,
+            ':notes' => $nextNotes !== '' ? $nextNotes : null,
+            ':mby' => $moderatorName,
+            ':mat' => $nowLabel,
+            ':reply' => $nextReply !== '' ? $nextReply : null,
+            ':rby' => $repliedBy,
+            ':rat' => $repliedAt,
+            ':id' => $targetId,
+        ]);
+
+        $stmt->execute([':id' => $targetId]);
+        $updated = $stmt->fetch();
+        jsonResponse(200, [
+            'ok' => true,
+            'item' => $formatComment($updated, true),
+        ]);
+    }
+
+    // DELETE /api/comentarios/{id} — exclusão definitiva no CRM
+    if ($resource === 'comentarios' && $method === 'DELETE' && $subResource) {
+        requireAuth($pdo);
+        $del = $pdo->prepare('DELETE FROM article_comments WHERE id = :id');
+        $del->execute([':id' => $subResource]);
+        jsonResponse(200, ['ok' => true]);
+    }
+}
+
 jsonResponse(404, ['error' => 'Endpoint REST não encontrado.']);

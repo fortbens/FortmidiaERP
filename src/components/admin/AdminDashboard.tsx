@@ -23,6 +23,7 @@ import {
   Link2,
   Megaphone,
   Menu,
+  MessageSquare,
   Newspaper,
   Package,
   Palette,
@@ -55,6 +56,7 @@ import { CatalogOutdoorModule } from './CatalogOutdoorModule';
 import { ClassifiedsModule } from './ClassifiedsModule';
 import { CmsModule } from './CmsModule';
 import { CockpitModule } from './CockpitModule';
+import { CommentsModerationModule } from './CommentsModerationModule';
 import { CommercialModule } from './CommercialModule';
 import { FinanceModule } from './FinanceModule';
 import { JournalismModule } from './JournalismModule';
@@ -170,6 +172,13 @@ const NAV_ITEMS: NavItemConfig[] = [
     featured: true,
   },
   {
+    id: 'comentarios',
+    label: 'Comentários & Curtidas',
+    icon: MessageSquare,
+    section: 'editorial_top',
+    featured: true,
+  },
+  {
     id: 'jornalismo',
     label: 'Redação & Cidadão',
     icon: Newspaper,
@@ -220,6 +229,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 }) => {
   const {
     pautas,
+    articleComments,
     classifiedListings,
     awardNominees,
     citizenReports,
@@ -419,6 +429,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const pendingPautasCount = pautas.filter(
     (p) => p.approvalStatus === 'Aguardando Redator-Chefe'
+  ).length;
+  const pendingCommentsCount = articleComments.filter(
+    (c) => c.status === 'Pendente'
   ).length;
   const pendingClassifiedsCount = classifiedListings.filter(
     (c) => c.status === 'Aguardando Moderação' || c.status === 'Quarentena Anti-Golpe'
@@ -648,7 +661,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     const badgeCount =
                       item.id === 'portal_noticias'
                         ? pendingPautasCount
-                        : item.id === 'jornalismo'
+                        : item.id === 'comentarios'
+                          ? pendingCommentsCount
+                          : item.id === 'jornalismo'
                           ? pendingCitizenCount
                           : item.id === 'classificados'
                             ? pendingClassifiedsCount
@@ -985,7 +1000,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         const badgeCount =
                           item.id === 'portal_noticias'
                             ? pendingPautasCount
-                            : item.id === 'jornalismo'
+                            : item.id === 'comentarios'
+                              ? pendingCommentsCount
+                              : item.id === 'jornalismo'
                               ? pendingCitizenCount
                               : item.id === 'classificados'
                                 ? pendingClassifiedsCount
@@ -1242,6 +1259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 }}
               />
             )}
+            {resolvedTab === 'comentarios' && <CommentsModerationModule />}
             {resolvedTab === 'classificados' && (
               <ClassifiedsModule
                 onOpenFortNewsPortal={onOpenFortNewsPortal ?? onBackToPortal}

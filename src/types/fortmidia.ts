@@ -574,6 +574,7 @@ export type AdminTabId =
   | 'leads'
   | 'clientes'
   | 'portal_noticias'
+  | 'comentarios'
   | 'classificados'
   | 'jornalismo'
   | 'reporteres'
@@ -1138,6 +1139,32 @@ export interface AwardVoteRecord {
   verificationMethod: 'WhatsApp + Código' | 'WhatsApp + E-mail';
   createdAt: string;
 }
+
+/* ---------------- COMENTÁRIOS & CURTIDAS ("GOSTEI") NAS MATÉRIAS ---------------- */
+
+export type ArticleCommentStatus = 'Pendente' | 'Aprovado' | 'Rejeitado' | 'Spam';
+
+export interface ArticleComment {
+  id: string;
+  articleId: string;
+  articleTitle: string;
+  authorName: string;
+  authorCity?: string;
+  /** E-mail opcional guardado apenas para auditoria interna no CRM (nunca exposto publicamente) */
+  authorEmail?: string;
+  content: string;
+  status: ArticleCommentStatus;
+  createdAt: string;
+  moderatedAt?: string;
+  moderatedBy?: string;
+  moderationNotes?: string;
+  officialReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+}
+
+/** Mapa de contagem total de "Gostei" por ID de matéria */
+export type ArticleLikesMap = Record<string, number>;
 
 
 

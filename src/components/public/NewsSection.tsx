@@ -13,6 +13,7 @@ import {
 import { MediaFrame } from '../MediaFrame';
 import { ResolvedVideo } from '../ResolvedVideo';
 import { SiteAdSlot } from './SiteAdSlot';
+import { ArticleEngagementSection } from './ArticleEngagementSection';
 
 interface NewsSectionProps {
   onOpenFortNews: () => void;
@@ -740,6 +741,12 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
               <div className="mt-5 space-y-4 text-sm leading-relaxed text-zinc-200 whitespace-pre-line">
                 {readingArticle.body}
               </div>
+
+              <ArticleEngagementSection
+                articleId={readingArticle.id}
+                articleTitle={readingArticle.title}
+                theme="dark"
+              />
 
               {inFeedBanners.length > 0 && (
                 <div className="mt-6 border-t border-white/10 pt-5">

@@ -52,6 +52,7 @@ const MODULE_LABELS: Record<AdminTabId, string> = {
   cartas: 'Cartas & Convites PDF',
   clientes: 'Pipeline',
   portal_noticias: 'Portal · Matérias',
+  comentarios: 'Comentários & Curtidas',
   classificados: 'Feira do Rolo & Classificados',
   jornalismo: 'Redação & Fala Cidadão',
   reporteres: 'Repórteres & Distribuição',

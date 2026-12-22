@@ -309,6 +309,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
                 <option value="clientes">Pipeline</option>
                 <option value="publicidade">Gestão de Publicidade</option>
                 <option value="portal_noticias">Portal · Matérias</option>
+                <option value="comentarios">Comentários & Curtidas</option>
                 <option value="agenda">Agenda & Prazos</option>
                 <option value="relatorios">Relatórios & Checking</option>
                 <option value="financeiro">Financeiro & Fluxo</option>

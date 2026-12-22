@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   ApiResult,
   AwardVoteRequestCodeResponse,
+  articleEngagementApi,
   authApi,
   awardsApi,
   campaignsApi,
@@ -69,6 +70,9 @@ import {
   AdvertisingStatus,
   AgendaEvent,
   AppNotification,
+  ArticleComment,
+  ArticleCommentStatus,
+  ArticleLikesMap,
   ArtworkStatus,
   AwardCategory,
   AwardEditionConfig,
@@ -164,6 +168,8 @@ interface FortMidiaState {
   awardCategories: AwardCategory[];
   awardNominees: AwardNominee[];
   awardVotes: AwardVoteRecord[];
+  articleComments: ArticleComment[];
+  articleLikes: ArticleLikesMap;
 }
 
 interface FortMidiaContextValue extends FortMidiaState {
@@ -481,6 +487,30 @@ interface FortMidiaContextValue extends FortMidiaState {
     error?: string;
   }>;
   deleteAwardVote: (id: string) => Promise<{ ok: boolean; error?: string }>;
+
+  /* Comentários & Curtidas ("Gostei") nas Matérias do FortNews */
+  likedArticleIds: string[];
+  refreshArticleEngagement: (adminScope?: boolean) => Promise<void>;
+  toggleArticleLike: (articleId: string) => Promise<{ ok: boolean; liked: boolean; count: number }>;
+  submitArticleComment: (payload: {
+    articleId: string;
+    articleTitle: string;
+    authorName: string;
+    authorCity?: string;
+    authorEmail?: string;
+    content: string;
+    websiteHp?: string;
+  }) => Promise<{ ok: boolean; item?: ArticleComment; error?: string }>;
+  moderateArticleComment: (
+    id: string,
+    patch: {
+      status?: ArticleCommentStatus;
+      moderationNotes?: string;
+      officialReply?: string;
+      repliedBy?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteArticleComment: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
   /* Integração Real MySQL / PHP (/api) & Permanência de Sessão */
   apiMode: 'checking' | 'online' | 'offline';
@@ -849,6 +879,8 @@ const DEFAULT_STATE: FortMidiaState = {
   awardCategories: INITIAL_AWARD_CATEGORIES,
   awardNominees: INITIAL_AWARD_NOMINEES,
   awardVotes: [],
+  articleComments: [],
+  articleLikes: {},
 };
 
 function hydrateTeamMembers(rawMembers?: TeamMember[], allowFallback = true): TeamMember[] {
@@ -1137,6 +1169,11 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ? parsed.awardNominees
               : INITIAL_AWARD_NOMINEES,
           awardVotes: Array.isArray(parsed.awardVotes) ? parsed.awardVotes : [],
+          articleComments: Array.isArray(parsed.articleComments) ? parsed.articleComments : [],
+          articleLikes:
+            parsed.articleLikes && typeof parsed.articleLikes === 'object'
+              ? parsed.articleLikes
+              : {},
         };
       }
     } catch {
@@ -1435,13 +1472,19 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const hasSession = hasApiSession();
 
         if (!hasSession) {
-          const [publicNewsRes, publicStateRes, publicClassifiedsRes, publicAwardsRes] =
-            await Promise.all([
-              newsApi.list(),
-              stateApi.fetchPublicState<FortMidiaState>(),
-              classifiedsApi.listPublic(),
-              awardsApi.getPublic(),
-            ]);
+          const [
+            publicNewsRes,
+            publicStateRes,
+            publicClassifiedsRes,
+            publicAwardsRes,
+            publicEngagementRes,
+          ] = await Promise.all([
+            newsApi.list(),
+            stateApi.fetchPublicState<FortMidiaState>(),
+            classifiedsApi.listPublic(),
+            awardsApi.getPublic(),
+            articleEngagementApi.listPublic(),
+          ]);
           const publicSnapshot =
             publicStateRes.ok && publicStateRes.data?.state ? publicStateRes.data.state : null;
 
@@ -1491,6 +1534,20 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 ? publicAwardsRes.data.nominees
                 : prev.awardNominees,
             awardVotes: [],
+            articleComments:
+              publicEngagementRes.ok && Array.isArray(publicEngagementRes.data?.comments)
+                ? publicEngagementRes.data.comments
+                : Array.isArray(publicSnapshot?.articleComments)
+                  ? publicSnapshot.articleComments.filter((c) => c.status === 'Aprovado')
+                  : prev.articleComments,
+            articleLikes:
+              publicEngagementRes.ok &&
+              publicEngagementRes.data?.likes &&
+              typeof publicEngagementRes.data.likes === 'object'
+                ? publicEngagementRes.data.likes
+                : publicSnapshot?.articleLikes && typeof publicSnapshot.articleLikes === 'object'
+                  ? publicSnapshot.articleLikes
+                  : prev.articleLikes,
             outdoorPoints:
               publicSnapshot?.outdoorPoints && publicSnapshot.outdoorPoints.length > 0
                 ? publicSnapshot.outdoorPoints
@@ -1596,6 +1653,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           usersRes,
           classifiedsRes,
           awardsAdminRes,
+          engagementAdminRes,
           snapshotRes,
         ] = await Promise.all([
           crmApi.listContracts(),
@@ -1609,6 +1667,7 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           usersApi.list(),
           classifiedsApi.listAdmin(),
           awardsApi.getAdmin(),
+          articleEngagementApi.listAdmin(),
           stateApi.fetchSnapshot<FortMidiaState>(),
         ]);
 
@@ -1874,6 +1933,20 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               awardsAdminRes.ok && Array.isArray(awardsAdminRes.data?.votes)
                 ? awardsAdminRes.data.votes
                 : prev.awardVotes,
+            articleComments:
+              engagementAdminRes.ok && Array.isArray(engagementAdminRes.data?.comments)
+                ? engagementAdminRes.data.comments
+                : Array.isArray(snapshot?.articleComments)
+                  ? snapshot.articleComments
+                  : prev.articleComments,
+            articleLikes:
+              engagementAdminRes.ok &&
+              engagementAdminRes.data?.likes &&
+              typeof engagementAdminRes.data.likes === 'object'
+                ? engagementAdminRes.data.likes
+                : snapshot?.articleLikes && typeof snapshot.articleLikes === 'object'
+                  ? snapshot.articleLikes
+                  : prev.articleLikes,
             teamMembers: resolvedMembers,
             activeAdminUserId: matchedActiveId,
             siteSettings: finalSiteSettings,
@@ -5697,6 +5770,267 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return { ok: true };
   };
 
+  /* ---------------- COMENTÁRIOS & CURTIDAS ("GOSTEI") NAS MATÉRIAS ---------------- */
+  const LIKED_ARTICLES_KEY = 'fortnews_liked_articles_v1';
+  const VISITOR_LIKE_KEY = 'fortnews_visitor_like_id_v1';
+
+  const [likedArticleIds, setLikedArticleIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(LIKED_ARTICLES_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const getOrCreateVisitorLikeKey = useCallback((): string => {
+    if (typeof window === 'undefined') return 'visitor-server';
+    try {
+      const existing = window.localStorage.getItem(VISITOR_LIKE_KEY);
+      if (existing && existing.length >= 8) return existing;
+      const generated = `fnv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      window.localStorage.setItem(VISITOR_LIKE_KEY, generated);
+      return generated;
+    } catch {
+      return `fnv-${Date.now().toString(36)}`;
+    }
+  }, []);
+
+  const refreshArticleEngagement = useCallback(async (adminScope = false): Promise<void> => {
+    if (apiModeRef.current !== 'online') return;
+    const res = adminScope
+      ? await articleEngagementApi.listAdmin()
+      : await articleEngagementApi.listPublic();
+    if (!res.ok || !res.data) return;
+    setState((prev) => ({
+      ...prev,
+      articleComments: Array.isArray(res.data?.comments)
+        ? res.data.comments
+        : prev.articleComments,
+      articleLikes:
+        res.data?.likes && typeof res.data.likes === 'object' ? res.data.likes : prev.articleLikes,
+    }));
+  }, []);
+
+  const toggleArticleLike = async (
+    articleId: string
+  ): Promise<{ ok: boolean; liked: boolean; count: number }> => {
+    const cleanId = articleId.trim();
+    if (!cleanId) return { ok: false, liked: false, count: 0 };
+
+    const alreadyLiked = likedArticleIds.includes(cleanId);
+    const nextLiked = !alreadyLiked;
+    const currentCount = stateRef.current.articleLikes[cleanId] || 0;
+    const optimisticCount = Math.max(0, currentCount + (nextLiked ? 1 : -1));
+
+    const nextLikedList = nextLiked
+      ? [...likedArticleIds, cleanId]
+      : likedArticleIds.filter((id) => id !== cleanId);
+    setLikedArticleIds(nextLikedList);
+    try {
+      window.localStorage.setItem(LIKED_ARTICLES_KEY, JSON.stringify(nextLikedList));
+    } catch {
+      // Ignore storage restrictions
+    }
+
+    setState((prev) => ({
+      ...prev,
+      articleLikes: {
+        ...prev.articleLikes,
+        [cleanId]: optimisticCount,
+      },
+    }));
+
+    if (apiModeRef.current === 'online') {
+      const res = await articleEngagementApi.toggleLike({
+        articleId: cleanId,
+        action: nextLiked ? 'like' : 'unlike',
+        visitorKey: getOrCreateVisitorLikeKey(),
+      });
+      if (res.ok && typeof res.data?.count === 'number') {
+        const serverCount = res.data.count;
+        setState((prev) => ({
+          ...prev,
+          articleLikes: {
+            ...prev.articleLikes,
+            [cleanId]: serverCount,
+          },
+        }));
+        return { ok: true, liked: Boolean(res.data.liked ?? nextLiked), count: serverCount };
+      }
+    }
+
+    return { ok: true, liked: nextLiked, count: optimisticCount };
+  };
+
+  const submitArticleComment = async (payload: {
+    articleId: string;
+    articleTitle: string;
+    authorName: string;
+    authorCity?: string;
+    authorEmail?: string;
+    content: string;
+    websiteHp?: string;
+  }): Promise<{ ok: boolean; item?: ArticleComment; error?: string }> => {
+    if (payload.websiteHp && payload.websiteHp.trim() !== '') {
+      return { ok: false, error: 'Envio bloqueado pela proteção anti-spam.' };
+    }
+    const cleanName = payload.authorName.trim().slice(0, 80);
+    const cleanCity = (payload.authorCity || '').trim().slice(0, 60);
+    const cleanEmail = (payload.authorEmail || '').trim().slice(0, 120);
+    const cleanContent = payload.content.trim().slice(0, 1000);
+
+    if (cleanName.length < 2) {
+      return { ok: false, error: 'Informe seu nome (mínimo 2 caracteres).' };
+    }
+    if (cleanContent.length < 3) {
+      return { ok: false, error: 'Escreva um comentário com pelo menos 3 caracteres.' };
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Informe um e-mail válido ou deixe o campo em branco.' };
+    }
+
+    if (apiModeRef.current === 'online') {
+      const res = await articleEngagementApi.submitComment({
+        articleId: payload.articleId,
+        articleTitle: payload.articleTitle,
+        authorName: cleanName,
+        authorCity: cleanCity || undefined,
+        authorEmail: cleanEmail || undefined,
+        content: cleanContent,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Não foi possível enviar seu comentário agora.' };
+      }
+      if (res.data?.item) {
+        const saved = res.data.item;
+        setState((prev) => ({
+          ...prev,
+          articleComments: [saved, ...prev.articleComments.filter((c) => c.id !== saved.id)],
+        }));
+        return { ok: true, item: saved };
+      }
+      return { ok: true };
+    }
+
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const createdAt = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} · ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+    const newItem: ArticleComment = {
+      id: `cmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      articleId: payload.articleId,
+      articleTitle: payload.articleTitle,
+      authorName: cleanName,
+      authorCity: cleanCity || undefined,
+      authorEmail: cleanEmail || undefined,
+      content: cleanContent,
+      status: 'Pendente',
+      createdAt,
+    };
+
+    const notif: AppNotification = {
+      id: `notif-cmt-${Date.now()}`,
+      type: 'Aprovação Editorial',
+      priority: 'Normal',
+      targetAudience: 'Redator-Chefe',
+      title: 'Novo comentário aguardando moderação',
+      message: `${cleanName}${cleanCity ? ` (${cleanCity})` : ''} comentou na matéria "${payload.articleTitle.slice(0, 70)}".`,
+      createdAt,
+      read: false,
+      actionTab: 'comentarios',
+    };
+
+    setState((prev) => ({
+      ...prev,
+      articleComments: [newItem, ...prev.articleComments],
+      notifications: [notif, ...prev.notifications],
+    }));
+
+    return { ok: true, item: newItem };
+  };
+
+  const moderateArticleComment = async (
+    id: string,
+    patch: {
+      status?: ArticleCommentStatus;
+      moderationNotes?: string;
+      officialReply?: string;
+      repliedBy?: string;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const existing = stateRef.current.articleComments.find((c) => c.id === id);
+    if (!existing) return { ok: false, error: 'Comentário não encontrado.' };
+
+    const activeUser = stateRef.current.teamMembers.find(
+      (m) => m.id === stateRef.current.activeAdminUserId
+    );
+    const moderatorName = activeUser?.name || 'Redação FortNews';
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const nowLabel = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} · ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+    if (apiModeRef.current === 'online') {
+      const res = await articleEngagementApi.moderateComment(id, {
+        ...patch,
+        repliedBy: patch.repliedBy ?? moderatorName,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Erro ao moderar comentário.' };
+      }
+      if (res.data?.item) {
+        const updated = res.data.item;
+        setState((prev) => ({
+          ...prev,
+          articleComments: prev.articleComments.map((c) => (c.id === id ? updated : c)),
+        }));
+        return { ok: true };
+      }
+    }
+
+    const nextReply =
+      patch.officialReply !== undefined ? patch.officialReply.trim() : existing.officialReply;
+
+    setState((prev) => ({
+      ...prev,
+      articleComments: prev.articleComments.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              status: patch.status ?? c.status,
+              moderationNotes:
+                patch.moderationNotes !== undefined
+                  ? patch.moderationNotes.trim() || undefined
+                  : c.moderationNotes,
+              moderatedBy: moderatorName,
+              moderatedAt: nowLabel,
+              officialReply: nextReply || undefined,
+              repliedBy: nextReply ? patch.repliedBy || c.repliedBy || moderatorName : undefined,
+              repliedAt: nextReply ? c.repliedAt || nowLabel : undefined,
+            }
+          : c
+      ),
+    }));
+    return { ok: true };
+  };
+
+  const deleteArticleComment = async (id: string): Promise<{ ok: boolean; error?: string }> => {
+    if (apiModeRef.current === 'online') {
+      const res = await articleEngagementApi.deleteComment(id);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Erro ao excluir comentário.' };
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      articleComments: prev.articleComments.filter((c) => c.id !== id),
+    }));
+    return { ok: true };
+  };
+
   const resetDemoData = () => {
     // Preserva logotipos configurados, grade de podcasts com fotos/logos, identidades visuais e notícias criadas pelo usuário
     setState((prev) => {
@@ -5846,6 +6180,12 @@ export const FortMidiaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         requestAwardVoteCode,
         confirmAwardVote,
         deleteAwardVote,
+        likedArticleIds,
+        refreshArticleEngagement,
+        toggleArticleLike,
+        submitArticleComment,
+        moderateArticleComment,
+        deleteArticleComment,
         apiMode,
         apiSyncLoading,
         apiSyncError,

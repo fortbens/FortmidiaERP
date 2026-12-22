@@ -1611,6 +1611,7 @@ export const ALL_ADMIN_TABS: AdminTabId[] = [
   'leads',
   'clientes',
   'portal_noticias',
+  'comentarios',
   'classificados',
   'jornalismo',
   'reporteres',
@@ -1664,6 +1665,7 @@ export const ROLE_PRESETS: Record<
       'leads',
       'clientes',
       'portal_noticias',
+      'comentarios',
       'classificados',
       'jornalismo',
       'reporteres',
@@ -1695,6 +1697,7 @@ export const ROLE_PRESETS: Record<
       'cockpit',
       'cartas',
       'portal_noticias',
+      'comentarios',
       'classificados',
       'jornalismo',
       'reporteres',
@@ -1768,7 +1771,7 @@ export const ROLE_PRESETS: Record<
   'Repórter / Jornalista': {
     hierarchyLevel: 5,
     labelDesc: 'Nível 5 · Apuração de campo, envio de matérias, distribuição de pautas, fontes sigilosas e Fala Cidadão',
-    allowedModules: ['portal_noticias', 'jornalismo', 'reporteres', 'fontes', 'agenda', 'notificacoes', 'institucional'],
+    allowedModules: ['portal_noticias', 'comentarios', 'jornalismo', 'reporteres', 'fontes', 'agenda', 'notificacoes', 'institucional'],
     permissions: {
       canView: true,
       canEdit: true,
