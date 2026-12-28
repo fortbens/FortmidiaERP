@@ -10,6 +10,9 @@ const LEGACY_SEAL_MAP: Record<string, NewsSeal> = {
   'Economia & Negócios': 'Economia',
   'Saúde & Educação': 'Saúde',
   'Feria do Rolo': 'Feira do Rolo',
+  Catastrofe: 'Catástrofe',
+  Denuncia: 'Denúncia',
+  Servicos: 'Serviços',
 };
 
 const LEGACY_SEAL_EXPANSION: Record<string, NewsSeal[]> = {
@@ -33,6 +36,16 @@ const CLASSIFIED_OPPORTUNITY_SEALS: NewsSeal[] = [
   'Emprego',
   'Oportunidades',
   'Feira do Rolo',
+];
+
+const NEW_EDITORIAL_EXPANSION_SEALS: NewsSeal[] = [
+  'Acidente',
+  'Transporte',
+  'Viagens',
+  'Catástrofe',
+  'Denúncia',
+  'Serviços',
+  'Lazer',
 ];
 
 export function normalizeNewsSeal(rawSeal?: string | null): NewsSeal {
@@ -70,6 +83,17 @@ export function migrateEnabledSeals(rawSeals?: readonly string[] | null): NewsSe
     nextSet.has('Emprego') || nextSet.has('Oportunidades') || nextSet.has('Feira do Rolo');
   if (!hasAnyOpportunitySeal) {
     CLASSIFIED_OPPORTUNITY_SEALS.forEach((s) => nextSet.add(s));
+  }
+  // Auto-enable newly introduced editorial seals (Acidente, Transporte, Viagens, Catástrofe, Denúncia, Serviços, Lazer)
+  const hasAnyExpansionSeal =
+    nextSet.has('Acidente') ||
+    nextSet.has('Transporte') ||
+    nextSet.has('Viagens') ||
+    nextSet.has('Catástrofe') ||
+    nextSet.has('Denúncia') ||
+    nextSet.has('Serviços');
+  if (!hasAnyExpansionSeal) {
+    NEW_EDITORIAL_EXPANSION_SEALS.forEach((s) => nextSet.add(s));
   }
   if (nextSet.size === 0) {
     return [...NEWS_SEALS];

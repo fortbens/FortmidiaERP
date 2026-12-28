@@ -10,6 +10,8 @@ import {
   Download,
   ExternalLink,
   Facebook,
+  FileText,
+  Globe,
   Instagram,
   Layers,
   MapPin,
@@ -21,8 +23,12 @@ import {
   TrendingUp,
   Youtube,
 } from 'lucide-react';
+import { ALL_ADMIN_TABS } from '../../data/initialData';
 import { useFortMidia } from '../../context/FortMidiaContext';
-import { downloadInstitutionalDossierPdf } from '../../utils/pdfGenerator';
+import {
+  downloadInstitutionalDossierPdf,
+  downloadSystemOverviewPdf,
+} from '../../utils/pdfGenerator';
 import { MediaFrame } from '../MediaFrame';
 import { FortMidiaLogo, OFFICIAL_FORTMIDIA_LOGO_URL } from '../FortMidiaLogo';
 
@@ -115,8 +121,10 @@ export const InstitutionalPresentation: React.FC<InstitutionalPresentationProps>
   onOpenProposal,
   onOpenFortNews,
 }) => {
-  const { siteSettings, outdoorPoints, podcastShows } = useFortMidia();
+  const { siteSettings, outdoorPoints, podcastShows, pautas, articleComments, articleLikes } =
+    useFortMidia();
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingSystemPdf, setDownloadingSystemPdf] = useState(false);
 
   const whatsappDigits = (siteSettings.whatsappNumber || '5511957792424').replace(/\D/g, '');
   const instagramUrl = siteSettings.instagramUrl || 'https://www.instagram.com/grupofortnews';
@@ -129,6 +137,23 @@ export const InstitutionalPresentation: React.FC<InstitutionalPresentationProps>
       await downloadInstitutionalDossierPdf(siteSettings);
     } finally {
       setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadSystemOverview = async () => {
+    setDownloadingSystemPdf(true);
+    try {
+      const totalLikes = Object.values(articleLikes).reduce((acc, val) => acc + (val || 0), 0);
+      await downloadSystemOverviewPdf(siteSettings, {
+        totalModules: ALL_ADMIN_TABS.length,
+        totalArticles: pautas.length,
+        totalOutdoorPoints: outdoorPoints.length,
+        totalPodcastShows: podcastShows.length,
+        totalLikes,
+        totalComments: articleComments.length,
+      });
+    } finally {
+      setDownloadingSystemPdf(false);
     }
   };
 
@@ -148,6 +173,15 @@ export const InstitutionalPresentation: React.FC<InstitutionalPresentationProps>
             </button>
 
             <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={downloadingSystemPdf}
+                onClick={handleDownloadSystemOverview}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#141418] px-3.5 py-2 text-xs font-semibold text-zinc-100 hover:border-[#fa6607]/60 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <FileText className="h-3.5 w-3.5 text-[#fa6607]" aria-hidden="true" />
+                {downloadingSystemPdf ? 'Gerando...' : 'Resumo Sistema (PDF)'}
+              </button>
               <button
                 type="button"
                 disabled={downloadingPdf}
@@ -206,6 +240,17 @@ export const InstitutionalPresentation: React.FC<InstitutionalPresentationProps>
                   {downloadingPdf
                     ? 'Gerando Dossiê Institucional...'
                     : 'Gerar Apresentação Institucional (PDF)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingSystemPdf}
+                  onClick={handleDownloadSystemOverview}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/10 px-4 py-2.5 text-xs font-semibold text-[#F3D878] hover:bg-[#D4AF37]/20 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  {downloadingSystemPdf
+                    ? 'Gerando Resumo do Sistema...'
+                    : 'Baixar Resumo do Sistema, Novidades & Sites (PDF)'}
                 </button>
                 {onOpenProposal && (
                   <button
@@ -447,6 +492,125 @@ export const InstitutionalPresentation: React.FC<InstitutionalPresentationProps>
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        {/* System Ecosystem, Sites & Recent Innovations (PDF Presentation Ready) */}
+        <section className="rounded-xl border border-white/10 bg-[#111114] p-6 sm:p-7 space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-white/10 pb-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#D4AF37]">
+                Ecossistema Digital Proprietário · {ALL_ADMIN_TABS.length} Módulos Integrados
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-bold text-white">
+                Resumo das Funções do Sistema, Sites &amp; Inovações Recentes
+              </h2>
+              <p className="text-xs text-zinc-400 max-w-2xl">
+                Apresentação completa dos portais públicos, recursos de Inteligência Artificial, estúdio criativo e governança do CRM pronta para exportação em PDF executivo de 4 páginas.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={downloadingSystemPdf}
+              onClick={handleDownloadSystemOverview}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {downloadingSystemPdf ? 'Gerando PDF (4 páginas)...' : 'Exportar Resumo em PDF'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Sites & Portals */}
+            <div className="lg:col-span-5 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#fa6607]">
+                <Globe className="h-4 w-4" aria-hidden="true" />
+                Sites &amp; Portais Conectados
+              </div>
+              <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#0A0A0A] px-4">
+                {[
+                  {
+                    name: 'Portal Agência FortMídia',
+                    route: 'fortmidia.com.br',
+                    detail: 'Tema Claro/Escuro, mapa de Outdoors 9x3m ao vivo, Podcasts, YouTube e propostas.',
+                  },
+                  {
+                    name: 'Portal Jornal FortNews',
+                    route: 'fortnews.com.br',
+                    detail: 'Notícias 24/7 no CIMBAJU, selos, vídeos, botão "Gostei" e comentários moderados.',
+                  },
+                  {
+                    name: 'Feira do Rolo & Classificados',
+                    route: 'Portal FortNews',
+                    detail: 'Anúncios da comunidade com triagem e quarentena anti-golpe no CRM.',
+                  },
+                  {
+                    name: 'Troféu Melhores do Ano & Fala Cidadão',
+                    route: 'Links dedicados',
+                    detail: 'Votação popular, cadastro de indicados, regulamento e denúncias com protocolo.',
+                  },
+                  {
+                    name: 'Portal do Cliente & Mídia Kit',
+                    route: '/cliente · /apresentacao',
+                    detail: 'Kanban de aprovações para anunciantes e apresentação institucional com FortTech.',
+                  },
+                ].map((site) => (
+                  <div key={site.name} className="py-3 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">{site.name}</span>
+                      <span className="font-mono text-[11px] text-[#D4AF37] shrink-0">
+                        {site.route}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-zinc-400">{site.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Key Innovations & Recent Upgrades */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#fa6607]">
+                <Cpu className="h-4 w-4" aria-hidden="true" />
+                Novidades &amp; Inovações Tecnológicas
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {[
+                  {
+                    title: 'Curtidas ("Gostei") & Moderação no CRM',
+                    desc: 'Leitores curtem e comentam matérias no FortNews; a redação aprova, rejeita, responde oficialmente e acompanha o ranking de curtidas.',
+                  },
+                  {
+                    title: 'Extrator IA, Transcrição & Drag & Drop',
+                    desc: 'Redação assistida por IA a partir de fontes, transcrição de áudio para matéria e envio de fotos/vídeos por arrastar e soltar.',
+                  },
+                  {
+                    title: 'Estúdio de Marketing & Vídeos até 300 MB',
+                    desc: 'Moldura oficial FortNews para vídeos até 300 MB, prévia em tempo real e publicação direta no Instagram.',
+                  },
+                  {
+                    title: 'Gerador de Legendas (#) com Importação',
+                    desc: 'Criação de legendas e hashtags com botão para importar automaticamente o texto oficial da legenda da matéria.',
+                  },
+                  {
+                    title: 'Estúdio Podcast & Programas Realizados',
+                    desc: 'Cadastro de novos programas e apresentadores, marcação de episódios que foram ao ar, ocorrências e termo de imagem em PDF.',
+                  },
+                  {
+                    title: '10 Modelos de PDF & Credencial de Imprensa',
+                    desc: 'Credencial oficial de imprensa (Super Admin), tabela OOH assinada pelo Diretor Comercial, orçamentos, DRE, checking e cartas.',
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.title}
+                    className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4 space-y-1.5"
+                  >
+                    <h3 className="text-xs font-bold text-white">{item.title}</h3>
+                    <p className="text-[11px] leading-relaxed text-zinc-400">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 

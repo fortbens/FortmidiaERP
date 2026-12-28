@@ -286,13 +286,27 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
     portalVideoShowcase.find((v) => v.id === activeTvVideoId) ?? portalVideoShowcase[0] ?? null;
 
   const sealAccentClass = (seal: NewsSeal) => {
-    if (seal === 'Break News' || seal === 'Urgente') return 'text-[#fa6607]';
+    if (seal === 'Break News' || seal === 'Urgente' || seal === 'Catástrofe') return 'text-[#fa6607]';
+    if (seal === 'Acidente' || seal === 'Denúncia') return 'text-red-700';
     if (seal === 'Esporte' || seal === 'Saúde' || seal === 'Emprego' || seal === 'Oportunidades')
       return 'text-emerald-700';
-    if (seal === 'Economia' || seal === 'Negócios' || seal === 'Educação') return 'text-sky-700';
+    if (
+      seal === 'Economia' ||
+      seal === 'Negócios' ||
+      seal === 'Educação' ||
+      seal === 'Transporte' ||
+      seal === 'Serviços'
+    )
+      return 'text-sky-700';
     if (seal === 'Feira do Rolo') return 'text-[#ea580c]';
     if (seal === 'Religião' || seal === 'Curiosidades') return 'text-violet-700';
-    if (seal === 'Entretenimento' || seal === 'Fofoca' || seal === 'Humor' || seal === 'Lazer')
+    if (
+      seal === 'Entretenimento' ||
+      seal === 'Fofoca' ||
+      seal === 'Humor' ||
+      seal === 'Lazer' ||
+      seal === 'Viagens'
+    )
       return 'text-[#D97706]';
     return 'text-zinc-700';
   };

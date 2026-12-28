@@ -2504,7 +2504,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                       className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
                     />
                     <div className="mt-1.5 flex flex-wrap gap-1">
-                      {NEWS_TERRITORIES.slice(0, 6).map((c) => (
+                      {NEWS_TERRITORIES.slice(0, 13).map((c) => (
                         <button
                           key={c}
                           type="button"
@@ -2575,7 +2575,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                       className="w-full rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-[#fa6607] focus:outline-none"
                     />
                     <div className="mt-1.5 flex flex-wrap gap-1">
-                      {NEWS_TERRITORIES.slice(0, 6).map((c) => (
+                      {NEWS_TERRITORIES.slice(0, 13).map((c) => (
                         <button
                           key={c}
                           type="button"

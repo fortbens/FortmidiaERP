@@ -4027,10 +4027,31 @@ if ($resource === 'ai' && $method === 'POST') {
         if (preg_match('/(c[aâ]mara|vereador|prefeito|deputado|elei[cç][aã]o|elei[cç][oõ]es|partido|senado|congresso|pol[ií]tica|governador|projeto de lei|sess[aã]o ordin[aá]ria)/u', $lower)) {
             return 'Política';
         }
-        if (preg_match('/(cptm|linha 7|trem|trens|esta[cç][aã]o|ferrovi[aá]ri|prefeitura|obra|asfalto|rodovia|tr[aâ]nsito|[oô]nibus|mobilidade|bairro|munic[ií]pio|cidade|pavimenta[cç][aã]o)/u', $lower)) {
+        if (preg_match('/(acidente|colis[aã]o|atropelamento|capotamento|engavetamento|batida)/u', $lower)) {
+            return 'Acidente';
+        }
+        if (preg_match('/(cat[aá]strofe|desabamento|deslizamento|enchente|alagamento|calamidade|inc[eê]ndio florestal|trag[eé]dia)/u', $lower)) {
+            return 'Catástrofe';
+        }
+        if (preg_match('/(den[uú]ncia|irregularidade|fraude|golpe|desvio|reclama[cç][aã]o)/u', $lower)) {
+            return 'Denúncia';
+        }
+        if (preg_match('/(cptm|linha 7|trem|trens|esta[cç][aã]o|ferrovi[aá]ri|rodovia|tr[aâ]nsito|[oô]nibus|mobilidade|transporte|ped[aá]gio)/u', $lower)) {
+            return 'Transporte';
+        }
+        if (preg_match('/(viagem|viagens|turismo|aeroporto|passagem|hotel|roteiro|destino)/u', $lower)) {
+            return 'Viagens';
+        }
+        if (preg_match('/(servi[cç]o|servi[cç]os|poupatempo|atendimento|documentos|consumidor|agendamento)/u', $lower)) {
+            return 'Serviços';
+        }
+        if (preg_match('/(lazer|passeio|parque|show|festival|fim de semana|programa[cç][aã]o)/u', $lower)) {
+            return 'Lazer';
+        }
+        if (preg_match('/(prefeitura|obra|asfalto|bairro|munic[ií]pio|cidade|pavimenta[cç][aã]o)/u', $lower)) {
             return 'Cidades';
         }
-        if (preg_match('/(cotidiano|dia a dia|comunidade|morador|servi[cç]o|consumidor|documentos|poupatempo)/u', $lower)) {
+        if (preg_match('/(cotidiano|dia a dia|comunidade|morador)/u', $lower)) {
             return 'Cotidiano';
         }
         return 'Cidades';
@@ -4044,8 +4065,14 @@ if ($resource === 'ai' && $method === 'POST') {
             'Francisco Morato' => ['francisco morato', 'morato'],
             'Cajamar' => ['cajamar', 'jordanésia', 'jordanesia', 'polvilho'],
             'Mairiporã' => ['mairiporã', 'mairipora', 'terra preta'],
+            'Jundiaí' => ['jundiaí', 'jundiai'],
+            'Campo Limpo' => ['campo limpo paulista', 'campo limpo'],
+            'Várzea Paulista' => ['várzea paulista', 'varzea paulista'],
+            'Atibaia' => ['atibaia'],
+            'Campinas' => ['campinas'],
             'Regional CIMBAJU' => ['cimbaju', 'bacia do juquery'],
-            'São Paulo (Capital & RMSP)' => ['são paulo', 'sao paulo', 'estado de sp', 'em sp', 'na capital paulista', 'rmsp', 'grande sp', 'grande são paulo'],
+            'Capital' => ['na capital paulista', 'capital paulista', 'centro de são paulo'],
+            'São Paulo (Capital & RMSP)' => ['são paulo', 'sao paulo', 'estado de sp', 'em sp', 'rmsp', 'grande sp', 'grande são paulo'],
             'Brasil' => ['brasília', 'brasilia', 'governo federal', 'no brasil', 'em todo o país'],
         ];
         foreach ($cityMap as $canonical => $needles) {
@@ -4435,14 +4462,17 @@ if ($resource === 'ai' && $method === 'POST') {
     };
 
     $validSeals = [
-        'Break News', 'Urgente', 'Cidades', 'Política', 'Cotidiano', 'Religião',
-        'Curiosidades', 'Tempo', 'Esporte', 'Entretenimento', 'Lazer', 'Fofoca',
-        'Horóscopo', 'Humor', 'Economia', 'Negócios', 'Emprego', 'Oportunidades',
-        'Feira do Rolo', 'Segurança', 'Saúde', 'Educação', 'Geral',
+        'Break News', 'Urgente', 'Cidades', 'Política', 'Cotidiano',
+        'Acidente', 'Transporte', 'Viagens', 'Catástrofe', 'Denúncia', 'Serviços',
+        'Religião', 'Curiosidades', 'Tempo', 'Esporte', 'Entretenimento', 'Lazer',
+        'Fofoca', 'Horóscopo', 'Humor', 'Economia', 'Negócios', 'Emprego',
+        'Oportunidades', 'Feira do Rolo', 'Segurança', 'Saúde', 'Educação', 'Geral',
     ];
     $validCities = [
         'Franco da Rocha', 'Caieiras', 'Francisco Morato', 'Cajamar', 'Mairiporã',
-        'Regional CIMBAJU', 'São Paulo (Capital & RMSP)', 'Brasil', 'Mundo', 'Outras Cidades',
+        'Regional CIMBAJU', 'Regional', 'Capital', 'Jundiaí', 'Campo Limpo',
+        'Várzea Paulista', 'Atibaia', 'Campinas', 'São Paulo (Capital & RMSP)',
+        'Brasil', 'Mundo', 'Outras Cidades',
     ];
 
     if ($action === 'scan-news') {

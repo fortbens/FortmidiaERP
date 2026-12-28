@@ -3220,6 +3220,433 @@ export async function generatePressCredentialPdfFile(
   return { file, fileName };
 }
 
+export interface SystemOverviewMetrics {
+  totalModules?: number;
+  totalArticles?: number;
+  totalOutdoorPoints?: number;
+  totalPodcastShows?: number;
+  totalLikes?: number;
+  totalComments?: number;
+}
+
+/**
+ * Gera um PDF executivo completo (4 páginas A4) resumindo todos os sites,
+ * portais, módulos do CRM, novidades recentes, inovações de IA e arquitetura
+ * do ecossistema Grupo FortMídia / Jornal FortNews.
+ */
+export async function downloadSystemOverviewPdf(
+  siteSettings: SiteSettings,
+  metrics?: SystemOverviewMetrics
+): Promise<string> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const todayLabel = new Date().toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  const totalModules = metrics?.totalModules ?? 26;
+  const totalOutdoors = metrics?.totalOutdoorPoints ?? 12;
+  const totalShows = metrics?.totalPodcastShows ?? 7;
+
+  // =========================================================================
+  // PÁGINA 1 — VISÃO EXECUTIVA & OS SITES / PORTAIS DO ECOSSISTEMA
+  // =========================================================================
+  let y = await drawLetterhead(
+    doc,
+    siteSettings,
+    'RESUMO EXECUTIVO DO SISTEMA',
+    'PORTAIS, CRM & INOVAÇÕES',
+    `Emissão: ${todayLabel} · CIMBAJU`
+  );
+
+  // Executive Banner
+  doc.setFillColor(20, 20, 24);
+  doc.roundedRect(14, y, pageW - 28, 36, 2, 2, 'F');
+
+  doc.setFillColor(250, 102, 7);
+  doc.rect(14, y, pageW - 28, 2.2, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(212, 175, 55);
+  doc.text('ECOSSISTEMA DIGITAL PROPRIETÁRIO · HOLDING DE COMUNICAÇÃO & TECNOLOGIA', 19, y + 9);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(255, 255, 255);
+  doc.text('Plataforma Integrada Grupo FortMídia & Jornal FortNews', 19, y + 16.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(220, 220, 228);
+  const heroDesc = doc.splitTextToSize(
+    'Um único ecossistema multi-domínio que reúne portais públicos de alta conversão, redação jornalística assistida por Inteligência Artificial, estúdio de marketing para redes sociais, gestão de Estúdio Podcast, mapa OOH de outdoors, CRM comercial/financeiro completo e emissão automatizada de documentos oficiais em PDF.',
+    pageW - 38
+  );
+  doc.text(heroDesc, 19, y + 22.5);
+  y += 42;
+
+  // 4-Column Executive KPI Strip
+  const kpiGap = 3.5;
+  const kpiW = (pageW - 28 - kpiGap * 3) / 4;
+  const kpis = [
+    { value: '5 Portais', label: 'Sites & Canais Públicos', accent: [250, 102, 7] as [number, number, number] },
+    { value: `${totalModules} Módulos`, label: 'CRM & Redação Integrados', accent: [24, 24, 27] as [number, number, number] },
+    { value: '10 Modelos', label: 'PDFs Oficiais Automáticos', accent: [180, 134, 11] as [number, number, number] },
+    { value: `${totalOutdoors} OOH · ${totalShows} Shows`, label: 'Ativos Mapeados Ao Vivo', accent: [24, 24, 27] as [number, number, number] },
+  ];
+
+  kpis.forEach((k, idx) => {
+    const x = 14 + idx * (kpiW + kpiGap);
+    doc.setFillColor(249, 249, 251);
+    doc.setDrawColor(226, 226, 232);
+    doc.roundedRect(x, y, kpiW, 18.5, 1.5, 1.5, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(k.accent[0], k.accent[1], k.accent[2]);
+    doc.text(k.value, x + 3.5, y + 8.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(90, 90, 100);
+    doc.text(k.label, x + 3.5, y + 14.5);
+  });
+  y += 25;
+
+  // Section 01: Sites e Portais
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('01. Sites, Portais & Canais Públicos Integrados', 14, y);
+  y += 2;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(95, 95, 105);
+  doc.text(
+    'Arquitetura inteligente que detecta automaticamente o domínio acessado e adapta marca, favicon, cores e conteúdo em tempo real.',
+    14,
+    y + 3.5
+  );
+  y += 7;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    head: [['Site / Portal', 'Endereço / Rota', 'Principais Recursos & Entregas ao Público']],
+    body: [
+      [
+        'Portal Agência FortMídia',
+        'fortmidia.com.br',
+        'Vitrine institucional 360°, alternância Tema Claro/Escuro, portfólio comercial, mapa interativo de Outdoors 9x3m com disponibilidade ao vivo, grade de Podcasts, últimos vídeos do YouTube, galeria de mídia, solicitação de propostas e WhatsApp executivo.',
+      ],
+      [
+        'Portal Jornal FortNews',
+        'fortnews.com.br\njornalfortnews.com.br',
+        'Jornalismo regional 24/7 nas 5 cidades do CIMBAJU + SP/Brasil com selos editoriais, leitura com fotos e vídeos padronizados, banners publicitários gerenciáveis, pop-ups CMS, botão "Gostei" com contador ao vivo e Comentários dos Leitores moderados.',
+      ],
+      [
+        'Feira do Rolo & Classificados',
+        'Integrado ao\nPortal FortNews',
+        'Marketplace regional para anúncios da comunidade com envio online pelo público, verificação editorial e sistema de Quarentena Anti-Golpe gerenciado direto no CRM.',
+      ],
+      [
+        'Troféu Melhores do Ano &\nFala Cidadão',
+        '?canal=melhores-do-ano\n?canal=fala-cidadao',
+        'Hotsite de votação popular, cadastro de indicados e regulamento oficial do Troféu Melhores do Ano + canal participativo Fala Cidadão para denúncias, fotos e sugestões de pauta com protocolo.',
+      ],
+      [
+        'Portal do Cliente &\nApresentação Executiva',
+        '/cliente\n/apresentacao',
+        'Painel dedicado para clientes/anunciantes acompanharem aprovação de artes e entregas em Kanban + Mídia Kit digital interativo com soluções FortTech (FortChat IA e ERP/CRM AcertGo).',
+      ],
+    ],
+    headStyles: { fillColor: [24, 24, 27], textColor: 255, fontSize: 8, cellPadding: 2.8 },
+    bodyStyles: { fontSize: 7.7, textColor: [39, 39, 42], cellPadding: 2.6, valign: 'top' },
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: 42 },
+      1: { cellWidth: 36, textColor: [250, 102, 7], fontStyle: 'bold' },
+    },
+    alternateRowStyles: { fillColor: [250, 250, 252] },
+  });
+
+  // =========================================================================
+  // PÁGINA 2 — INOVAÇÕES, INTELIGÊNCIA ARTIFICIAL & NOVIDADES RECENTES
+  // =========================================================================
+  doc.addPage();
+  y = await drawLetterhead(
+    doc,
+    siteSettings,
+    'INOVAÇÕES & NOVIDADES',
+    'IA, MÍDIA & ENGAJAMENTO',
+    `Atualização: ${todayLabel}`
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('02. Principais Inovações, Automação com IA & Novidades Implementadas', 14, y);
+  y += 2;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(95, 95, 105);
+  doc.text(
+    'Ferramentas exclusivas construídas para multiplicar a velocidade da redação, elevar a qualidade visual e aumentar o engajamento da audiência.',
+    14,
+    y + 3.5
+  );
+  y += 7;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    head: [['Inovação / Recurso', 'Área', 'Como Funciona & Benefício Direto']],
+    body: [
+      [
+        'Curtidas ("Gostei") &\nComentários Moderados',
+        'FortNews +\nCRM',
+        'Leitores podem curtir matérias (contador ao vivo) e enviar comentários direto no portal. Todo comentário passa por fila de moderação no CRM (Aprovar, Rejeitar, Spam, Resposta Oficial da Redação) e ranking de curtidas por matéria, com proteção antispam e privacidade de e-mail.',
+      ],
+      [
+        'Extrator Jornalístico IA +\nTranscrição de Áudio',
+        'Redação &\nPortal',
+        'Extração inteligente de matérias a partir de fontes e links, apoio de redação com IA, transcrição automática de áudios de entrevistas para texto e upload de fotos/vídeos padronizados com suporte a arrastar e soltar (Drag & Drop).',
+      ],
+      [
+        'Estúdio de Marketing &\nVídeos na Moldura (300 MB)',
+        'Marketing &\nRedes',
+        'Criação de artes, capas e convites em tempo real + aplicação de moldura oficial FortNews em vídeos de até 300 MB, com prévia instantânea, exportação pronta e publicação direta no Instagram integrada e estabilizada.',
+      ],
+      [
+        'Gerador de Legendas &\nHashtags (#) Inteligente',
+        'Marketing &\nSocial Media',
+        'Gera legendas estratégicas e hashtags para redes sociais com botão dedicado para importar automaticamente o texto oficial da legenda da matéria publicada no portal, eliminando retrabalho.',
+      ],
+      [
+        'Estúdio Podcast: Novos\nProgramas & Check "No Ar"',
+        'Estúdio &\nProdução',
+        'Grade completa 16h–20h com cadastro dinâmico de novos programas e apresentadores, lista de Programas Realizados para ticar (check) os episódios que foram ao ar, locação avulsa (R$ 300/h), relatório de ocorrências e termo de uso de imagem em PDF.',
+      ],
+      [
+        'Credencial Oficial de\nImprensa em PDF',
+        'Super Admin\n(Exclusivo)',
+        'Emissão instantânea de declaração oficial e crachá de imprensa em PDF de alto padrão (Jornalista Chefe de Redação do Portal FortNews, RG e assinatura) para apresentação e credenciamento em eventos — acesso restrito ao Super Admin.',
+      ],
+      [
+        'Tabela de Preços & OOH\ncom Assinatura Comercial',
+        'Comercial &\nOutdoors',
+        'Geração automática da Tabela Oficial de Preços e Inventário de Outdoors em PDF com assinatura corporativa atualizada para Diretor Comercial (Emerson Carneiro dos Santos · Grupo FortMídia / FortNews).',
+      ],
+      [
+        'CMS Unificado, Favicons\n& Integração YouTube',
+        'CMS &\nBranding',
+        'Controle centralizado de logotipos, favicons independentes para FortMídia e FortNews, cores, pop-ups promocionais, banners de publicidade por posição e vitrine automática dos últimos vídeos do canal no YouTube.',
+      ],
+    ],
+    headStyles: { fillColor: [250, 102, 7], textColor: 255, fontSize: 8, cellPadding: 2.6 },
+    bodyStyles: { fontSize: 7.5, textColor: [39, 39, 42], cellPadding: 2.5, valign: 'top' },
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: 44 },
+      1: { cellWidth: 25, fontStyle: 'bold', textColor: [80, 80, 92] },
+    },
+    alternateRowStyles: { fillColor: [255, 249, 245] },
+  });
+
+  // =========================================================================
+  // PÁGINA 3 — MAPA COMPLETO DOS 26 MÓDULOS DO CRM FORTMÍDIA
+  // =========================================================================
+  doc.addPage();
+  y = await drawLetterhead(
+    doc,
+    siteSettings,
+    'ARQUITETURA DO CRM 360°',
+    `${totalModules} MÓDULOS INTEGRADOS`,
+    'Controle Editorial, Comercial & Financeiro'
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('03. Mapa Completo das Funções do CRM Administrativo', 14, y);
+  y += 2;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(95, 95, 105);
+  doc.text(
+    'Todos os departamentos do grupo operam em um único painel protegido por login, com controle granular de acesso por cargo e hierarquia.',
+    14,
+    y + 3.5
+  );
+  y += 7;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    head: [['Pilar Operacional', 'Módulos Incluídos', 'Resumo das Capacidades']],
+    body: [
+      [
+        'Editorial &\nJornalismo\n(6 módulos)',
+        '• Portal · Matérias\n• Comentários & Curtidas\n• Redação & Fala Cidadão\n• Credencial Imprensa PDF\n• Repórteres & Distribuição\n• Fontes Jornalísticas',
+        'Fluxo completo da apuração à publicação: extrator IA, transcrição de áudio, upload Drag & Drop, aprovação do Redator-Chefe, triagem do Fala Cidadão, moderação de comentários e ranking de "Gostei", gestão de repórteres/fontes e credencial de imprensa exclusiva.',
+      ],
+      [
+        'Produção,\nMarketing &\nComunidade\n(4 módulos)',
+        '• Marketing & Artes\n• Estúdio Podcast\n• Classificados & Feira do Rolo\n• Troféu Melhores do Ano',
+        'Estúdio criativo com capas, convites, moldura de vídeos até 300 MB, gerador de legendas/# com importação da matéria e publicação no Instagram; grade do Estúdio Podcast com novos programas, check de realizados, ocorrências e termo de imagem; moderação anti-golpe de classificados; gestão de votação e convites do Troféu.',
+      ],
+      [
+        'Comercial,\nOOH &\nFinanceiro\n(9 módulos)',
+        '• Cockpit Executivo\n• Leads Comerciais\n• Contratos Comerciais\n• Pipeline de Clientes\n• Publicidade & Anúncios\n• Preços & Outdoors 9x3m\n• Orçamentos & Mídia\n• Financeiro & Fluxo\n• Cartas & Convites PDF',
+        'Visão executiva consolidada, CRM de leads e propostas, contratos com regras de repasse (50/50 ou 100% matriz), Kanban de entregas para clientes, gerenciamento de banners nos sites, mapa/inventário OOH com tabela oficial PDF, orçamentos de planos de mídia, fluxo de caixa com DRE em PDF e cartas oficiais timbradas.',
+      ],
+      [
+        'Governança,\nCMS &\nSegurança\n(7 módulos)',
+        '• CMS Portais & Deploy\n• Presets & Layout Global\n• Equipe & Permissões\n• Agenda Corporativa\n• Central de Notificações\n• Relatórios & Checking\n• Log de Auditoria\n• Apresentação Empresa',
+        'Edição total de identidade visual, logos, favicons, YouTube e pop-ups dos portais; gestão de equipe com 10 perfis hierárquicos (RBAC por módulo); agenda de prazos; alertas automáticos por departamento; checking fotográfico em PDF; auditoria de ações críticas e Mídia Kit institucional.',
+      ],
+    ],
+    headStyles: { fillColor: [24, 24, 27], textColor: 255, fontSize: 8, cellPadding: 2.8 },
+    bodyStyles: { fontSize: 7.5, textColor: [39, 39, 42], cellPadding: 2.6, valign: 'top' },
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: 32, textColor: [250, 102, 7] },
+      1: { fontStyle: 'bold', cellWidth: 50 },
+    },
+    alternateRowStyles: { fillColor: [250, 250, 252] },
+  });
+
+  // =========================================================================
+  // PÁGINA 4 — CENTRAL DE PDFs, ARQUITETURA TÉCNICA & ASSINATURA EXECUTIVA
+  // =========================================================================
+  doc.addPage();
+  y = await drawLetterhead(
+    doc,
+    siteSettings,
+    'DOCUMENTOS & SEGURANÇA',
+    'PADRÃO CORPORATIVO',
+    'Pronto para Apresentação Executiva'
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('04. Central de Documentos Oficiais Gerados Automaticamente em PDF', 14, y);
+  y += 3;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    head: [['Documento PDF', 'Módulo de Origem', 'Finalidade Comercial / Institucional']],
+    body: [
+      ['Orçamento & Plano de Mídia', 'Orçamentos & Mídia', 'Propostas detalhadas com itens, valores, prazos e assinatura comercial'],
+      ['Tabela Oficial de Preços & OOH', 'Preços & Outdoors', 'Tabela padronizada e inventário de pontos 9x3m assinada pelo Diretor Comercial'],
+      ['Relatório de Checking Fotográfico', 'Relatórios & Checking', 'Comprovação visual de veiculação de outdoors, portal e podcast para clientes'],
+      ['DRE Executivo & Fluxo de Caixa', 'Financeiro & Fluxo', 'Demonstrativo gerencial de receitas, despesas, repasses e resultado líquido'],
+      ['Cartas, Ofícios & Convites Timbrados', 'Cartas & Convites PDF', 'Comunicações formais, convites de podcast e ofícios com identidade FortMídia/FortNews'],
+      ['Convite Troféu Melhores do Ano', 'Troféu Melhores do Ano', 'Convite personalizado para homenageados, autoridades e patrocinadores'],
+      ['Termo de Autorização de Imagem', 'Estúdio Podcast', 'Autorização jurídica de uso de imagem e voz para convidados do estúdio'],
+      ['Credencial Oficial de Imprensa', 'Credencial Imprensa PDF', 'Declaração e crachá oficial do Chefe de Redação para eventos (exclusivo Super Admin)'],
+      ['Dossiê Institucional 360° & FortTech', 'Apresentação Empresa', 'Mídia Kit completo com verticais de mídia, FortChat IA e ERP/CRM AcertGo'],
+      ['Resumo do Sistema, Inovações & Sites', 'Apresentação Empresa', 'Este documento executivo com visão geral da tecnologia e entregas da plataforma'],
+    ],
+    headStyles: { fillColor: [250, 102, 7], textColor: 255, fontSize: 7.9, cellPadding: 2.3 },
+    bodyStyles: { fontSize: 7.4, textColor: [39, 39, 42], cellPadding: 2.1 },
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: 56 },
+      1: { cellWidth: 42, textColor: [80, 80, 92] },
+    },
+    alternateRowStyles: { fillColor: [255, 249, 245] },
+  });
+
+  y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 70;
+  y += 8;
+
+  // Section 05: Architecture & Security
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('05. Infraestrutura, Segurança & Governança Tecnológica', 14, y);
+  y += 4;
+
+  const pillars = [
+    [
+      'Operação Multi-Domínio Unificada',
+      'Um único sistema responsivo atende simultaneamente fortmidia.com.br, fortnews.com.br e o CRM (/sistema), com rotas seguras, tema claro/escuro e favicons independentes.',
+    ],
+    [
+      'Banco MySQL & API REST Segura',
+      'Persistência em MySQL com consultas parametrizadas, autenticação por sessão segura (cookie HttpOnly), proteção contra spam e backup consistente.',
+    ],
+    [
+      'Hierarquia, RBAC & Auditoria',
+      '10 níveis de perfil de equipe com liberação individual por módulo, bloqueio exclusivo de recursos sensíveis ao Super Admin e log contínuo de ações críticas.',
+    ],
+    [
+      'Divisão FortTech Integrada',
+      'Vitrine comercial preparada para expandir a receita recorrente com soluções SaaS de IA: FortChat (Multiatendimento IA) e ERP/CRM AcertGo (Imobiliárias).',
+    ],
+  ];
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    head: [['Diferencial Técnico', 'Descrição & Garantia Operacional']],
+    body: pillars,
+    headStyles: { fillColor: [24, 24, 27], textColor: 255, fontSize: 7.9, cellPadding: 2.3 },
+    bodyStyles: { fontSize: 7.4, textColor: [39, 39, 42], cellPadding: 2.2 },
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 54 } },
+    alternateRowStyles: { fillColor: [250, 250, 252] },
+  });
+
+  y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 48;
+  y += 10;
+
+  // Executive Signature Card
+  if (y > 246) {
+    doc.addPage();
+    y = 26;
+  }
+
+  doc.setFillColor(248, 248, 250);
+  doc.setDrawColor(220, 220, 228);
+  doc.roundedRect(14, y, pageW - 28, 30, 1.8, 1.8, 'FD');
+
+  doc.setFillColor(250, 102, 7);
+  doc.rect(14, y, pageW - 28, 1.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(20, 20, 24);
+  doc.text('Emerson Carneiro dos Santos', 19, y + 9.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(250, 102, 7);
+  doc.text('Diretor Comercial & Editor-Chefe · Grupo FortMídia / Jornal FortNews', 19, y + 14.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(75, 75, 85);
+  doc.text(
+    `GRUPO FORT NEWS LTDA · CNPJ 66.550.817/0001-41 · Franco da Rocha / SP (Região CIMBAJU)`,
+    19,
+    y + 20
+  );
+  doc.text(
+    `WhatsApp: (11) 95779-2424 · E-mail: ${OFFICIAL_CONTACT_EMAIL} · fortmidia.com.br · jornalfortnews.com.br`,
+    19,
+    y + 25.2
+  );
+
+  drawFooter(doc, siteSettings);
+
+  const fileName = 'Grupo_FortMidia_Resumo_Sistema_Inovacoes_e_Sites.pdf';
+  doc.save(fileName);
+  return fileName;
+}
+
+
 
 
 
