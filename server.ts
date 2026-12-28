@@ -48,6 +48,8 @@ const VALID_SEALS = [
   'Catástrofe',
   'Denúncia',
   'Serviços',
+  'Utilidade Pública',
+  'Desaparecido',
   'Religião',
   'Curiosidades',
   'Tempo',

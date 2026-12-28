@@ -126,7 +126,8 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
       seal === 'Feira do Rolo' ||
       seal === 'Acidente' ||
       seal === 'Catástrofe' ||
-      seal === 'Denúncia'
+      seal === 'Denúncia' ||
+      seal === 'Desaparecido'
     )
       return 'text-[#FF6600]';
     if (
@@ -134,7 +135,8 @@ export const NewsSection: React.FC<NewsSectionProps> = ({ onOpenFortNews }) => {
       seal === 'Oportunidades' ||
       seal === 'Negócios' ||
       seal === 'Serviços' ||
-      seal === 'Transporte'
+      seal === 'Transporte' ||
+      seal === 'Utilidade Pública'
     )
       return 'text-emerald-400';
     if (

@@ -159,6 +159,8 @@ export type NewsSeal =
   | 'Catástrofe'
   | 'Denúncia'
   | 'Serviços'
+  | 'Utilidade Pública'
+  | 'Desaparecido'
   | 'Religião'
   | 'Curiosidades'
   | 'Tempo'

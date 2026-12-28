@@ -4042,6 +4042,12 @@ if ($resource === 'ai' && $method === 'POST') {
         if (preg_match('/(viagem|viagens|turismo|aeroporto|passagem|hotel|roteiro|destino)/u', $lower)) {
             return 'Viagens';
         }
+        if (preg_match('/(desaparecid[oa]|sumid[oa]|procura-se|desaparecimento)/u', $lower)) {
+            return 'Desaparecido';
+        }
+        if (preg_match('/(utilidade p[uú]blica|vacina[cç][aã]o|campanha de doa[cç][aã]o|aviso [àa] popula[cç][aã]o|falta de [aá]gua|falta de energia|corte de [aá]gua)/u', $lower)) {
+            return 'Utilidade Pública';
+        }
         if (preg_match('/(servi[cç]o|servi[cç]os|poupatempo|atendimento|documentos|consumidor|agendamento)/u', $lower)) {
             return 'Serviços';
         }
@@ -4464,6 +4470,7 @@ if ($resource === 'ai' && $method === 'POST') {
     $validSeals = [
         'Break News', 'Urgente', 'Cidades', 'Política', 'Cotidiano',
         'Acidente', 'Transporte', 'Viagens', 'Catástrofe', 'Denúncia', 'Serviços',
+        'Utilidade Pública', 'Desaparecido',
         'Religião', 'Curiosidades', 'Tempo', 'Esporte', 'Entretenimento', 'Lazer',
         'Fofoca', 'Horóscopo', 'Humor', 'Economia', 'Negócios', 'Emprego',
         'Oportunidades', 'Feira do Rolo', 'Segurança', 'Saúde', 'Educação', 'Geral',

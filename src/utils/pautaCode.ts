@@ -13,6 +13,7 @@ const LEGACY_SEAL_MAP: Record<string, NewsSeal> = {
   Catastrofe: 'Catástrofe',
   Denuncia: 'Denúncia',
   Servicos: 'Serviços',
+  'Utilidade Publica': 'Utilidade Pública',
 };
 
 const LEGACY_SEAL_EXPANSION: Record<string, NewsSeal[]> = {
@@ -45,8 +46,12 @@ const NEW_EDITORIAL_EXPANSION_SEALS: NewsSeal[] = [
   'Catástrofe',
   'Denúncia',
   'Serviços',
+  'Utilidade Pública',
+  'Desaparecido',
   'Lazer',
 ];
+
+const PUBLIC_UTILITY_SEALS: NewsSeal[] = ['Utilidade Pública', 'Desaparecido'];
 
 export function normalizeNewsSeal(rawSeal?: string | null): NewsSeal {
   const cleaned = String(rawSeal ?? '').trim();
@@ -94,6 +99,11 @@ export function migrateEnabledSeals(rawSeals?: readonly string[] | null): NewsSe
     nextSet.has('Serviços');
   if (!hasAnyExpansionSeal) {
     NEW_EDITORIAL_EXPANSION_SEALS.forEach((s) => nextSet.add(s));
+  }
+  const hasAnyPublicUtilitySeal =
+    nextSet.has('Utilidade Pública') || nextSet.has('Desaparecido');
+  if (!hasAnyPublicUtilitySeal) {
+    PUBLIC_UTILITY_SEALS.forEach((s) => nextSet.add(s));
   }
   if (nextSet.size === 0) {
     return [...NEWS_SEALS];

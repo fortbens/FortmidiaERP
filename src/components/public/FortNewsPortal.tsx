@@ -287,7 +287,7 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
 
   const sealAccentClass = (seal: NewsSeal) => {
     if (seal === 'Break News' || seal === 'Urgente' || seal === 'Catástrofe') return 'text-[#fa6607]';
-    if (seal === 'Acidente' || seal === 'Denúncia') return 'text-red-700';
+    if (seal === 'Acidente' || seal === 'Denúncia' || seal === 'Desaparecido') return 'text-red-700';
     if (seal === 'Esporte' || seal === 'Saúde' || seal === 'Emprego' || seal === 'Oportunidades')
       return 'text-emerald-700';
     if (
@@ -295,7 +295,8 @@ export const FortNewsPortal: React.FC<FortNewsPortalProps> = ({
       seal === 'Negócios' ||
       seal === 'Educação' ||
       seal === 'Transporte' ||
-      seal === 'Serviços'
+      seal === 'Serviços' ||
+      seal === 'Utilidade Pública'
     )
       return 'text-sky-700';
     if (seal === 'Feira do Rolo') return 'text-[#ea580c]';
