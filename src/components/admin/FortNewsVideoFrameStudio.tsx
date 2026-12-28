@@ -2077,7 +2077,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
           onEnded={() => {
             setIsPlaying(false);
           }}
-          className="pointer-events-none fixed left-0 top-0 -z-10 h-4 w-4 opacity-[0.001]"
+          className="pointer-events-none fixed left-0 top-0 z-[1] h-1 w-1 opacity-[0.01]"
         />
       )}
 
@@ -2871,7 +2871,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   </p>
 
                   {isExporting ? (
-                    <div className="mt-4 w-full max-w-[220px] space-y-1.5">
+                    <div className="mt-4 w-full max-w-[230px] space-y-2">
                       <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
                         <div
                           className="h-full rounded-full bg-[#fa6607] transition-all duration-150"
@@ -2879,11 +2879,25 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                         />
                       </div>
                       <div className="flex items-center justify-between font-mono text-[10px] text-zinc-300 tabular-nums">
-                        <span>MP4 · 1080×1920</span>
+                        <span>
+                          {exportProgress && exportProgress.totalSec > 0
+                            ? `${formatSec(exportProgress.currentSec)} / ${formatSec(exportProgress.totalSec)}`
+                            : 'MP4 · 1080×1920'}
+                        </span>
                         <span className="font-bold text-[#fa6607]">
                           {exportProgress?.percent ?? 0}%
                         </span>
                       </div>
+                      <p className="text-[10px] text-zinc-400">
+                        Mantenha esta aba visível para máxima velocidade.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleCancelExport}
+                        className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 hover:bg-white/20 cursor-pointer"
+                      >
+                        Cancelar renderização
+                      </button>
                     </div>
                   ) : (
                     <button
