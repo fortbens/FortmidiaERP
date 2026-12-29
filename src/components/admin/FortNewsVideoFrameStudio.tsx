@@ -29,6 +29,8 @@ import {
   captureVideoPosterCanvas,
   exportFramedVideo,
   FramedVideoExportProgress,
+  FramedVideoQualityMode,
+  FramedVideoServerLayout,
 } from '../../utils/videoFrameExporter';
 
 export type VideoFrameTemplate = 'reportagem_vertical' | 'news_horizontal';
@@ -663,6 +665,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
 
   // Abort controller & timers for video loading / silent background MP4 export
   const exportAbortRef = useRef<AbortController | null>(null);
+  const videoFileRef = useRef<File | null>(null);
   const videoLoadTimerRef = useRef<number | null>(null);
   const codecCheckTimerRef = useRef<number | null>(null);
   const warmedVideoUrlRef = useRef<string | null>(null);
@@ -760,6 +763,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const [isPreviewFloating, setIsPreviewFloating] = useState(true);
 
   // Background Export State (no watching required, progress tracked)
+  const [exportQuality, setExportQuality] = useState<FramedVideoQualityMode>('auto');
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<FramedVideoExportProgress | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1611,6 +1615,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     if (videoElRef.current && videoElRef.current.videoWidth > 0) {
       markVideoReadyFromElement(videoElRef.current);
     } else {
+      videoFileRef.current = null;
       setMediaSourceType('photo');
       setVideoUrl(null);
       setVideoFileName('');
@@ -1631,6 +1636,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
 
     clearVideoLoadTimers();
     const url = URL.createObjectURL(file);
+    videoFileRef.current = file;
     videoPosterCanvasRef.current = null;
     warmedVideoUrlRef.current = null;
     videoLoadSettledRef.current = false;
@@ -1960,12 +1966,47 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     }
     drawOverlayLayer(overlayCtx, true);
 
+    const trimmedLogo = logoTrimmedRef.current;
+    const logoAspect = trimmedLogo ? trimmedLogo.width / Math.max(1, trimmedLogo.height) : 3.15;
+    const verticalMetrics = getVerticalFullScreenMetrics(logoScale, logoAspect, showLogo);
+
+    const serverLayout: FramedVideoServerLayout =
+      template === 'news_horizontal'
+        ? {
+            width: CANVAS_W,
+            height: CANVAS_H,
+            winX: 0,
+            winY: 528,
+            winW: CANVAS_W,
+            winH: 620,
+            fitMode: mediaFit,
+            zoomPct: mediaZoom,
+            offsetYPct: mediaOffsetY,
+            bgHex: '09090B',
+            quality: exportQuality,
+            durationSec: videoDuration > 0 ? videoDuration : undefined,
+          }
+        : {
+            width: CANVAS_W,
+            height: CANVAS_H,
+            winX: 0,
+            winY: Math.round(verticalMetrics.videoY),
+            winW: CANVAS_W,
+            winH: Math.round(verticalMetrics.videoH),
+            fitMode: mediaFit,
+            zoomPct: mediaZoom,
+            offsetYPct: mediaOffsetY,
+            bgHex: '050507',
+            quality: exportQuality,
+            durationSec: videoDuration > 0 ? videoDuration : undefined,
+          };
+
     const controller = new AbortController();
     exportAbortRef.current = controller;
     setIsExporting(true);
     setExportProgress({
       percent: 1,
-      phase: 'Iniciando renderização silenciosa...',
+      phase: 'Iniciando renderização acelerada...',
       currentSec: 0,
       totalSec: videoDuration,
     });
@@ -1973,9 +2014,12 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     try {
       const result = await exportFramedVideo({
         videoUrl,
+        videoFile: videoFileRef.current,
         fileSizeBytes: videoFileSizeBytes,
         width: CANVAS_W,
         height: CANVAS_H,
+        quality: exportQuality,
+        serverLayout,
         renderVideoLayer: (ctx, offVideo) => drawMediaLayer(ctx, offVideo),
         overlayCanvas,
         signal: controller.signal,
@@ -2997,7 +3041,9 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
                     <span>
-                      Processamento silencioso em segundo plano — o download inicia automaticamente ao concluir.
+                      {exportProgress && exportProgress.totalSec > 0 && exportProgress.currentSec > 0
+                        ? `Tempo processado: ${formatSec(exportProgress.currentSec)} / ${formatSec(exportProgress.totalSec)}`
+                        : 'Renderização estável em 30fps — o download inicia automaticamente ao concluir.'}
                     </span>
                     <button
                       type="button"
@@ -3010,21 +3056,65 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleExportFramedVideo}
-                  disabled={!videoUrl || mediaSourceType !== 'video' || isVideoLoading || Boolean(videoLoadError)}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  {isVideoLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Film className="h-4 w-4" aria-hidden="true" />
+                <div className="space-y-2">
+                  {mediaSourceType === 'video' && videoUrl && (
+                    <div className="rounded-lg border border-white/10 bg-[#141418] p-2">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Qualidade do MP4
+                        </span>
+                        <span className="text-[10px] text-zinc-500">
+                          {exportQuality === 'hd720'
+                            ? '720×1280 · Mais rápido (ideal para vídeos longos)'
+                            : exportQuality === 'fhd1080'
+                              ? '1080×1920 · Máxima nitidez (30fps)'
+                              : 'Automático · Equilíbrio velocidade e nitidez'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'auto', label: 'Automático' },
+                            { id: 'fhd1080', label: 'Full HD 1080p' },
+                            { id: 'hd720', label: 'HD Rápido 720p' },
+                          ] as const
+                        ).map((opt) => {
+                          const active = exportQuality === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setExportQuality(opt.id)}
+                              className={`rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#fa6607] text-white'
+                                  : 'bg-white/5 text-zinc-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
-                  {isVideoLoading
-                    ? 'Preparando vídeo...'
-                    : 'Exportar Vídeo Pronto com Moldura (MP4 com Áudio)'}
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportFramedVideo}
+                    disabled={!videoUrl || mediaSourceType !== 'video' || isVideoLoading}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#fa6607] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#e55a00] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {isVideoLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Film className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {isVideoLoading
+                      ? 'Preparando vídeo...'
+                      : 'Exportar Vídeo Pronto com Moldura (MP4 com Áudio)'}
+                  </button>
+                </div>
               )}
 
               <button

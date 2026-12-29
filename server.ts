@@ -22,6 +22,7 @@ import {
   verifyAndConsumeOAuthState,
   type InstagramLinkedAccount,
 } from './server/oauthHelpers';
+import { registerVideoRenderRoutes } from './server/videoRenderService';
 
 function readCliArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -764,6 +765,7 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(cookieParser());
   app.use(express.json({ limit: '25mb' }));
+  registerVideoRenderRoutes(app);
 
   app.get('/api/health', (_req, res) => {
     res.json({

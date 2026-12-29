@@ -1,5 +1,22 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 
+export type FramedVideoQualityMode = 'auto' | 'fhd1080' | 'hd720';
+
+export interface FramedVideoServerLayout {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  fitMode: 'cover' | 'contain';
+  zoomPct: number;
+  offsetYPct: number;
+  bgHex: string;
+  quality?: FramedVideoQualityMode;
+  durationSec?: number;
+}
+
 export interface FramedVideoExportProgress {
   percent: number;
   phase: string;
@@ -9,9 +26,12 @@ export interface FramedVideoExportProgress {
 
 export interface FramedVideoExportOptions {
   videoUrl: string;
+  videoFile?: File | null;
   fileSizeBytes?: number;
   width: number;
   height: number;
+  quality?: FramedVideoQualityMode;
+  serverLayout?: FramedVideoServerLayout;
   renderVideoLayer: (
     ctx: CanvasRenderingContext2D,
     media: HTMLVideoElement | HTMLCanvasElement
@@ -25,7 +45,7 @@ export interface FramedVideoExportResult {
   blob: Blob;
   extension: 'mp4' | 'webm';
   hasAudio: boolean;
-  engine: 'webcodecs-mp4' | 'silent-recorder';
+  engine: 'ffmpeg-server' | 'webcodecs-mp4' | 'silent-recorder';
 }
 
 export interface PreloadedVideoFrame {
@@ -60,19 +80,18 @@ type VideoWithRVFC = HTMLVideoElement & {
 
 // Ordered by hardware-accelerated speed & universal mobile MP4 compatibility
 // (Instagram Reels, WhatsApp, iOS, Android, CapCut, Premiere).
-// Main & Constrained Baseline + latencyMode:'realtime' eliminate B-frame reordering freezes.
 const MP4_VIDEO_CANDIDATES: Array<{
   muxerCodec: 'avc' | 'vp9';
   codec: string;
   hardwareAcceleration: HardwareAcceleration;
 }> = [
   // Priority 1: Hardware-accelerated H.264 (3x-5x faster, zero B-frame stutter)
-  { muxerCodec: 'avc', codec: 'avc1.4d002a', hardwareAcceleration: 'prefer-hardware' }, // Main L4.2
-  { muxerCodec: 'avc', codec: 'avc1.42e02a', hardwareAcceleration: 'prefer-hardware' }, // Constrained Baseline L4.2
-  { muxerCodec: 'avc', codec: 'avc1.64002a', hardwareAcceleration: 'prefer-hardware' }, // High L4.2
-  { muxerCodec: 'avc', codec: 'avc1.4d0032', hardwareAcceleration: 'prefer-hardware' }, // Main L5.0 (portrait-safe)
-  { muxerCodec: 'avc', codec: 'avc1.42e032', hardwareAcceleration: 'prefer-hardware' }, // Baseline L5.0
-  { muxerCodec: 'avc', codec: 'avc1.640032', hardwareAcceleration: 'prefer-hardware' }, // High L5.0
+  { muxerCodec: 'avc', codec: 'avc1.4d002a', hardwareAcceleration: 'prefer-hardware' },
+  { muxerCodec: 'avc', codec: 'avc1.42e02a', hardwareAcceleration: 'prefer-hardware' },
+  { muxerCodec: 'avc', codec: 'avc1.64002a', hardwareAcceleration: 'prefer-hardware' },
+  { muxerCodec: 'avc', codec: 'avc1.4d0032', hardwareAcceleration: 'prefer-hardware' },
+  { muxerCodec: 'avc', codec: 'avc1.42e032', hardwareAcceleration: 'prefer-hardware' },
+  { muxerCodec: 'avc', codec: 'avc1.640032', hardwareAcceleration: 'prefer-hardware' },
   // Priority 2: System default selection
   { muxerCodec: 'avc', codec: 'avc1.4d002a', hardwareAcceleration: 'no-preference' },
   { muxerCodec: 'avc', codec: 'avc1.42e02a', hardwareAcceleration: 'no-preference' },
@@ -81,7 +100,7 @@ const MP4_VIDEO_CANDIDATES: Array<{
   { muxerCodec: 'avc', codec: 'avc1.640032', hardwareAcceleration: 'no-preference' },
   { muxerCodec: 'avc', codec: 'avc1.4d0028', hardwareAcceleration: 'no-preference' },
   { muxerCodec: 'avc', codec: 'avc1.420028', hardwareAcceleration: 'no-preference' },
-  // Priority 3: Software H.264 fallback (portrait-safe)
+  // Priority 3: Software H.264 fallback
   { muxerCodec: 'avc', codec: 'avc1.4d002a', hardwareAcceleration: 'prefer-software' },
   { muxerCodec: 'avc', codec: 'avc1.42e02a', hardwareAcceleration: 'prefer-software' },
   { muxerCodec: 'avc', codec: 'avc1.64002a', hardwareAcceleration: 'prefer-software' },
@@ -91,12 +110,272 @@ const MP4_VIDEO_CANDIDATES: Array<{
   { muxerCodec: 'vp9', codec: 'vp09.00.50.08', hardwareAcceleration: 'no-preference' },
 ];
 
+let cachedServerFfmpegSupport: boolean | null = null;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function createAbortError(): DOMException {
   return new DOMException('Exportação cancelada pelo usuário.', 'AbortError');
+}
+
+async function detectServerFfmpegCapability(): Promise<boolean> {
+  if (cachedServerFfmpegSupport !== null) return cachedServerFfmpegSupport;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch('/api/render-framed-video/capabilities', {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      cachedServerFfmpegSupport = false;
+      return false;
+    }
+    const data = (await res.json()) as { ok?: boolean; ffmpeg?: boolean };
+    cachedServerFfmpegSupport = Boolean(data?.ok && data?.ffmpeg);
+    return cachedServerFfmpegSupport;
+  } catch {
+    cachedServerFfmpegSupport = false;
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function uploadBlobWithProgress(
+  url: string,
+  blob: Blob,
+  onProgress: (ratio: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+    const onAbort = () => {
+      xhr.abort();
+      reject(createAbortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.min(1, ev.loaded / ev.total));
+      }
+    };
+
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Erro de rede ao enviar o vídeo para renderização acelerada.'));
+    };
+
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(createAbortError());
+    };
+
+    xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        let msg = 'Falha no envio do vídeo para o servidor de renderização.';
+        try {
+          const parsed = JSON.parse(xhr.responseText) as { error?: string };
+          if (parsed?.error) msg = parsed.error;
+        } catch {
+          // Keep default message
+        }
+        reject(new Error(msg));
+      }
+    };
+
+    xhr.send(blob);
+  });
+}
+
+/**
+ * Primary zero-stutter engine: streams the video & overlay PNG to the server's native FFmpeg
+ * renderer (H.264 Main Profile 30fps CFR + AAC 48kHz + faststart), handling long 300 MB videos
+ * with zero dropped frames, zero audio desync, and zero browser RAM spikes.
+ */
+async function exportWithServerFfmpeg(
+  options: FramedVideoExportOptions
+): Promise<FramedVideoExportResult | null> {
+  if (!options.serverLayout) return null;
+  const available = await detectServerFfmpegCapability();
+  if (!available) return null;
+
+  const { videoUrl, videoFile, overlayCanvas, serverLayout, onProgress, signal } = options;
+  if (signal?.aborted) throw createAbortError();
+
+  const totalHintSec = serverLayout.durationSec || 0;
+
+  onProgress?.({
+    percent: 2,
+    phase: 'Preparando moldura para motor MP4 acelerado...',
+    currentSec: 0,
+    totalSec: totalHintSec,
+  });
+
+  // 1. Obtain raw video blob without copying into JS typed arrays
+  let sourceBlob: Blob;
+  if (videoFile instanceof Blob) {
+    sourceBlob = videoFile;
+  } else {
+    const res = await fetch(videoUrl, { signal });
+    if (!res.ok) return null;
+    sourceBlob = await res.blob();
+  }
+  if (signal?.aborted) throw createAbortError();
+
+  // 2. Initialize server render job with overlay PNG + exact window layout
+  const overlayPngDataUrl = overlayCanvas.toDataURL('image/png');
+  const initRes = await fetch('/api/render-framed-video/init', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      overlayPngDataUrl,
+      layout: {
+        ...serverLayout,
+        quality: options.quality || serverLayout.quality || 'auto',
+      },
+    }),
+    signal,
+  });
+
+  if (!initRes.ok) {
+    if (initRes.status === 503 || initRes.status === 404) {
+      cachedServerFfmpegSupport = false;
+      return null;
+    }
+    const errBody = (await initRes.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error || 'Não foi possível iniciar a renderização acelerada.');
+  }
+
+  const { jobId } = (await initRes.json()) as { ok?: boolean; jobId?: string };
+  if (!jobId) return null;
+
+  const cancelServerJob = () => {
+    fetch(`/api/render-framed-video/${jobId}`, { method: 'DELETE' }).catch(() => undefined);
+  };
+
+  const onAbortListener = () => cancelServerJob();
+  signal?.addEventListener('abort', onAbortListener, { once: true });
+
+  try {
+    // 3. Stream raw video directly to server disk (0 MB RAM spike)
+    onProgress?.({
+      percent: 4,
+      phase: 'Enviando vídeo para renderização acelerada...',
+      currentSec: 0,
+      totalSec: totalHintSec,
+    });
+
+    await uploadBlobWithProgress(
+      `/api/render-framed-video/${jobId}/upload`,
+      sourceBlob,
+      (ratio) => {
+        const pct = Math.min(24, Math.max(4, Math.round(4 + ratio * 20)));
+        onProgress?.({
+          percent: pct,
+          phase: 'Enviando vídeo para renderização acelerada...',
+          currentSec: 0,
+          totalSec: totalHintSec,
+        });
+      },
+      signal
+    );
+
+    // 4. Poll real-time FFmpeg progress until completed
+    let hasAudio = true;
+    let finalDuration = totalHintSec;
+
+    while (true) {
+      if (signal?.aborted) throw createAbortError();
+      await sleep(450);
+      if (signal?.aborted) throw createAbortError();
+
+      const statusRes = await fetch(`/api/render-framed-video/${jobId}/status`, { signal });
+      if (!statusRes.ok) {
+        throw new Error('Conexão perdida ao acompanhar a renderização MP4.');
+      }
+      const st = (await statusRes.json()) as {
+        status: string;
+        percent?: number;
+        phase?: string;
+        currentSec?: number;
+        totalSec?: number;
+        hasAudio?: boolean;
+        error?: string;
+      };
+
+      if (typeof st.totalSec === 'number' && st.totalSec > 0) {
+        finalDuration = st.totalSec;
+      }
+      if (typeof st.hasAudio === 'boolean') {
+        hasAudio = st.hasAudio;
+      }
+
+      onProgress?.({
+        percent: Math.min(99, Math.max(25, st.percent ?? 28)),
+        phase: st.phase || 'Renderizando MP4 com moldura (30fps constante)...',
+        currentSec: st.currentSec ?? 0,
+        totalSec: finalDuration,
+      });
+
+      if (st.status === 'done') {
+        break;
+      }
+      if (st.status === 'error') {
+        throw new Error(st.error || 'Falha durante a renderização MP4 no servidor.');
+      }
+      if (st.status === 'cancelled') {
+        throw createAbortError();
+      }
+    }
+
+    // 5. Download finished MP4 blob
+    onProgress?.({
+      percent: 99,
+      phase: 'Baixando arquivo MP4 pronto...',
+      currentSec: finalDuration,
+      totalSec: finalDuration,
+    });
+
+    const dlRes = await fetch(`/api/render-framed-video/${jobId}/download`, { signal });
+    if (!dlRes.ok) {
+      throw new Error('Não foi possível baixar o MP4 renderizado.');
+    }
+    const mp4Blob = await dlRes.blob();
+
+    onProgress?.({
+      percent: 100,
+      phase: 'MP4 pronto! Iniciando download...',
+      currentSec: finalDuration,
+      totalSec: finalDuration,
+    });
+
+    return {
+      blob: mp4Blob,
+      extension: 'mp4',
+      hasAudio,
+      engine: 'ffmpeg-server',
+    };
+  } catch (err) {
+    cancelServerJob();
+    throw err;
+  } finally {
+    signal?.removeEventListener('abort', onAbortListener);
+  }
 }
 
 function waitForDecodedVideoPaint(vid: HTMLVideoElement, timeoutMs = 250): Promise<void> {
@@ -184,11 +463,9 @@ async function loadAndWarmupOffscreenVideo(
   vid.muted = true;
   vid.playsInline = true;
   vid.preload = 'auto';
-  // Only set crossOrigin for remote HTTP/HTTPS URLs; setting it on blob:/data: can break or stall Chrome
   if (!/^(blob:|data:)/i.test(videoUrl)) {
     vid.crossOrigin = 'anonymous';
   }
-  // CRITICAL: Keep on top-most non-occluded layer (never z-index:-1!) so GPU never stalls video frame presentation
   vid.style.position = 'fixed';
   vid.style.left = '0';
   vid.style.top = '0';
@@ -236,7 +513,6 @@ async function loadAndWarmupOffscreenVideo(
           return;
         }
 
-        // Metadata/audio loaded (duration known) but zero video track dimensions -> likely HEVC/H.265
         if (!hasDims && (vid.readyState >= 1 || hasDuration) && !zeroTrackTimer) {
           zeroTrackTimer = window.setTimeout(() => {
             if (!settled && (vid.videoWidth === 0 || vid.videoHeight === 0)) {
@@ -281,7 +557,6 @@ async function loadAndWarmupOffscreenVideo(
 
     if (signal?.aborted) throw createAbortError();
 
-    // Warm up decoder gently on frame 0 so initial GPU texture is ready (never black)
     await seekVideoFrame(vid, 0, 900);
     await waitForDecodedVideoPaint(vid, 180);
 
@@ -295,10 +570,6 @@ async function loadAndWarmupOffscreenVideo(
   }
 }
 
-/**
- * Asynchronously preloads a video file and captures its decoded first frame
- * onto an offscreen canvas so the UI never displays a black screen on load or seek.
- */
 export async function preloadVideoFirstFrame(
   videoUrl: string,
   signal?: AbortSignal
@@ -337,19 +608,19 @@ export async function preloadVideoFirstFrame(
 async function pickSupportedMp4VideoCodec(
   width: number,
   height: number,
-  fps: number
+  fps: number,
+  bitrate: number
 ): Promise<SupportedVideoCodecChoice | null> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     return null;
   }
 
   for (const cand of MP4_VIDEO_CANDIDATES) {
-    // First try latencyMode: 'realtime' (zero B-frame reordering, fast encode, zero mobile playback freeze)
     const realtimeConfig: VideoEncoderConfig = {
       codec: cand.codec,
       width,
       height,
-      bitrate: 4_800_000,
+      bitrate,
       framerate: fps,
       hardwareAcceleration: cand.hardwareAcceleration,
       latencyMode: 'realtime',
@@ -364,14 +635,14 @@ async function pickSupportedMp4VideoCodec(
         };
       }
     } catch {
-      // Fall through to standard latencyMode
+      // Try without latencyMode
     }
 
     const standardConfig: VideoEncoderConfig = {
       codec: cand.codec,
       width,
       height,
-      bitrate: 4_800_000,
+      bitrate,
       framerate: fps,
       hardwareAcceleration: cand.hardwareAcceleration,
       ...(cand.muxerCodec === 'avc' ? { avc: { format: 'avc' as const } } : {}),
@@ -385,7 +656,7 @@ async function pickSupportedMp4VideoCodec(
         };
       }
     } catch {
-      // Try next MP4 codec candidate
+      // Try next candidate
     }
   }
   return null;
@@ -443,7 +714,6 @@ async function decodeAndPickMp4AudioCodec(
     if (!decoded || decoded.length === 0) return null;
     const outChannels = Math.min(2, Math.max(1, decoded.numberOfChannels));
 
-    // Priority 1: AAC (mp4a.40.2) — universal MP4 audio standard
     const aacRates = Array.from(new Set([decoded.sampleRate, 48000, 44100]));
     for (const rate of aacRates) {
       const candidate: AudioEncoderConfig = {
@@ -467,7 +737,6 @@ async function decodeAndPickMp4AudioCodec(
       }
     }
 
-    // Priority 2: Opus inside MP4 (works on open-source Chromium builds without AAC encoder)
     const opusConfig: AudioEncoderConfig = {
       codec: 'opus',
       numberOfChannels: outChannels,
@@ -498,15 +767,17 @@ async function decodeAndPickMp4AudioCodec(
 }
 
 /**
- * Encodes video frames using O(N) sequential hardware playback driven by requestVideoFrameCallback.
- * Eliminates O(N²) GOP keyframe re-decoding slowdowns and eliminates stale/frozen seek frames!
+ * Browser fallback sequential encoder with smooth adaptive playbackRate (NO pause/play thrashing!)
+ * so long videos never skip frames or stutter when the encoder queue grows.
  */
 async function encodeFramesSequentiallyWithRVFC(params: {
   offVideo: VideoWithRVFC;
   duration: number;
+  targetFps: number;
+  scaleRatio: number;
   workCanvas: HTMLCanvasElement;
   workCtx: CanvasRenderingContext2D;
-  overlayCanvas: HTMLCanvasElement;
+  scaledOverlayCanvas: HTMLCanvasElement;
   renderVideoLayer: FramedVideoExportOptions['renderVideoLayer'];
   videoEncoder: VideoEncoder;
   getEncoderError: () => Error | null;
@@ -516,9 +787,11 @@ async function encodeFramesSequentiallyWithRVFC(params: {
   const {
     offVideo,
     duration,
+    targetFps,
+    scaleRatio,
     workCanvas,
     workCtx,
-    overlayCanvas,
+    scaledOverlayCanvas,
     renderVideoLayer,
     videoEncoder,
     getEncoderError,
@@ -526,8 +799,8 @@ async function encodeFramesSequentiallyWithRVFC(params: {
     signal,
   } = params;
 
-  const minFrameIntervalSec = 1 / 32; // Cap 60fps phone clips smoothly to ~30fps
-  const defaultFrameDurUs = 33_333;
+  const minFrameIntervalSec = 1 / (targetFps + 1.5);
+  const defaultFrameDurUs = Math.round(1_000_000 / targetFps);
 
   await seekVideoFrame(offVideo, 0, 1200);
   await waitForDecodedVideoPaint(offVideo, 200);
@@ -538,10 +811,19 @@ async function encodeFramesSequentiallyWithRVFC(params: {
   let lastKeyFrameSec = -10;
   let lastProgressUpdateMs = 0;
 
+  const drawFrameToWorkCanvas = () => {
+    workCtx.save();
+    if (scaleRatio !== 1) {
+      workCtx.scale(scaleRatio, scaleRatio);
+    }
+    renderVideoLayer(workCtx, offVideo);
+    workCtx.restore();
+    workCtx.drawImage(scaledOverlayCanvas, 0, 0);
+  };
+
   const emitFrame = (mediaTime: number, forceKeyFrame = false) => {
     if (offVideo.readyState < 2 || offVideo.videoWidth <= 0) return;
-    renderVideoLayer(workCtx, offVideo);
-    workCtx.drawImage(overlayCanvas, 0, 0);
+    drawFrameToWorkCanvas();
 
     const safeMediaTime = Math.max(0, Math.min(duration, mediaTime));
     const rawTsUs = Math.round(safeMediaTime * 1_000_000);
@@ -549,7 +831,7 @@ async function encodeFramesSequentiallyWithRVFC(params: {
     const frameDurUs =
       encodedCount === 0
         ? defaultFrameDurUs
-        : Math.min(100_000, Math.max(16_000, tsUs - lastTsUs));
+        : Math.min(120_000, Math.max(16_000, tsUs - lastTsUs));
 
     const isKey = forceKeyFrame || encodedCount === 0 || safeMediaTime - lastKeyFrameSec >= 2.0;
 
@@ -568,25 +850,23 @@ async function encodeFramesSequentiallyWithRVFC(params: {
     }
 
     const nowMs = performance.now();
-    if (nowMs - lastProgressUpdateMs >= 110 || safeMediaTime >= duration - 0.08) {
+    if (nowMs - lastProgressUpdateMs >= 140 || safeMediaTime >= duration - 0.08) {
       lastProgressUpdateMs = nowMs;
       const pct = Math.min(97, Math.round(10 + (safeMediaTime / Math.max(0.1, duration)) * 87));
       onProgress?.({
         percent: pct,
-        phase: 'Renderizando vídeo MP4 com moldura...',
+        phase: `Renderizando MP4 (${workCanvas.width}×${workCanvas.height})...`,
         currentSec: safeMediaTime,
         totalSec: duration,
       });
     }
   };
 
-  // Emit guaranteed frame 0 immediately at ts=0 so video & audio lock from t=0
   emitFrame(0, true);
 
   return new Promise<number>((resolve, reject) => {
     let settled = false;
     let rvfcHandle = 0;
-    let pausedForBackpressure = false;
     let lastObservedMediaTime = 0;
     let lastActivityMs = performance.now();
 
@@ -602,6 +882,7 @@ async function encodeFramesSequentiallyWithRVFC(params: {
       offVideo.removeEventListener('ended', onEnded);
       offVideo.removeEventListener('error', onVideoError);
       signal?.removeEventListener('abort', onAbort);
+      offVideo.playbackRate = 1.0;
       offVideo.pause();
     };
 
@@ -632,7 +913,6 @@ async function encodeFramesSequentiallyWithRVFC(params: {
         finishErr(encErr);
         return;
       }
-      // Capture tail frame if there is a remaining gap
       if (duration - lastEncodedMediaTime > 0.04) {
         try {
           emitFrame(duration, false);
@@ -641,30 +921,6 @@ async function encodeFramesSequentiallyWithRVFC(params: {
         }
       }
       finishOk();
-    };
-
-    const resumeAfterBackpressure = () => {
-      if (settled || !pausedForBackpressure) return;
-      if (signal?.aborted) {
-        finishErr(createAbortError());
-        return;
-      }
-      const encErr = getEncoderError();
-      if (encErr) {
-        finishErr(encErr);
-        return;
-      }
-      if (videoEncoder.encodeQueueSize <= 2) {
-        pausedForBackpressure = false;
-        lastActivityMs = performance.now();
-        if (!offVideo.ended) {
-          offVideo.play().catch((err) => finishErr(err instanceof Error ? err : new Error(String(err))));
-        } else {
-          onEnded();
-        }
-      } else {
-        window.setTimeout(resumeAfterBackpressure, 12);
-      }
     };
 
     const onVideoFrame = (_now: DOMHighResTimeStamp, metadata: VideoFrameCallbackMetadataLike) => {
@@ -701,17 +957,19 @@ async function encodeFramesSequentiallyWithRVFC(params: {
         return;
       }
 
-      // Automatic backpressure pacing so slower CPUs never drop or freeze frames
-      if (videoEncoder.encodeQueueSize >= 5 && !offVideo.paused) {
-        pausedForBackpressure = true;
-        offVideo.pause();
-        window.setTimeout(resumeAfterBackpressure, 12);
+      // Smooth adaptive playbackRate pacing (NO pause/play interrupts that cause frame-skip stutter!)
+      const q = videoEncoder.encodeQueueSize;
+      if (q >= 6 && offVideo.playbackRate !== 0.4) {
+        offVideo.playbackRate = 0.4;
+      } else if (q >= 3 && offVideo.playbackRate > 0.65) {
+        offVideo.playbackRate = 0.65;
+      } else if (q <= 1 && offVideo.playbackRate !== 1.0) {
+        offVideo.playbackRate = 1.0;
       }
 
       rvfcHandle = offVideo.requestVideoFrameCallback!(onVideoFrame);
     };
 
-    // Watchdog: recover gracefully if a video has a corrupt trailing packet and never fires 'ended'
     const watchdogTimer = window.setInterval(() => {
       if (settled) return;
       if (signal?.aborted) {
@@ -723,15 +981,13 @@ async function encodeFramesSequentiallyWithRVFC(params: {
         finishErr(encErr);
         return;
       }
-      if (pausedForBackpressure) return;
 
       const idleMs = performance.now() - lastActivityMs;
       if (offVideo.ended || (idleMs > 3500 && offVideo.currentTime >= duration - 0.25)) {
         onEnded();
         return;
       }
-      if (idleMs > 6000) {
-        // Stalled mid-stream: finish if near end, else fall back cleanly
+      if (idleMs > 7000) {
         if (encodedCount >= 10 && lastObservedMediaTime >= duration * 0.85) {
           onEnded();
         } else {
@@ -745,7 +1001,8 @@ async function encodeFramesSequentiallyWithRVFC(params: {
     offVideo.addEventListener('error', onVideoError, { once: true });
 
     offVideo.muted = true;
-    offVideo.playbackRate = 1.0;
+    // Start slightly gentle (0.85x) on long videos so encoder queue never saturates on frame 1
+    offVideo.playbackRate = duration > 90 ? 0.85 : 1.0;
     rvfcHandle = offVideo.requestVideoFrameCallback!(onVideoFrame);
     offVideo.play().catch((err) => {
       finishErr(err instanceof Error ? err : new Error(String(err)));
@@ -759,9 +1016,21 @@ async function exportWithWebCodecsMp4(
 ): Promise<FramedVideoExportResult | null> {
   const { videoUrl, width, height, renderVideoLayer, overlayCanvas, onProgress, signal } = options;
   const duration = offVideo.duration;
-  const targetFps = 30;
+  const fileBytes = options.fileSizeBytes || 0;
 
-  const videoChoice = await pickSupportedMp4VideoCodec(width, height, targetFps);
+  // In browser-only mode, auto-switch long/large videos (> 60s or > 50 MB) to crisp HD 720x1280 @ 24fps
+  // (2.8x lighter on browser CPU/GPU/RAM -> zero stutter/GC pauses!).
+  const use720p =
+    options.quality === 'hd720' ||
+    (options.quality !== 'fhd1080' && (duration > 60 || fileBytes > 50 * 1024 * 1024));
+
+  const scaleRatio = use720p ? 720 / width : 1;
+  const outW = Math.max(2, Math.floor((width * scaleRatio) / 2) * 2);
+  const outH = Math.max(2, Math.floor((height * scaleRatio) / 2) * 2);
+  const targetFps = use720p || duration > 60 ? 24 : 30;
+  const bitrate = use720p ? 3_200_000 : 4_800_000;
+
+  const videoChoice = await pickSupportedMp4VideoCodec(outW, outH, targetFps, bitrate);
   if (!videoChoice) return null;
 
   if (signal?.aborted) throw createAbortError();
@@ -773,7 +1042,8 @@ async function exportWithWebCodecsMp4(
     totalSec: duration,
   });
 
-  const audioChoice = await decodeAndPickMp4AudioCodec(videoUrl, signal);
+  let audioChoice = await decodeAndPickMp4AudioCodec(videoUrl, signal);
+  const hasAudio = Boolean(audioChoice);
   if (signal?.aborted) throw createAbortError();
 
   const target = new ArrayBufferTarget();
@@ -781,8 +1051,8 @@ async function exportWithWebCodecsMp4(
     target,
     video: {
       codec: videoChoice.muxerCodec,
-      width,
-      height,
+      width: outW,
+      height: outH,
       frameRate: targetFps,
     },
     audio: audioChoice
@@ -821,10 +1091,18 @@ async function exportWithWebCodecsMp4(
     audioEncoder.configure(audioChoice.config);
   }
 
-  // Dedicated opaque work canvas — created ONCE and NEVER resized!
+  // Pre-scale overlay ONCE so every frame composites at exact output resolution
+  const scaledOverlayCanvas = document.createElement('canvas');
+  scaledOverlayCanvas.width = outW;
+  scaledOverlayCanvas.height = outH;
+  const scaledOvCtx = scaledOverlayCanvas.getContext('2d');
+  if (scaledOvCtx) {
+    scaledOvCtx.drawImage(overlayCanvas, 0, 0, outW, outH);
+  }
+
   const workCanvas = document.createElement('canvas');
-  workCanvas.width = width;
-  workCanvas.height = height;
+  workCanvas.width = outW;
+  workCanvas.height = outH;
   const workCtx = workCanvas.getContext('2d', { alpha: false });
   if (!workCtx) {
     videoEncoder.close();
@@ -833,7 +1111,7 @@ async function exportWithWebCodecsMp4(
   }
 
   try {
-    // 1. Encode full audio track offline in ~0.2s (silent)
+    // 1. Encode audio offline & IMMEDIATELY release uncompressed PCM AudioBuffer RAM!
     if (audioChoice && audioEncoder) {
       const audioBuffer = audioChoice.buffer;
       const outChannels = audioChoice.config.numberOfChannels;
@@ -850,9 +1128,7 @@ async function exportWithWebCodecsMp4(
 
       let chunkIdx = 0;
       for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
-        if (signal?.aborted) {
-          throw createAbortError();
-        }
+        if (signal?.aborted) throw createAbortError();
         if (encoderError) throw encoderError;
 
         const frames = Math.min(chunkFrames, totalSamples - offset);
@@ -885,17 +1161,21 @@ async function exportWithWebCodecsMp4(
       await audioEncoder.flush();
       audioEncoder.close();
       audioEncoder = null;
+      // Release uncompressed PCM AudioBuffer from RAM before starting video frame capture!
+      audioChoice = null;
     }
 
-    // 2. Render & encode video frames using fast O(N) sequential hardware playback
+    // 2. Render & encode video frames sequentially without pause/play stuttering
     const rvfcVideo = offVideo as VideoWithRVFC;
     if (typeof rvfcVideo.requestVideoFrameCallback === 'function') {
       const encodedFrames = await encodeFramesSequentiallyWithRVFC({
         offVideo: rvfcVideo,
         duration,
+        targetFps,
+        scaleRatio,
         workCanvas,
         workCtx,
-        overlayCanvas,
+        scaledOverlayCanvas,
         renderVideoLayer,
         videoEncoder,
         getEncoderError: () => encoderError,
@@ -903,12 +1183,10 @@ async function exportWithWebCodecsMp4(
         signal,
       });
 
-      // Sanity check: never output a frozen 1-frame MP4 when the source video has real duration
       if (duration >= 1.5 && encodedFrames < 4) {
         throw new Error('Poucos quadros capturados — alternando para gravação de contingência.');
       }
     } else {
-      // Legacy fallback for browsers without requestVideoFrameCallback
       const fallbackFps = 24;
       const totalFrames = Math.max(1, Math.floor(duration * fallbackFps));
       const frameDurationUs = Math.round(1_000_000 / fallbackFps);
@@ -921,8 +1199,11 @@ async function exportWithWebCodecsMp4(
         await seekVideoFrame(offVideo, targetTime);
         await waitForDecodedVideoPaint(offVideo, 120);
 
+        workCtx.save();
+        if (scaleRatio !== 1) workCtx.scale(scaleRatio, scaleRatio);
         renderVideoLayer(workCtx, offVideo);
-        workCtx.drawImage(overlayCanvas, 0, 0);
+        workCtx.restore();
+        workCtx.drawImage(scaledOverlayCanvas, 0, 0);
 
         const frame = new VideoFrame(workCanvas, {
           timestamp: Math.round((i * 1_000_000) / fallbackFps),
@@ -939,7 +1220,7 @@ async function exportWithWebCodecsMp4(
           const pct = Math.min(97, Math.round(10 + ((i + 1) / totalFrames) * 87));
           onProgress?.({
             percent: pct,
-            phase: 'Renderizando vídeo MP4 com moldura...',
+            phase: `Renderizando MP4 (${outW}×${outH})...`,
             currentSec: targetTime,
             totalSec: duration,
           });
@@ -972,7 +1253,7 @@ async function exportWithWebCodecsMp4(
     return {
       blob,
       extension: 'mp4',
-      hasAudio: Boolean(audioChoice),
+      hasAudio,
       engine: 'webcodecs-mp4',
     };
   } catch (err) {
@@ -1000,27 +1281,45 @@ async function exportWithSilentMediaRecorder(
   }
 
   const duration = offVideo.duration;
+  const use720p = options.quality === 'hd720' || (options.quality !== 'fhd1080' && duration > 60);
+  const scaleRatio = use720p ? 720 / width : 1;
+  const outW = Math.max(2, Math.floor((width * scaleRatio) / 2) * 2);
+  const outH = Math.max(2, Math.floor((height * scaleRatio) / 2) * 2);
+
+  const scaledOverlayCanvas = document.createElement('canvas');
+  scaledOverlayCanvas.width = outW;
+  scaledOverlayCanvas.height = outH;
+  const scaledOvCtx = scaledOverlayCanvas.getContext('2d');
+  if (scaledOvCtx) {
+    scaledOvCtx.drawImage(overlayCanvas, 0, 0, outW, outH);
+  }
+
   const workCanvas = document.createElement('canvas');
-  workCanvas.width = width;
-  workCanvas.height = height;
+  workCanvas.width = outW;
+  workCanvas.height = outH;
   const workCtx = workCanvas.getContext('2d', { alpha: false });
   if (!workCtx) {
     throw new Error('Não foi possível inicializar o canvas de exportação.');
   }
 
-  // Paint guaranteed decoded first frame before starting stream so frame 0 is never black
+  const drawFrame = () => {
+    workCtx.save();
+    if (scaleRatio !== 1) workCtx.scale(scaleRatio, scaleRatio);
+    renderVideoLayer(workCtx, offVideo);
+    workCtx.restore();
+    workCtx.drawImage(scaledOverlayCanvas, 0, 0);
+  };
+
   await seekVideoFrame(offVideo, 0);
   await waitForDecodedVideoPaint(offVideo, 200);
-  renderVideoLayer(workCtx, offVideo);
-  workCtx.drawImage(overlayCanvas, 0, 0);
+  drawFrame();
 
-  const canvasStream = workCanvas.captureStream(30);
+  const canvasStream = workCanvas.captureStream(use720p ? 24 : 30);
   const videoTrack = canvasStream.getVideoTracks()[0] as
     | (MediaStreamTrack & { requestFrame?: () => void })
     | undefined;
   const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
 
-  // Capture audio silently: route ONLY to MediaStreamDestination (NOT to speakers!)
   let audioCtx: AudioContext | null = null;
   let hasAudio = false;
   try {
@@ -1036,7 +1335,6 @@ async function exportWithSilentMediaRecorder(
       const source = audioCtx.createMediaElementSource(offVideo);
       const dest = audioCtx.createMediaStreamDestination();
       source.connect(dest);
-      // Intentionally NOT connected to audioCtx.destination so export is 100% silent
       const audioTracks = dest.stream.getAudioTracks();
       if (audioTracks.length > 0) {
         tracks.push(...audioTracks);
@@ -1064,7 +1362,7 @@ async function exportWithSilentMediaRecorder(
   const recorder = chosenMime
     ? new MediaRecorder(combinedStream, {
         mimeType: chosenMime,
-        videoBitsPerSecond: 5_000_000,
+        videoBitsPerSecond: use720p ? 3_500_000 : 5_000_000,
       })
     : new MediaRecorder(combinedStream);
 
@@ -1140,9 +1438,7 @@ async function exportWithSilentMediaRecorder(
 
     const paintCurrentFrame = () => {
       if (offVideo.readyState >= 2 && offVideo.videoWidth > 0) {
-        renderVideoLayer(workCtx, offVideo);
-        workCtx.drawImage(overlayCanvas, 0, 0);
-        // Explicitly nudge Chromium's canvas capture track so frames never freeze
+        drawFrame();
         if (videoTrack && typeof videoTrack.requestFrame === 'function') {
           try {
             videoTrack.requestFrame();
@@ -1152,14 +1448,14 @@ async function exportWithSilentMediaRecorder(
         }
       }
       const nowMs = performance.now();
-      if (nowMs - lastProgressMs >= 120) {
+      if (nowMs - lastProgressMs >= 140) {
         lastProgressMs = nowMs;
         const pct = Math.min(98, Math.round((offVideo.currentTime / Math.max(0.1, duration)) * 98));
         onProgress?.({
           percent: pct,
           phase: isMp4
-            ? 'Exportando MP4 em tempo real...'
-            : 'Exportando vídeo em tempo real...',
+            ? `Exportando MP4 (${outW}×${outH})...`
+            : `Exportando vídeo (${outW}×${outH})...`,
           currentSec: offVideo.currentTime,
           totalSec: duration,
         });
@@ -1217,6 +1513,19 @@ async function exportWithSilentMediaRecorder(
 export async function exportFramedVideo(
   options: FramedVideoExportOptions
 ): Promise<FramedVideoExportResult> {
+  // 1. Primary Engine: Native Server FFmpeg (zero stutter even for 10-min / 300 MB videos, 30fps CFR)
+  if (options.serverLayout) {
+    try {
+      const serverResult = await exportWithServerFfmpeg(options);
+      if (serverResult) return serverResult;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      // Fall through cleanly to upgraded browser-side engine if server FFmpeg fails/unavailable
+    }
+  }
+
   options.onProgress?.({
     percent: 2,
     phase: 'Carregando vídeo e decodificando primeiro quadro...',
@@ -1226,13 +1535,10 @@ export async function exportFramedVideo(
 
   const offVideo = await loadAndWarmupOffscreenVideo(options.videoUrl, options.signal, 45000);
   try {
-    // For very large videos (> 120 MB up to 300 MB), stream directly through silent MediaRecorder
-    // to prevent browser OOM / long stalls when decoding a huge ArrayBuffer in RAM.
     const isVeryLargeFile = Boolean(
       options.fileSizeBytes && options.fileSizeBytes > 120 * 1024 * 1024
     );
     if (!isVeryLargeFile) {
-      // Primary path: Sequential Hardware WebCodecs MP4 (H.264 Main/Baseline realtime + AAC/Opus)
       try {
         const mp4Result = await exportWithWebCodecsMp4(options, offVideo);
         if (mp4Result) return mp4Result;
@@ -1240,7 +1546,6 @@ export async function exportFramedVideo(
         if (err instanceof DOMException && err.name === 'AbortError') {
           throw err;
         }
-        // Reset video cleanly before falling through to silent MediaRecorder
         offVideo.pause();
         try {
           offVideo.currentTime = 0;
