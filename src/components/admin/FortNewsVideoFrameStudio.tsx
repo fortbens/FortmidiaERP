@@ -666,6 +666,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   // Abort controller & timers for video loading / silent background MP4 export
   const exportAbortRef = useRef<AbortController | null>(null);
   const videoFileRef = useRef<File | null>(null);
+  const overlayCacheCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoLoadTimerRef = useRef<number | null>(null);
   const codecCheckTimerRef = useRef<number | null>(null);
   const warmedVideoUrlRef = useRef<string | null>(null);
@@ -770,7 +771,12 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     url: string;
     fileName: string;
     sizeMb: string;
+    width: number;
+    height: number;
+    fps: number;
+    hasAudio: boolean;
   } | null>(null);
+  const [showExportPreviewPlayer, setShowExportPreviewPlayer] = useState(false);
   const lastExportUrlRef = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [assetsTick, setAssetsTick] = useState(0);
@@ -1517,6 +1523,22 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     ]
   );
 
+  // Pre-render static moldura overlay into an offscreen cache canvas whenever design changes
+  // so 60fps live video preview only performs 2 fast drawImage calls (zero text/gradient lag).
+  useEffect(() => {
+    let cache = overlayCacheCanvasRef.current;
+    if (!cache) {
+      cache = document.createElement('canvas');
+      cache.width = CANVAS_W;
+      cache.height = CANVAS_H;
+      overlayCacheCanvasRef.current = cache;
+    }
+    const cacheCtx = cache.getContext('2d');
+    if (cacheCtx) {
+      drawOverlayLayer(cacheCtx, true);
+    }
+  }, [drawOverlayLayer]);
+
   // Full composite renderer for preview & PNG export (falls back to preloaded first frame so viewport is NEVER black!)
   const drawFrame = useCallback(
     (ctx: CanvasRenderingContext2D, transparentCutout = false) => {
@@ -1535,7 +1557,11 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
         }
       }
       drawMediaLayer(ctx, mediaEl);
-      drawOverlayLayer(ctx, false);
+      if (overlayCacheCanvasRef.current) {
+        ctx.drawImage(overlayCacheCanvasRef.current, 0, 0);
+      } else {
+        drawOverlayLayer(ctx, false);
+      }
     },
     [drawMediaLayer, drawOverlayLayer, mediaSourceType, videoUrl]
   );
@@ -1658,6 +1684,11 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
     videoPosterCanvasRef.current = null;
     warmedVideoUrlRef.current = null;
     videoLoadSettledRef.current = false;
+    setShowExportPreviewPlayer(false);
+    setLastExportDownload((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
 
     const isLargeVideo = file.size > 80 * 1024 * 1024;
     const sizeMbLabel = (file.size / (1024 * 1024)).toFixed(1).replace('.', ',');
@@ -2048,9 +2079,18 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       const fileName = `fortnews-video-moldura-${template}-${Date.now()}.${result.extension}`;
       const sizeMb = (result.blob.size / (1024 * 1024)).toFixed(1).replace('.', ',');
 
+      setShowExportPreviewPlayer(false);
       setLastExportDownload((prev) => {
         if (prev?.url) URL.revokeObjectURL(prev.url);
-        return { url: dlUrl, fileName, sizeMb };
+        return {
+          url: dlUrl,
+          fileName,
+          sizeMb,
+          width: result.width,
+          height: result.height,
+          fps: result.fps,
+          hasAudio: result.hasAudio,
+        };
       });
 
       const a = document.createElement('a');
@@ -2061,9 +2101,7 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       document.body.removeChild(a);
 
       showToast(
-        result.extension === 'mp4'
-          ? `Vídeo MP4 pronto (${sizeMb} MB) com moldura${result.hasAudio ? ' e áudio original' : ''} baixado com sucesso!`
-          : `Vídeo pronto (${sizeMb} MB) com moldura${result.hasAudio ? ' e áudio original' : ''} baixado com sucesso!`
+        `Vídeo MP4 pronto (${result.width}×${result.height} · ${sizeMb} MB${result.hasAudio ? ' · com áudio' : ''})!`
       );
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -3141,16 +3179,45 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                   </button>
 
                   {lastExportDownload && (
-                    <a
-                      href={lastExportDownload.url}
-                      download={lastExportDownload.fileName}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-2 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
-                    >
-                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        MP4 pronto ({lastExportDownload.sizeMb} MB) — clique aqui para baixar novamente
-                      </span>
-                    </a>
+                    <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          MP4 validado ({lastExportDownload.sizeMb} MB)
+                        </span>
+                        <span className="text-[10px] text-emerald-200/80 tabular-nums">
+                          {lastExportDownload.width}×{lastExportDownload.height} ·{' '}
+                          {lastExportDownload.fps}fps
+                          {lastExportDownload.hasAudio ? ' · Áudio' : ''}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <a
+                          href={lastExportDownload.url}
+                          download={lastExportDownload.fileName}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Baixar MP4
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setShowExportPreviewPlayer((v) => !v)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-md border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer"
+                        >
+                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                          {showExportPreviewPlayer ? 'Ocultar teste' : 'Testar aqui'}
+                        </button>
+                      </div>
+                      {showExportPreviewPlayer && (
+                        <video
+                          src={lastExportDownload.url}
+                          controls
+                          playsInline
+                          className="w-full max-h-72 rounded-md bg-black border border-white/10"
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
               )}
