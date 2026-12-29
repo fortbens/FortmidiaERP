@@ -110,7 +110,12 @@ const MP4_VIDEO_CANDIDATES: Array<{
   { muxerCodec: 'vp9', codec: 'vp09.00.50.08', hardwareAcceleration: 'no-preference' },
 ];
 
-let cachedServerFfmpegSupport: boolean | null = null;
+interface ServerFfmpegCapability {
+  available: boolean;
+  chunkBytes: number;
+}
+
+let cachedServerFfmpegCap: ServerFfmpegCapability | null = null;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -120,104 +125,157 @@ function createAbortError(): DOMException {
   return new DOMException('Exportação cancelada pelo usuário.', 'AbortError');
 }
 
-async function detectServerFfmpegCapability(): Promise<boolean> {
-  if (cachedServerFfmpegSupport !== null) return cachedServerFfmpegSupport;
+async function detectServerFfmpegCapability(): Promise<ServerFfmpegCapability> {
+  if (cachedServerFfmpegCap?.available) return cachedServerFfmpegCap;
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 2500);
+  const timer = window.setTimeout(() => controller.abort(), 6000);
   try {
     const res = await fetch('/api/render-framed-video/capabilities', {
       method: 'GET',
+      cache: 'no-store',
       signal: controller.signal,
     });
     if (!res.ok) {
-      cachedServerFfmpegSupport = false;
-      return false;
+      return { available: false, chunkBytes: 6 * 1024 * 1024 };
     }
-    const data = (await res.json()) as { ok?: boolean; ffmpeg?: boolean };
-    cachedServerFfmpegSupport = Boolean(data?.ok && data?.ffmpeg);
-    return cachedServerFfmpegSupport;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      ffmpeg?: boolean;
+      chunkBytes?: number;
+    };
+    const available = Boolean(data?.ok && data?.ffmpeg);
+    const chunkBytes =
+      typeof data?.chunkBytes === 'number' && data.chunkBytes >= 1024 * 1024
+        ? Math.min(8 * 1024 * 1024, data.chunkBytes)
+        : 6 * 1024 * 1024;
+    if (available) {
+      cachedServerFfmpegCap = { available: true, chunkBytes };
+    }
+    return { available, chunkBytes };
   } catch {
-    cachedServerFfmpegSupport = false;
-    return false;
+    return { available: false, chunkBytes: 6 * 1024 * 1024 };
   } finally {
     window.clearTimeout(timer);
   }
 }
 
-function uploadBlobWithProgress(
-  url: string,
-  blob: Blob,
-  onProgress: (ratio: number) => void,
+async function uploadSingleChunkWithRetry(
+  jobId: string,
+  chunkIndex: number,
+  slice: Blob,
   signal?: AbortSignal
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(createAbortError());
-      return;
-    }
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (signal?.aborted) throw createAbortError();
+    try {
+      const res = await fetch(`/api/render-framed-video/${jobId}/chunk?index=${chunkIndex}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: slice,
+        signal,
+      });
 
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url, true);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      if (res.ok) return;
 
-    const onAbort = () => {
-      xhr.abort();
-      reject(createAbortError());
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        onProgress(Math.min(1, ev.loaded / ev.total));
-      }
-    };
-
-    xhr.onerror = () => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(new Error('Erro de rede ao enviar o vídeo para renderização acelerada.'));
-    };
-
-    xhr.onabort = () => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(createAbortError());
-    };
-
-    xhr.onload = () => {
-      signal?.removeEventListener('abort', onAbort);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
-      } else {
-        let msg = 'Falha no envio do vídeo para o servidor de renderização.';
-        try {
-          const parsed = JSON.parse(xhr.responseText) as { error?: string };
-          if (parsed?.error) msg = parsed.error;
-        } catch {
-          // Keep default message
+      // Idempotent retry: server already persisted this chunk index
+      if (res.status === 409) {
+        const conflict = (await res.json().catch(() => ({}))) as { expectedIndex?: number };
+        if (typeof conflict.expectedIndex === 'number' && conflict.expectedIndex > chunkIndex) {
+          return;
         }
-        reject(new Error(msg));
       }
-    };
 
-    xhr.send(blob);
-  });
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      const msg = errData.error || `Falha no envio do bloco ${chunkIndex + 1} (HTTP ${res.status}).`;
+
+      // Do not retry client validation errors (400/403/404/413)
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+        throw new Error(msg);
+      }
+      if (attempt === maxAttempts) {
+        throw new Error(msg);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (attempt === maxAttempts) {
+        throw err instanceof Error
+          ? err
+          : new Error('Erro de conexão ao enviar partes do vídeo para renderização.');
+      }
+    }
+    await sleep(500 * attempt);
+  }
+}
+
+async function downloadSingleChunkWithRetry(
+  jobId: string,
+  offset: number,
+  length: number,
+  signal?: AbortSignal
+): Promise<ArrayBuffer> {
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (signal?.aborted) throw createAbortError();
+    try {
+      const res = await fetch(
+        `/api/render-framed-video/${jobId}/chunk?offset=${offset}&length=${length}`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          signal,
+        }
+      );
+
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength === length) {
+          return buf;
+        }
+        if (attempt === maxAttempts) {
+          throw new Error('Transferência do MP4 ficou incompleta. Tente exportar novamente.');
+        }
+      } else {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        const msg = errData.error || `Falha ao baixar parte do MP4 (HTTP ${res.status}).`;
+        if (res.status === 404 || res.status === 400) {
+          throw new Error(msg);
+        }
+        if (attempt === maxAttempts) {
+          throw new Error(msg);
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (attempt === maxAttempts) {
+        throw err instanceof Error
+          ? err
+          : new Error('Erro de rede ao baixar o arquivo MP4 finalizado.');
+      }
+    }
+    await sleep(500 * attempt);
+  }
+  throw new Error('Não foi possível baixar o arquivo MP4 completo.');
 }
 
 /**
- * Primary zero-stutter engine: streams the video & overlay PNG to the server's native FFmpeg
- * renderer (H.264 Main Profile 30fps CFR + AAC 48kHz + faststart), handling long 300 MB videos
- * with zero dropped frames, zero audio desync, and zero browser RAM spikes.
+ * Primary zero-stutter engine: uploads the video in safe 6 MB chunks to the server's native FFmpeg
+ * renderer (H.264 Main L4.1 zero-B-frame 30fps CFR + AAC-LC 48kHz + mp42 + faststart) and downloads
+ * the completed MP4 in verified 6 MB chunks — bypassing Cloud Run's 32 MB HTTP limit and guaranteeing
+ * 100% intact playback in Windows Media Player, WhatsApp, Instagram, iOS, and Android.
  */
 async function exportWithServerFfmpeg(
   options: FramedVideoExportOptions
 ): Promise<FramedVideoExportResult | null> {
   if (!options.serverLayout) return null;
-  const available = await detectServerFfmpegCapability();
-  if (!available) return null;
+  const cap = await detectServerFfmpegCapability();
+  if (!cap.available) return null;
 
   const { videoUrl, videoFile, overlayCanvas, serverLayout, onProgress, signal } = options;
   if (signal?.aborted) throw createAbortError();
 
   const totalHintSec = serverLayout.durationSec || 0;
+  const chunkSize = cap.chunkBytes;
 
   onProgress?.({
     percent: 2,
@@ -232,7 +290,9 @@ async function exportWithServerFfmpeg(
     sourceBlob = videoFile;
   } else {
     const res = await fetch(videoUrl, { signal });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      throw new Error('Não foi possível ler o arquivo de vídeo selecionado.');
+    }
     sourceBlob = await res.blob();
   }
   if (signal?.aborted) throw createAbortError();
@@ -254,7 +314,7 @@ async function exportWithServerFfmpeg(
 
   if (!initRes.ok) {
     if (initRes.status === 503 || initRes.status === 404) {
-      cachedServerFfmpegSupport = false;
+      cachedServerFfmpegCap = null;
       return null;
     }
     const errBody = (await initRes.json().catch(() => ({}))) as { error?: string };
@@ -262,49 +322,69 @@ async function exportWithServerFfmpeg(
   }
 
   const { jobId } = (await initRes.json()) as { ok?: boolean; jobId?: string };
-  if (!jobId) return null;
+  if (!jobId) {
+    throw new Error('Servidor não retornou identificador de renderização.');
+  }
 
-  const cancelServerJob = () => {
+  let jobCleanedUp = false;
+  const cleanupServerJob = () => {
+    if (jobCleanedUp) return;
+    jobCleanedUp = true;
     fetch(`/api/render-framed-video/${jobId}`, { method: 'DELETE' }).catch(() => undefined);
   };
 
-  const onAbortListener = () => cancelServerJob();
+  const onAbortListener = () => cleanupServerJob();
   signal?.addEventListener('abort', onAbortListener, { once: true });
 
   try {
-    // 3. Stream raw video directly to server disk (0 MB RAM spike)
-    onProgress?.({
-      percent: 4,
-      phase: 'Enviando vídeo para renderização acelerada...',
-      currentSec: 0,
-      totalSec: totalHintSec,
+    // 3. Upload raw video in safe 6 MB chunks (never hits 32 MB Cloud Run HTTP limit)
+    const totalBytes = sourceBlob.size;
+    const totalChunks = Math.max(1, Math.ceil(totalBytes / chunkSize));
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      if (signal?.aborted) throw createAbortError();
+      const start = idx * chunkSize;
+      const end = Math.min(totalBytes, start + chunkSize);
+      const slice = sourceBlob.slice(start, end);
+
+      const pct = Math.min(24, Math.max(4, Math.round(4 + (idx / totalChunks) * 20)));
+      onProgress?.({
+        percent: pct,
+        phase:
+          totalChunks > 1
+            ? `Enviando vídeo em partes (${idx + 1}/${totalChunks})...`
+            : 'Enviando vídeo para renderização acelerada...',
+        currentSec: 0,
+        totalSec: totalHintSec,
+      });
+
+      await uploadSingleChunkWithRetry(jobId, idx, slice, signal);
+    }
+
+    // 4. Trigger FFmpeg render on server
+    const startRes = await fetch(`/api/render-framed-video/${jobId}/start`, {
+      method: 'POST',
+      signal,
     });
+    if (!startRes.ok) {
+      const errBody = (await startRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || 'Falha ao iniciar o processamento FFmpeg no servidor.');
+    }
 
-    await uploadBlobWithProgress(
-      `/api/render-framed-video/${jobId}/upload`,
-      sourceBlob,
-      (ratio) => {
-        const pct = Math.min(24, Math.max(4, Math.round(4 + ratio * 20)));
-        onProgress?.({
-          percent: pct,
-          phase: 'Enviando vídeo para renderização acelerada...',
-          currentSec: 0,
-          totalSec: totalHintSec,
-        });
-      },
-      signal
-    );
-
-    // 4. Poll real-time FFmpeg progress until completed
+    // 5. Poll real-time FFmpeg progress until completed
     let hasAudio = true;
     let finalDuration = totalHintSec;
+    let outputBytes = 0;
 
     while (true) {
       if (signal?.aborted) throw createAbortError();
       await sleep(450);
       if (signal?.aborted) throw createAbortError();
 
-      const statusRes = await fetch(`/api/render-framed-video/${jobId}/status`, { signal });
+      const statusRes = await fetch(`/api/render-framed-video/${jobId}/status`, {
+        cache: 'no-store',
+        signal,
+      });
       if (!statusRes.ok) {
         throw new Error('Conexão perdida ao acompanhar a renderização MP4.');
       }
@@ -315,6 +395,7 @@ async function exportWithServerFfmpeg(
         currentSec?: number;
         totalSec?: number;
         hasAudio?: boolean;
+        outputBytes?: number;
         error?: string;
       };
 
@@ -324,9 +405,12 @@ async function exportWithServerFfmpeg(
       if (typeof st.hasAudio === 'boolean') {
         hasAudio = st.hasAudio;
       }
+      if (typeof st.outputBytes === 'number' && st.outputBytes > 0) {
+        outputBytes = st.outputBytes;
+      }
 
       onProgress?.({
-        percent: Math.min(99, Math.max(25, st.percent ?? 28)),
+        percent: Math.min(96, Math.max(25, st.percent ?? 28)),
         phase: st.phase || 'Renderizando MP4 com moldura (30fps constante)...',
         currentSec: st.currentSec ?? 0,
         totalSec: finalDuration,
@@ -343,23 +427,46 @@ async function exportWithServerFfmpeg(
       }
     }
 
-    // 5. Download finished MP4 blob
-    onProgress?.({
-      percent: 99,
-      phase: 'Baixando arquivo MP4 pronto...',
-      currentSec: finalDuration,
-      totalSec: finalDuration,
-    });
-
-    const dlRes = await fetch(`/api/render-framed-video/${jobId}/download`, { signal });
-    if (!dlRes.ok) {
-      throw new Error('Não foi possível baixar o MP4 renderizado.');
+    if (outputBytes <= 0) {
+      throw new Error('O arquivo MP4 gerado não possui dados válidos.');
     }
-    const mp4Blob = await dlRes.blob();
+
+    // 6. Download finished MP4 in verified 6 MB chunks (never truncated by 32 MB Cloud Run response limit)
+    const dlChunks: ArrayBuffer[] = [];
+    let downloadedBytes = 0;
+    const totalDlChunks = Math.max(1, Math.ceil(outputBytes / chunkSize));
+
+    for (let dlIdx = 0; dlIdx < totalDlChunks; dlIdx++) {
+      if (signal?.aborted) throw createAbortError();
+      const offset = dlIdx * chunkSize;
+      const len = Math.min(chunkSize, outputBytes - offset);
+
+      const dlPct = Math.min(99, Math.round(96 + ((dlIdx + 0.5) / totalDlChunks) * 3));
+      onProgress?.({
+        percent: dlPct,
+        phase:
+          totalDlChunks > 1
+            ? `Baixando MP4 pronto (${dlIdx + 1}/${totalDlChunks})...`
+            : 'Baixando arquivo MP4 pronto...',
+        currentSec: finalDuration,
+        totalSec: finalDuration,
+      });
+
+      const part = await downloadSingleChunkWithRetry(jobId, offset, len, signal);
+      dlChunks.push(part);
+      downloadedBytes += part.byteLength;
+    }
+
+    if (downloadedBytes !== outputBytes) {
+      throw new Error('O arquivo MP4 baixado ficou incompleto. Tente exportar novamente.');
+    }
+
+    const mp4Blob = new Blob(dlChunks, { type: 'video/mp4' });
+    cleanupServerJob();
 
     onProgress?.({
       percent: 100,
-      phase: 'MP4 pronto! Iniciando download...',
+      phase: 'MP4 pronto! Salvando no seu dispositivo...',
       currentSec: finalDuration,
       totalSec: finalDuration,
     });
@@ -371,7 +478,7 @@ async function exportWithServerFfmpeg(
       engine: 'ffmpeg-server',
     };
   } catch (err) {
-    cancelServerJob();
+    cleanupServerJob();
     throw err;
   } finally {
     signal?.removeEventListener('abort', onAbortListener);
@@ -1347,18 +1454,14 @@ async function exportWithSilentMediaRecorder(
   }
 
   const combinedStream = new MediaStream(tracks);
+  // Avoid Chrome's fragmented MediaRecorder MP4 (causes Windows Media Player error 0xC00D36D6)
   const mimeCandidates = [
-    'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
-    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-    'video/mp4;codecs=avc1,mp4a.40.2',
-    'video/mp4;codecs=vp9,opus',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9,opus',
     'video/webm',
   ];
   const chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
-  const isMp4 = chosenMime.includes('mp4');
+  const isMp4 = false;
   const recorder = chosenMime
     ? new MediaRecorder(combinedStream, {
         mimeType: chosenMime,
@@ -1513,17 +1616,11 @@ async function exportWithSilentMediaRecorder(
 export async function exportFramedVideo(
   options: FramedVideoExportOptions
 ): Promise<FramedVideoExportResult> {
-  // 1. Primary Engine: Native Server FFmpeg (zero stutter even for 10-min / 300 MB videos, 30fps CFR)
+  // 1. Primary Engine: Native Server FFmpeg via chunked upload/download (zero stutter, Windows-safe MP4).
+  // Only falls back to browser encoding when the server genuinely has no FFmpeg renderer (e.g. static host).
   if (options.serverLayout) {
-    try {
-      const serverResult = await exportWithServerFfmpeg(options);
-      if (serverResult) return serverResult;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      // Fall through cleanly to upgraded browser-side engine if server FFmpeg fails/unavailable
-    }
+    const serverResult = await exportWithServerFfmpeg(options);
+    if (serverResult) return serverResult;
   }
 
   options.onProgress?.({

@@ -766,8 +766,26 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
   const [exportQuality, setExportQuality] = useState<FramedVideoQualityMode>('auto');
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<FramedVideoExportProgress | null>(null);
+  const [lastExportDownload, setLastExportDownload] = useState<{
+    url: string;
+    fileName: string;
+    sizeMb: string;
+  } | null>(null);
+  const lastExportUrlRef = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [assetsTick, setAssetsTick] = useState(0);
+
+  useEffect(() => {
+    lastExportUrlRef.current = lastExportDownload?.url ?? null;
+  }, [lastExportDownload]);
+
+  useEffect(() => {
+    return () => {
+      if (lastExportUrlRef.current) {
+        URL.revokeObjectURL(lastExportUrlRef.current);
+      }
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setNotice(msg);
@@ -2027,18 +2045,25 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
       });
 
       const dlUrl = URL.createObjectURL(result.blob);
+      const fileName = `fortnews-video-moldura-${template}-${Date.now()}.${result.extension}`;
+      const sizeMb = (result.blob.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+
+      setLastExportDownload((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return { url: dlUrl, fileName, sizeMb };
+      });
+
       const a = document.createElement('a');
       a.href = dlUrl;
-      a.download = `fortnews-video-moldura-${template}-${Date.now()}.${result.extension}`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(dlUrl), 5000);
 
       showToast(
         result.extension === 'mp4'
-          ? `Vídeo MP4 pronto com moldura${result.hasAudio ? ' e áudio original' : ''} baixado com sucesso!`
-          : `Vídeo pronto com moldura${result.hasAudio ? ' e áudio original' : ''} baixado com sucesso!`
+          ? `Vídeo MP4 pronto (${sizeMb} MB) com moldura${result.hasAudio ? ' e áudio original' : ''} baixado com sucesso!`
+          : `Vídeo pronto (${sizeMb} MB) com moldura${result.hasAudio ? ' e áudio original' : ''} baixado com sucesso!`
       );
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -3114,6 +3139,19 @@ export const FortNewsVideoFrameStudio: React.FC<FortNewsVideoFrameStudioProps> =
                       ? 'Preparando vídeo...'
                       : 'Exportar Vídeo Pronto com Moldura (MP4 com Áudio)'}
                   </button>
+
+                  {lastExportDownload && (
+                    <a
+                      href={lastExportDownload.url}
+                      download={lastExportDownload.fileName}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-2 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        MP4 pronto ({lastExportDownload.sizeMb} MB) — clique aqui para baixar novamente
+                      </span>
+                    </a>
+                  )}
                 </div>
               )}
 
