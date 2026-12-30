@@ -7,11 +7,11 @@ import type { Express, Request, Response } from 'express';
 import { isAllowedRequestOrigin } from './oauthHelpers';
 
 const RENDER_BASE_DIR = path.resolve(os.tmpdir(), 'fortnews-video-render');
-const MAX_VIDEO_UPLOAD_BYTES = 310 * 1024 * 1024; // 300 MB + container margin
+const MAX_VIDEO_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB (jornalismo / entrevistas longas / 4K)
 const DEFAULT_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB chunks (safe under Cloud Run 32 MB limit)
 const MAX_SINGLE_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_OVERLAY_PNG_BYTES = 15 * 1024 * 1024;
-const JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const JOB_TTL_MS = 60 * 60 * 1000; // 60 minutes
 const MAX_CONCURRENT_RENDERS = 3;
 const JOB_ID_REGEX = /^[a-f0-9]{32}$/;
 const HEX_COLOR_REGEX = /^#?([0-9a-fA-F]{6})$/;
@@ -618,7 +618,7 @@ export function registerVideoRenderRoutes(app: Express): void {
       ffmpeg: checkFfmpegAvailable(),
       chunked: true,
       chunkBytes: DEFAULT_CHUNK_BYTES,
-      maxMb: 300,
+      maxMb: 2048,
     });
   });
 
@@ -793,7 +793,7 @@ export function registerVideoRenderRoutes(app: Express): void {
       }
       if (job.uploadedBytes + chunkBytes > MAX_VIDEO_UPLOAD_BYTES) {
         req.pause();
-        failChunk(413, 'O vídeo excede o limite máximo permitido de 300 MB.');
+        failChunk(413, 'O vídeo excede o limite máximo permitido de 2 GB.');
         return;
       }
       chunks.push(buf);

@@ -1046,7 +1046,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                           : 'ou arraste e solte o vídeo aqui'}
                       </span>
                       <span className="text-[10px] text-zinc-500">
-                        MP4, WebM ou MOV · Até 300 MB · Também aceita link YouTube / Vimeo abaixo
+                        MP4, WebM ou MOV · Até 2 GB · Também aceita link YouTube / Vimeo abaixo
                       </span>
                     </button>
                   )}
@@ -1058,7 +1058,7 @@ export const PortalNewsEditorModule: React.FC<PortalNewsEditorModuleProps> = ({
                         Solte o novo vídeo aqui para substituir
                       </span>
                       <span className="text-[10px] text-zinc-300">
-                        MP4, WebM ou MOV · Até 300 MB
+                        MP4, WebM ou MOV · Até 2 GB
                       </span>
                     </div>
                   )}

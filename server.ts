@@ -793,7 +793,7 @@ async function startServer() {
 
   const ALLOWED_VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogg']);
   const ALLOWED_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']);
-  const MAX_VIDEO_UPLOAD_BYTES = 300 * 1024 * 1024; // 300 MB
+  const MAX_VIDEO_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
   const MAX_IMAGE_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 
   app.post('/api/media/upload', (req, res) => {
@@ -887,7 +887,7 @@ async function startServer() {
       chunkIndex < totalChunks;
 
     if (isChunked) {
-      if (!/^[a-zA-Z0-9_-]{8,48}$/.test(rawUploadId) || totalChunks > 250) {
+      if (!/^[a-zA-Z0-9_-]{8,48}$/.test(rawUploadId) || totalChunks > 2000) {
         res.status(400).json({ error: 'Parâmetros de upload em blocos inválidos.' });
         return;
       }
@@ -930,7 +930,7 @@ async function startServer() {
           }
           const statSize = fs.existsSync(tmpPath) ? fs.statSync(tmpPath).size : 0;
           if (statSize > MAX_VIDEO_UPLOAD_BYTES) {
-            failChunk(413, 'O vídeo excede o limite de 300 MB.');
+            failChunk(413, 'O vídeo excede o limite de 2 GB.');
             return;
           }
           if (chunkIndex < totalChunks - 1) {
@@ -987,7 +987,7 @@ async function startServer() {
       if (aborted) return;
       totalBytes += chunk.length;
       if (totalBytes > MAX_VIDEO_UPLOAD_BYTES) {
-        failUpload(413, 'O vídeo excede o limite de 300 MB.');
+        failUpload(413, 'O vídeo excede o limite de 2 GB.');
         req.resume();
         return;
       }
